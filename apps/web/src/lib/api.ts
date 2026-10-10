@@ -64,12 +64,37 @@ export async function fetcher<T>(
     }
 
     // 502 / 503 / 504 Gateway wake-up retry (transparently absorbs Render cloud cold-starts)
-    if ((res.status === 502 || res.status === 503 || res.status === 504) && retries > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      return fetcher<T>(endpoint, options, retries - 1);
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      // Instantly fallback to local Next.js Edge/Serverless Route Handler if available
+      if (typeof window !== 'undefined' && endpoint.startsWith('/stock/')) {
+        try {
+          const localRes = await fetch(`/api${endpoint}`, {
+            ...options,
+            headers: existingHeaders,
+          });
+          if (localRes.ok) {
+            return await localRes.json();
+          }
+        } catch {}
+      }
+      if (retries > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return fetcher<T>(endpoint, options, retries - 1);
+      }
     }
 
     if (!res.ok) {
+      if (typeof window !== 'undefined' && endpoint.startsWith('/stock/')) {
+        try {
+          const localRes = await fetch(`/api${endpoint}`, {
+            ...options,
+            headers: existingHeaders,
+          });
+          if (localRes.ok) {
+            return await localRes.json();
+          }
+        } catch {}
+      }
       let errorData;
       try {
         errorData = await res.json();
@@ -80,6 +105,19 @@ export async function fetcher<T>(
     }
 
     return res.json();
+  } catch (err: any) {
+    if (typeof window !== 'undefined' && endpoint.startsWith('/stock/')) {
+      try {
+        const localRes = await fetch(`/api${endpoint}`, {
+          ...options,
+          headers: existingHeaders,
+        });
+        if (localRes.ok) {
+          return await localRes.json();
+        }
+      } catch {}
+    }
+    throw err;
   } finally {
     clearTimeout(timeoutId);
   }

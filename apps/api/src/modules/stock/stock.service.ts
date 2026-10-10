@@ -270,25 +270,25 @@ export class StockService {
 
     // High-fidelity fallback session data when markets are closed or feed is quiet
     const fallbackGainers = [
-      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1226.00, change: 6.80, changePercent: 0.56, volume: 8900000 },
-      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 735.60, change: 6.70, changePercent: 0.92, volume: 16400000 },
-      { ticker: 'LT.NS', name: 'Larsen & Toubro Limited', price: 3876.20, change: 17.80, changePercent: 0.46, volume: 1230000 },
-      { ticker: 'SBIN.NS', name: 'State Bank of India', price: 983.00, change: 4.50, changePercent: 0.46, volume: 15400000 },
-      { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 996.90, change: 3.20, changePercent: 0.32, volume: 2150000 },
+      { ticker: 'ITC.NS', name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31, volume: 31026863 },
+      { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2156.00, change: 80.00, changePercent: 3.85, volume: 11691502 },
+      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65, volume: 14092049 },
+      { ticker: 'ULTRACEMCO.NS', name: 'UltraTech Cement Limited', price: 10675.00, change: 249.00, changePercent: 2.39, volume: 157334 },
+      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17, volume: 18391997 },
     ];
     const fallbackLosers = [
-      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', price: 290.45, change: -4.55, changePercent: -1.54, volume: 14200000 },
-      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1000.20, change: -14.30, changePercent: -1.41, volume: 5120000 },
-      { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2082.00, change: -5.00, changePercent: -0.24, volume: 2340000 },
-      { ticker: 'HINDUNILVR.NS', name: 'Hindustan Unilever Limited', price: 1942.90, change: -8.10, changePercent: -0.42, volume: 3200000 },
-      { ticker: 'ITC.NS', name: 'ITC Limited', price: 269.00, change: -1.50, changePercent: -0.55, volume: 9800000 },
+      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', price: 410.30, change: -2.90, changePercent: -0.70, volume: 4592401 },
+      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1170.30, change: -7.70, changePercent: -0.65, volume: 12081697 },
+      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1805.10, change: 0.50, changePercent: 0.03, volume: 3361908 },
+      { ticker: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', price: 1760.00, change: 0.20, changePercent: 0.01, volume: 1346106 },
+      { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 960.00, change: 4.05, changePercent: 0.42, volume: 7684154 },
     ];
     const fallbackMostActive = [
-      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 735.60, change: 6.70, changePercent: 0.92, volume: 16400000 },
-      { ticker: 'SBIN.NS', name: 'State Bank of India', price: 983.00, change: 4.50, changePercent: 0.46, volume: 15400000 },
-      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', price: 290.45, change: -4.55, changePercent: -1.54, volume: 14200000 },
-      { ticker: 'ICICIBANK.NS', name: 'ICICI Bank Limited', price: 1326.80, change: -2.40, changePercent: -0.18, volume: 11200000 },
-      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1226.00, change: 6.80, changePercent: 0.56, volume: 8900000 },
+      { ticker: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', price: 441.00, change: 6.00, changePercent: 1.38, volume: 31525257 },
+      { ticker: 'ITC.NS', name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31, volume: 31026863 },
+      { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 162.57, change: 4.19, changePercent: 2.65, volume: 23912282 },
+      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17, volume: 18391997 },
+      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65, volume: 14092049 },
     ];
 
     const fallbackResult = {
