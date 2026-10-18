@@ -13,10 +13,10 @@ interface MarketIndexBenchmark {
 }
 
 const INDICES = [
-  { name: 'NIFTY 50', symbol: '^NSEI', fallbackVal: 22520.45, fallbackChange: 288.65, fallbackPct: 1.30 },
-  { name: 'SENSEX', symbol: '^BSESN', fallbackVal: 72472.33, fallbackChange: 879.09, fallbackPct: 1.23 },
-  { name: 'BANK NIFTY', symbol: '^NSEBANK', fallbackVal: 55256.65, fallbackChange: 741.60, fallbackPct: 1.36 },
-  { name: 'INDIA VIX', symbol: '^INDIAVIX', fallbackVal: 14.38, fallbackChange: -0.90, fallbackPct: -5.89 },
+  { name: 'NIFTY 50', symbol: '^NSEI', fallbackVal: 23146.15, fallbackChange: 148.80, fallbackPct: 0.65 },
+  { name: 'SENSEX', symbol: '^BSESN', fallbackVal: 74729.27, fallbackChange: 413.66, fallbackPct: 0.56 },
+  { name: 'BANK NIFTY', symbol: '^NSEBANK', fallbackVal: 55844.00, fallbackChange: 33.50, fallbackPct: 0.06 },
+  { name: 'INDIA VIX', symbol: '^INDIAVIX', fallbackVal: 14.03, fallbackChange: 0.00, fallbackPct: 0.00 },
 ];
 
 export async function GET() {

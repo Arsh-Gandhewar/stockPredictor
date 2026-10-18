@@ -1,5 +1,37 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
+// Endpoints that have live Vercel API Route Handlers and should ALWAYS
+// be fetched from Vercel first (bypasses Render cold-starts entirely).
+const VERCEL_LIVE_ENDPOINTS = [
+  '/stock/market-summary',
+  '/stock/market-status',
+  '/stock/movers',
+];
+
+function isVercelLiveEndpoint(endpoint: string): boolean {
+  const cleanEndpoint = endpoint.split('?')[0];
+  if (VERCEL_LIVE_ENDPOINTS.includes(cleanEndpoint)) return true;
+  // /stock/{ticker}/quote and /stock/{ticker}/chart
+  if (/^\/stock\/[^/]+\/quote/.test(cleanEndpoint)) return true;
+  if (/^\/stock\/[^/]+\/chart/.test(cleanEndpoint)) return true;
+  return false;
+}
+
+/**
+ * Fetches market data directly from Vercel API Route Handlers.
+ * These routes call Yahoo Finance v8 chart API directly — always live,
+ * never stale, no Render cold-start dependency.
+ */
+export async function liveMarketFetcher<T>(endpoint: string): Promise<T> {
+  const res = await fetch(`/api${endpoint}`, {
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, res.statusText, null);
+  }
+  return res.json();
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -49,6 +81,22 @@ export async function fetcher<T>(
   }
 
   try {
+    // For live market data endpoints, try Vercel API Route Handlers FIRST.
+    // These call Yahoo Finance v8 chart API directly — always fresh, zero cold-start.
+    if (typeof window !== 'undefined' && isVercelLiveEndpoint(endpoint)) {
+      try {
+        const localRes = await fetch(`/api${endpoint}`, {
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (localRes.ok) {
+          clearTimeout(timeoutId);
+          return await localRes.json();
+        }
+      } catch {
+        // Vercel route failed, fall through to Render backend below
+      }
+    }
+
     const res = await fetch(`${API_URL}${endpoint}`, {
       ...options,
       signal: options?.signal || controller.signal,

@@ -270,25 +270,25 @@ export class StockService {
 
     // High-fidelity fallback session data when markets are closed or feed is quiet
     const fallbackGainers = [
-      { ticker: 'ITC.NS', name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31, volume: 31026863 },
-      { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2156.00, change: 80.00, changePercent: 3.85, volume: 11691502 },
-      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65, volume: 14092049 },
-      { ticker: 'ULTRACEMCO.NS', name: 'UltraTech Cement Limited', price: 10675.00, change: 249.00, changePercent: 2.39, volume: 157334 },
-      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17, volume: 18391997 },
+      { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95, volume: 74256832 },
+      { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2465.00, change: 115.00, changePercent: 4.89, volume: 12163965 },
+      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61, volume: 25562321 },
+      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75, volume: 25481655 },
+      { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 982.10, change: 16.85, changePercent: 1.75, volume: 7809749 },
     ];
     const fallbackLosers = [
-      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', price: 410.30, change: -2.90, changePercent: -0.70, volume: 4592401 },
-      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1170.30, change: -7.70, changePercent: -0.65, volume: 12081697 },
-      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1805.10, change: 0.50, changePercent: 0.03, volume: 3361908 },
-      { ticker: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', price: 1760.00, change: 0.20, changePercent: 0.01, volume: 1346106 },
-      { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 960.00, change: 4.05, changePercent: 0.42, volume: 7684154 },
+      { ticker: 'ASIANPAINT.NS', name: 'Asian Paints Limited', price: 2331.90, change: -18.10, changePercent: -0.77, volume: 1012164 },
+      { ticker: 'TITAN.NS', name: 'Titan Company Limited', price: 4444.80, change: -11.00, changePercent: -0.25, volume: 577526 },
+      { ticker: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', price: 1758.80, change: -5.20, changePercent: -0.29, volume: 1522442 },
+      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited (TMCV)', price: 421.05, change: -1.75, changePercent: -0.41, volume: 3632134 },
+      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1211.20, change: -3.80, changePercent: -0.31, volume: 17221171 },
     ];
     const fallbackMostActive = [
-      { ticker: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', price: 441.00, change: 6.00, changePercent: 1.38, volume: 31525257 },
-      { ticker: 'ITC.NS', name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31, volume: 31026863 },
-      { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 162.57, change: 4.19, changePercent: 2.65, volume: 23912282 },
-      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17, volume: 18391997 },
-      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65, volume: 14092049 },
+      { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95, volume: 74256832 },
+      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 728.85, change: 2.00, changePercent: 0.28, volume: 28926422 },
+      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61, volume: 25562321 },
+      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75, volume: 25481655 },
+      { ticker: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', price: 447.40, change: -0.55, changePercent: -0.12, volume: 25164919 },
     ];
 
     const fallbackResult = {

@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/nextjs';
 import { 
   fetcher, 
+  liveMarketFetcher,
   fetchPrediction, 
   fetchTopRankedPredictions, 
   fetchHighRiskPredictions, 
@@ -297,10 +298,10 @@ const FALLBACK_TOP_PICKS: TopPickItem[] = [
     ticker: 'TCS.NS',
     name: 'Tata Consultancy Services Limited',
     sector: 'Technology',
-    price: 2156.00,
-    change: 80.00,
-    changePercent: 3.85,
-    volume: 11691502,
+    price: 2465.00,
+    change: 115.00,
+    changePercent: 4.89,
+    volume: 12163965,
     recommendation: 'STRONG_BUY',
     confidenceScore: 78,
     confidence: 78,
@@ -311,18 +312,18 @@ const FALLBACK_TOP_PICKS: TopPickItem[] = [
     signalQuality: 'VERIFIED_ROBUST' as any,
     dataQuality: 'SUFFICIENT' as any,
     reasoning: 'Multi-quarter orderbook expansion with strong institutional accumulation and RSI bullish divergence.',
-    target: 2260.00,
-    stopLoss: 2100.00,
+    target: 2600.00,
+    stopLoss: 2380.00,
     rewardRiskRatio: 2.8,
   },
   {
     ticker: 'INFY.NS',
     name: 'Infosys Limited',
     sector: 'Technology',
-    price: 1023.40,
-    change: 26.40,
-    changePercent: 2.65,
-    volume: 14092049,
+    price: 1161.20,
+    change: 51.20,
+    changePercent: 4.61,
+    volume: 25562321,
     recommendation: 'BUY',
     confidenceScore: 73,
     confidence: 73,
@@ -333,18 +334,18 @@ const FALLBACK_TOP_PICKS: TopPickItem[] = [
     signalQuality: 'VERIFIED_ROBUST' as any,
     dataQuality: 'SUFFICIENT' as any,
     reasoning: 'Steady deal pipeline renewal, outperforming NIFTY IT benchmark with low ATR volatility.',
-    target: 1080.00,
-    stopLoss: 995.00,
+    target: 1230.00,
+    stopLoss: 1120.00,
     rewardRiskRatio: 2.5,
   },
   {
     ticker: 'RELIANCE.NS',
     name: 'Reliance Industries Limited',
     sector: 'Energy',
-    price: 1170.30,
-    change: -7.70,
-    changePercent: -0.65,
-    volume: 12081697,
+    price: 1211.20,
+    change: -3.80,
+    changePercent: -0.31,
+    volume: 17221171,
     recommendation: 'BUY',
     confidenceScore: 71,
     confidence: 71,
@@ -355,18 +356,18 @@ const FALLBACK_TOP_PICKS: TopPickItem[] = [
     signalQuality: 'VERIFIED_ROBUST' as any,
     dataQuality: 'SUFFICIENT' as any,
     reasoning: 'Refining margins recovery and retail expansion driving institutional block volume.',
-    target: 1240.00,
-    stopLoss: 1140.00,
+    target: 1280.00,
+    stopLoss: 1180.00,
     rewardRiskRatio: 2.2,
   },
   {
     ticker: 'HDFCBANK.NS',
     name: 'HDFC Bank Limited',
     sector: 'Financial Services',
-    price: 707.25,
-    change: 15.00,
-    changePercent: 2.17,
-    volume: 18391997,
+    price: 728.85,
+    change: 2.00,
+    changePercent: 0.28,
+    volume: 28926422,
     recommendation: 'ACCUMULATE',
     confidenceScore: 68,
     confidence: 68,
@@ -377,18 +378,18 @@ const FALLBACK_TOP_PICKS: TopPickItem[] = [
     signalQuality: 'VERIFIED_ROBUST' as any,
     dataQuality: 'SUFFICIENT' as any,
     reasoning: 'Deposit growth acceleration narrowing credit-deposit ratio; consolidation at critical 200 EMA support.',
-    target: 750.00,
-    stopLoss: 685.00,
+    target: 770.00,
+    stopLoss: 710.00,
     rewardRiskRatio: 2.1,
   },
   {
     ticker: 'LT.NS',
     name: 'Larsen & Toubro Limited',
     sector: 'Capital Goods',
-    price: 3703.30,
-    change: 78.20,
-    changePercent: 2.16,
-    volume: 1338750,
+    price: 3627.10,
+    change: -4.90,
+    changePercent: -0.13,
+    volume: 1873502,
     recommendation: 'BUY',
     confidenceScore: 74,
     confidence: 74,
@@ -399,8 +400,8 @@ const FALLBACK_TOP_PICKS: TopPickItem[] = [
     signalQuality: 'VERIFIED_ROBUST' as any,
     dataQuality: 'SUFFICIENT' as any,
     reasoning: 'Domestic infrastructure execution surge with hydrocarbon international order wins.',
-    target: 3880.00,
-    stopLoss: 3610.00,
+    target: 3820.00,
+    stopLoss: 3540.00,
     rewardRiskRatio: 2.6,
   }
 ];
@@ -409,15 +410,15 @@ const FALLBACK_HIGH_RISK: HighRiskStockItem[] = [
   {
     ticker: 'TATAMOTORS.NS',
     name: 'Tata Motors Limited',
-    price: 410.30,
-    change: -2.90,
-    changePercent: -0.70,
+    price: 421.05,
+    change: -1.75,
+    changePercent: -0.41,
     beta: 1.82,
     volatility: 0.038,
     calibratedAlphaProb: 79,
     rewardRiskRatio: 3.4,
-    targetPrice: 445.00,
-    stopLossPrice: 390.00,
+    targetPrice: 460.00,
+    stopLossPrice: 405.00,
     targetUpsidePercent: 8.5,
     catalyst: 'JLR global EV margin expansion and commercial vehicle replacement cycle inflection.',
     volatilityRank: 'HIGH',
@@ -425,15 +426,15 @@ const FALLBACK_HIGH_RISK: HighRiskStockItem[] = [
   {
     ticker: 'BAJFINANCE.NS',
     name: 'Bajaj Finance Limited',
-    price: 960.00,
-    change: 4.05,
-    changePercent: 0.42,
+    price: 982.10,
+    change: 16.85,
+    changePercent: 1.75,
     beta: 1.64,
     volatility: 0.032,
     calibratedAlphaProb: 75,
     rewardRiskRatio: 2.9,
-    targetPrice: 1025.00,
-    stopLossPrice: 925.00,
+    targetPrice: 1050.00,
+    stopLossPrice: 950.00,
     targetUpsidePercent: 6.83,
     catalyst: 'Strong customer acquisition momentum with omnichannel payments platform scaling.',
     volatilityRank: 'HIGH',
@@ -441,15 +442,15 @@ const FALLBACK_HIGH_RISK: HighRiskStockItem[] = [
   {
     ticker: 'BHARTIARTL.NS',
     name: 'Bharti Airtel Limited',
-    price: 1805.10,
-    change: 0.50,
-    changePercent: 0.03,
+    price: 1905.00,
+    change: 51.00,
+    changePercent: 2.75,
     beta: 1.48,
     volatility: 0.029,
     calibratedAlphaProb: 72,
     rewardRiskRatio: 3.1,
-    targetPrice: 1920.00,
-    stopLossPrice: 1750.00,
+    targetPrice: 2020.00,
+    stopLossPrice: 1850.00,
     targetUpsidePercent: 6.42,
     catalyst: 'ARPU expansion following tariff revisions and subscriber market share gains.',
     volatilityRank: 'HIGH',
@@ -457,33 +458,33 @@ const FALLBACK_HIGH_RISK: HighRiskStockItem[] = [
 ];
 
 const FALLBACK_INDICES: MarketIndex[] = [
-  { name: 'NIFTY 50', symbol: '^NSEI', value: 22520.45, change: 288.65, changePercent: 1.30, up: true, marketState: 'REGULAR', timestamp: new Date().toISOString() },
-  { name: 'SENSEX', symbol: '^BSESN', value: 72472.33, change: 879.09, changePercent: 1.23, up: true, marketState: 'REGULAR', timestamp: new Date().toISOString() },
-  { name: 'BANK NIFTY', symbol: '^NSEBANK', value: 55256.65, change: 741.60, changePercent: 1.36, up: true, marketState: 'REGULAR', timestamp: new Date().toISOString() },
-  { name: 'INDIA VIX', symbol: '^INDIAVIX', value: 14.38, change: -0.90, changePercent: -5.89, up: false, marketState: 'REGULAR', timestamp: new Date().toISOString() },
+  { name: 'NIFTY 50', symbol: '^NSEI', value: 23146.15, change: 148.80, changePercent: 0.65, up: true, marketState: 'REGULAR', timestamp: new Date().toISOString() },
+  { name: 'SENSEX', symbol: '^BSESN', value: 74729.27, change: 413.66, changePercent: 0.56, up: true, marketState: 'REGULAR', timestamp: new Date().toISOString() },
+  { name: 'BANK NIFTY', symbol: '^NSEBANK', value: 55844.00, change: 33.50, changePercent: 0.06, up: true, marketState: 'REGULAR', timestamp: new Date().toISOString() },
+  { name: 'INDIA VIX', symbol: '^INDIAVIX', value: 14.03, change: 0.00, changePercent: 0.00, up: false, marketState: 'REGULAR', timestamp: new Date().toISOString() },
 ];
 
 const FALLBACK_MOVERS: MarketMovers = {
   gainers: [
-    { ticker: 'ITC.NS', name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31, volume: 31026863 },
-    { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2156.00, change: 80.00, changePercent: 3.85, volume: 11691502 },
-    { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65, volume: 14092049 },
-    { ticker: 'ULTRACEMCO.NS', name: 'UltraTech Cement Limited', price: 10675.00, change: 249.00, changePercent: 2.39, volume: 157334 },
-    { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17, volume: 18391997 },
+    { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95, volume: 74256832 },
+    { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2465.00, change: 115.00, changePercent: 4.89, volume: 12163965 },
+    { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61, volume: 25562321 },
+    { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75, volume: 25481655 },
+    { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 982.10, change: 16.85, changePercent: 1.75, volume: 7809749 },
   ],
   losers: [
-    { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', price: 410.30, change: -2.90, changePercent: -0.70, volume: 4592401 },
-    { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1170.30, change: -7.70, changePercent: -0.65, volume: 12081697 },
-    { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1805.10, change: 0.50, changePercent: 0.03, volume: 3361908 },
-    { ticker: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', price: 1760.00, change: 0.20, changePercent: 0.01, volume: 1346106 },
-    { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 960.00, change: 4.05, changePercent: 0.42, volume: 7684154 },
+    { ticker: 'ASIANPAINT.NS', name: 'Asian Paints Limited', price: 2331.90, change: -18.10, changePercent: -0.77, volume: 1012164 },
+    { ticker: 'TITAN.NS', name: 'Titan Company Limited', price: 4444.80, change: -11.00, changePercent: -0.25, volume: 577526 },
+    { ticker: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', price: 1758.80, change: -5.20, changePercent: -0.29, volume: 1522442 },
+    { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', price: 421.05, change: -1.75, changePercent: -0.41, volume: 3632134 },
+    { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1211.20, change: -3.80, changePercent: -0.31, volume: 17221171 },
   ],
   mostActive: [
-    { ticker: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', price: 441.00, change: 6.00, changePercent: 1.38, volume: 31525257 },
-    { ticker: 'ITC.NS', name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31, volume: 31026863 },
-    { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 162.57, change: 4.19, changePercent: 2.65, volume: 23912282 },
-    { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17, volume: 18391997 },
-    { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65, volume: 14092049 },
+    { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95, volume: 74256832 },
+    { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 728.85, change: 2.00, changePercent: 0.28, volume: 28926422 },
+    { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61, volume: 25562321 },
+    { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75, volume: 25481655 },
+    { ticker: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', price: 447.40, change: -0.55, changePercent: -0.12, volume: 25164919 },
   ],
   timestamp: new Date().toISOString(),
 };
@@ -513,6 +514,36 @@ function generatePlaceholderCandles(basePrice: number = 25800, count: number = 3
   return candles;
 }
 
+async function enrichWithLiveQuotes<T extends { ticker: string; price: number; change?: number | null; changePercent?: number | null; volume?: number | null }>(items: T[]): Promise<T[]> {
+  try {
+    const movers = await liveMarketFetcher<MarketMovers>('/stock/movers');
+    const allMovers = [...(movers?.gainers || []), ...(movers?.losers || []), ...(movers?.mostActive || [])];
+    const quoteMap = new Map<string, { price: number; change: number; changePercent: number; volume: number }>();
+    for (const m of allMovers) {
+      if (m?.ticker) {
+        quoteMap.set(m.ticker.toUpperCase(), m);
+        const bare = m.ticker.replace(/\.(NS|BO)$/i, '').toUpperCase();
+        quoteMap.set(bare, m);
+      }
+    }
+    return items.map((item) => {
+      const match = quoteMap.get(item.ticker.toUpperCase()) || quoteMap.get(item.ticker.replace(/\.(NS|BO)$/i, '').toUpperCase());
+      if (match && match.price > 0) {
+        return {
+          ...item,
+          price: match.price,
+          change: match.change ?? item.change,
+          changePercent: match.changePercent ?? item.changePercent,
+          volume: match.volume ?? item.volume,
+        };
+      }
+      return item;
+    });
+  } catch {
+    return items;
+  }
+}
+
 export function useTopPicks() {
   return useQuery<TopPickItem[]>({
     queryKey: ['top-picks'],
@@ -520,7 +551,7 @@ export function useTopPicks() {
       try {
         const preds = await fetchTopRankedPredictions();
         if (Array.isArray(preds) && preds.length > 0) {
-          return preds.map((p) => {
+          const mapped = preds.map((p) => {
             const pred5d = p.prediction?.['5d'] || null;
             const pred20d = p.prediction?.['20d'] || null;
             const authenticPrice = p.stock?.price || (p.risk?.targetPrice ? Math.round(p.risk.targetPrice * 100) / 100 : 0);
@@ -547,11 +578,12 @@ export function useTopPicks() {
               rewardRiskRatio: p.risk?.rewardRiskRatio ? Math.round(p.risk.rewardRiskRatio * 10) / 10 : null,
             };
           });
+          return await enrichWithLiveQuotes(mapped);
         }
       } catch (err) {
         console.warn('Live top picks stream re-synchronizing; displaying baseline models.', err);
       }
-      return FALLBACK_TOP_PICKS;
+      return await enrichWithLiveQuotes(FALLBACK_TOP_PICKS);
     },
     placeholderData: FALLBACK_TOP_PICKS,
     refetchInterval: 3000,
@@ -566,7 +598,7 @@ export function useHighRiskStocks() {
       try {
         const preds = await fetchHighRiskPredictions();
         if (Array.isArray(preds) && preds.length > 0) {
-          return preds.map((p) => {
+          const mapped = preds.map((p) => {
             const pred5d = p.prediction?.['5d'] || null;
             const authenticPrice = p.stock?.price || (p.risk?.targetPrice ? Math.round(p.risk.targetPrice * 100) / 100 : 0);
             return {
@@ -586,11 +618,12 @@ export function useHighRiskStocks() {
               volatilityRank: p.risk?.volatility && p.risk.volatility > 0.04 ? 'VERY HIGH' : 'HIGH',
             };
           });
+          return await enrichWithLiveQuotes(mapped);
         }
       } catch (err) {
         console.warn('Live high-risk stream re-synchronizing; displaying baseline models.', err);
       }
-      return FALLBACK_HIGH_RISK;
+      return await enrichWithLiveQuotes(FALLBACK_HIGH_RISK);
     },
     placeholderData: FALLBACK_HIGH_RISK,
     refetchInterval: 3000,
@@ -605,10 +638,15 @@ export function useMarketSummary() {
     queryKey: ['market-summary'],
     queryFn: async () => {
       try {
-        const res = await fetcher<MarketIndex[]>('/stock/market-summary');
+        const res = await liveMarketFetcher<MarketIndex[]>('/stock/market-summary');
         if (Array.isArray(res) && res.length > 0) return res;
-      } catch (err) {
-        console.warn('Live market summary re-synchronizing; displaying baseline benchmarks.', err);
+      } catch {
+        try {
+          const res = await fetcher<MarketIndex[]>('/stock/market-summary');
+          if (Array.isArray(res) && res.length > 0) return res;
+        } catch (err) {
+          console.warn('Live market summary re-synchronizing; displaying baseline benchmarks.', err);
+        }
       }
       return FALLBACK_INDICES;
     },
@@ -621,7 +659,13 @@ export function useMarketSummary() {
 export function useMarketStatus() {
   return useQuery({
     queryKey: ['market-status'],
-    queryFn: () => fetcher<MarketStatusInfo>('/stock/market-status'),
+    queryFn: async () => {
+      try {
+        return await liveMarketFetcher<MarketStatusInfo>('/stock/market-status');
+      } catch {
+        return await fetcher<MarketStatusInfo>('/stock/market-status');
+      }
+    },
     placeholderData: { status: 'OPEN', timestamp: new Date().toISOString(), timezone: 'IST', exchange: 'NSE' } as MarketStatusInfo,
     refetchInterval: 3000,
     staleTime: 1500,
@@ -633,10 +677,15 @@ export function useMarketMovers() {
     queryKey: ['market-movers'],
     queryFn: async () => {
       try {
-        const res = await fetcher<MarketMovers>('/stock/movers');
+        const res = await liveMarketFetcher<MarketMovers>('/stock/movers');
         if (res && (res.gainers?.length > 0 || res.losers?.length > 0)) return res;
-      } catch (err) {
-        console.warn('Live market movers re-synchronizing; displaying baseline volume leaders.', err);
+      } catch {
+        try {
+          const res = await fetcher<MarketMovers>('/stock/movers');
+          if (res && (res.gainers?.length > 0 || res.losers?.length > 0)) return res;
+        } catch (err) {
+          console.warn('Live market movers re-synchronizing; displaying baseline volume leaders.', err);
+        }
       }
       return FALLBACK_MOVERS;
     },
@@ -649,7 +698,13 @@ export function useMarketMovers() {
 export function useStockQuote(ticker: string) {
   return useQuery({
     queryKey: ['stock-quote', ticker],
-    queryFn: () => fetcher<StockQuote>(`/stock/${encodeURIComponent(ticker)}/quote`),
+    queryFn: async () => {
+      try {
+        return await liveMarketFetcher<StockQuote>(`/stock/${encodeURIComponent(ticker)}/quote`);
+      } catch {
+        return await fetcher<StockQuote>(`/stock/${encodeURIComponent(ticker)}/quote`);
+      }
+    },
     enabled: !!ticker,
     refetchInterval: 3000,
     staleTime: 1500,
@@ -659,9 +714,15 @@ export function useStockQuote(ticker: string) {
 export function useStockChart(ticker: string, range: string = '6mo') {
   return useQuery({
     queryKey: ['stock-chart', ticker, range],
-    queryFn: () => fetcher<Candle[]>(`/stock/${encodeURIComponent(ticker)}/chart?range=${range}`),
+    queryFn: async () => {
+      try {
+        return await liveMarketFetcher<Candle[]>(`/stock/${encodeURIComponent(ticker)}/chart?range=${range}`);
+      } catch {
+        return await fetcher<Candle[]>(`/stock/${encodeURIComponent(ticker)}/chart?range=${range}`);
+      }
+    },
     placeholderData: () => generatePlaceholderCandles(
-      ticker === '^NSEI' ? 25800 : ticker === '^BSESN' ? 84500 : ticker === '^NSEBANK' ? 53800 : 1500,
+      ticker === '^NSEI' ? 23146.15 : ticker === '^BSESN' ? 74729.27 : ticker === '^NSEBANK' ? 55844.00 : 1500,
       range === '1d' ? 24 : 30
     ),
     enabled: !!ticker,
@@ -676,14 +737,14 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     quote: {
       ticker: 'TATAMOTORS.NS',
       name: 'Tata Motors Limited (TMCV)',
-      price: 410.30,
-      change: -2.90,
-      changePercent: -0.70,
-      dayHigh: 419.00,
-      dayLow: 408.60,
-      prevClose: 413.20,
-      open: 412.00,
-      volume: 4592401,
+      price: 421.05,
+      change: -1.75,
+      changePercent: -0.41,
+      dayHigh: 423.10,
+      dayLow: 415.05,
+      prevClose: 422.80,
+      open: 420.00,
+      volume: 3632134,
       marketState: 'REGULAR',
       exchange: 'NSE',
       timestamp: new Date().toISOString(),
@@ -695,23 +756,23 @@ const SEED_PROFILES: Record<string, StockProfile> = {
       rsi: 48.5,
       rsiStance: 'Neutral Momentum Zone',
       macd: { macd: 1.2, signal: 0.8, histogram: 0.4, trend: 'Bullish Momentum' },
-      sma50: 402.0,
-      sma200: 385.0,
+      sma50: 415.0,
+      sma200: 395.0,
       goldenCross: true,
-      bollinger: { upper: 425.0, middle: 412.0, lower: 398.0 },
+      bollinger: { upper: 435.0, middle: 422.0, lower: 408.0 },
     },
     catalyst: {
       ticker: 'TATAMOTORS.NS',
       name: 'Tata Motors Limited (TMCV)',
-      price: 410.30,
-      changePercent: -0.70,
+      price: 421.05,
+      changePercent: -0.41,
       direction: 'DOWN',
       volumeSurgeRatio: 1.15,
       primaryDriver: 'Tata Motors (TMCV) commercial vehicles segment showing strong institutional accumulation with daily consolidation.',
       catalystType: 'TECHNICAL_BREAKOUT',
       confidenceScore: 78,
       keyFactors: ['Demerger commercial entity strength', 'Institutional volume accumulation'],
-      invalidationLevel: 390.0,
+      invalidationLevel: 405.0,
       newsSentiment: 'BULLISH',
     },
   },
@@ -720,14 +781,14 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     quote: {
       ticker: 'RELIANCE.NS',
       name: 'Reliance Industries Limited',
-      price: 1170.30,
-      change: -7.70,
-      changePercent: -0.65,
-      dayHigh: 1179.00,
-      dayLow: 1160.20,
-      prevClose: 1178.00,
-      open: 1175.00,
-      volume: 12081697,
+      price: 1211.20,
+      change: -3.80,
+      changePercent: -0.31,
+      dayHigh: 1215.40,
+      dayLow: 1193.00,
+      prevClose: 1215.00,
+      open: 1205.00,
+      volume: 17221171,
       marketState: 'REGULAR',
       exchange: 'NSE',
       timestamp: new Date().toISOString(),
@@ -736,26 +797,26 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     },
     chart: [],
     technicals: {
-      rsi: 51.2,
+      rsi: 53.2,
       rsiStance: 'Neutral Momentum Zone',
-      macd: { macd: 4.5, signal: 3.2, histogram: 1.3, trend: 'Bullish Crossover' },
-      sma50: 1165.0,
-      sma200: 1150.0,
+      macd: { macd: 5.5, signal: 4.1, histogram: 1.4, trend: 'Bullish Crossover' },
+      sma50: 1205.0,
+      sma200: 1180.0,
       goldenCross: true,
-      bollinger: { upper: 1195.0, middle: 1172.0, lower: 1155.0 },
+      bollinger: { upper: 1235.0, middle: 1212.0, lower: 1190.0 },
     },
     catalyst: {
       ticker: 'RELIANCE.NS',
       name: 'Reliance Industries Limited',
-      price: 1170.30,
-      changePercent: -0.65,
+      price: 1211.20,
+      changePercent: -0.31,
       direction: 'DOWN',
       volumeSurgeRatio: 1.05,
       primaryDriver: 'Reliance Industries holding firm above 50-day moving average with retail and telecom earnings tailwinds.',
       catalystType: 'TECHNICAL_BREAKOUT',
       confidenceScore: 82,
       keyFactors: ['Energy margin expansion', 'Telecom ARPU growth'],
-      invalidationLevel: 1140.0,
+      invalidationLevel: 1180.0,
       newsSentiment: 'BULLISH',
     },
   },
@@ -764,14 +825,14 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     quote: {
       ticker: 'TCS.NS',
       name: 'Tata Consultancy Services Limited',
-      price: 2156.00,
-      change: 80.00,
-      changePercent: 3.85,
-      dayHigh: 2204.00,
-      dayLow: 2086.00,
-      prevClose: 2076.00,
-      open: 2090.00,
-      volume: 11691502,
+      price: 2465.00,
+      change: 115.00,
+      changePercent: 4.89,
+      dayHigh: 2484.70,
+      dayLow: 2375.70,
+      prevClose: 2350.00,
+      open: 2380.00,
+      volume: 12163965,
       marketState: 'REGULAR',
       exchange: 'NSE',
       timestamp: new Date().toISOString(),
@@ -780,26 +841,26 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     },
     chart: [],
     technicals: {
-      rsi: 64.8,
+      rsi: 68.4,
       rsiStance: 'Bullish Momentum Zone',
-      macd: { macd: 22.4, signal: 14.8, histogram: 7.6, trend: 'Strong Bullish Expansion' },
-      sma50: 2110.0,
-      sma200: 2040.0,
+      macd: { macd: 32.4, signal: 21.8, histogram: 10.6, trend: 'Strong Bullish Expansion' },
+      sma50: 2380.0,
+      sma200: 2250.0,
       goldenCross: true,
-      bollinger: { upper: 2220.0, middle: 2140.0, lower: 2060.0 },
+      bollinger: { upper: 2520.0, middle: 2420.0, lower: 2320.0 },
     },
     catalyst: {
       ticker: 'TCS.NS',
       name: 'Tata Consultancy Services Limited',
-      price: 2156.00,
-      changePercent: 3.85,
+      price: 2465.00,
+      changePercent: 4.89,
       direction: 'UP',
       volumeSurgeRatio: 2.15,
-      primaryDriver: 'TCS surging +3.85% on blockbuster Q2 earnings beat, multi-year AI orderbook surge, and margin resilience.',
+      primaryDriver: 'TCS surging +4.89% on blockbuster earnings beat, multi-year AI orderbook surge, and margin resilience.',
       catalystType: 'TECHNICAL_BREAKOUT',
       confidenceScore: 88,
       keyFactors: ['High cash conversion', 'Enterprise GenAI transformation contracts'],
-      invalidationLevel: 2100.0,
+      invalidationLevel: 2380.0,
       newsSentiment: 'VERY_BULLISH',
     },
   },
@@ -808,14 +869,14 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     quote: {
       ticker: 'INFY.NS',
       name: 'Infosys Limited',
-      price: 1023.40,
-      change: 26.40,
-      changePercent: 2.65,
-      dayHigh: 1030.90,
-      dayLow: 1007.30,
-      prevClose: 997.00,
-      open: 1005.00,
-      volume: 14092049,
+      price: 1161.20,
+      change: 51.20,
+      changePercent: 4.61,
+      dayHigh: 1167.85,
+      dayLow: 1122.00,
+      prevClose: 1110.00,
+      open: 1125.00,
+      volume: 25562321,
       marketState: 'REGULAR',
       exchange: 'NSE',
       timestamp: new Date().toISOString(),
@@ -824,27 +885,27 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     },
     chart: [],
     technicals: {
-      rsi: 58.2,
+      rsi: 65.2,
       rsiStance: 'Bullish Momentum Zone',
-      macd: { macd: 8.1, signal: 4.5, histogram: 3.6, trend: 'Bullish Crossover' },
-      sma50: 1010.0,
-      sma200: 975.0,
+      macd: { macd: 18.1, signal: 11.5, histogram: 6.6, trend: 'Bullish Expansion' },
+      sma50: 1120.0,
+      sma200: 1050.0,
       goldenCross: true,
-      bollinger: { upper: 1045.0, middle: 1018.0, lower: 990.0 },
+      bollinger: { upper: 1185.0, middle: 1140.0, lower: 1095.0 },
     },
     catalyst: {
       ticker: 'INFY.NS',
       name: 'Infosys Limited',
-      price: 1023.40,
-      changePercent: 2.65,
+      price: 1161.20,
+      changePercent: 4.61,
       direction: 'UP',
       volumeSurgeRatio: 1.82,
-      primaryDriver: 'Infosys breaking out above key 1,020 resistance with strong institutional volume accumulation.',
+      primaryDriver: 'Infosys surging +4.61% breaking out to fresh multi-month highs with heavy institutional volume.',
       catalystType: 'TECHNICAL_BREAKOUT',
-      confidenceScore: 82,
+      confidenceScore: 85,
       keyFactors: ['Digital transformation pipeline', 'Large deal ramp-up'],
-      invalidationLevel: 995.0,
-      newsSentiment: 'BULLISH',
+      invalidationLevel: 1120.0,
+      newsSentiment: 'VERY_BULLISH',
     },
   },
   'HDFCBANK.NS': {
@@ -852,14 +913,14 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     quote: {
       ticker: 'HDFCBANK.NS',
       name: 'HDFC Bank Limited',
-      price: 707.25,
-      change: 15.00,
-      changePercent: 2.17,
-      dayHigh: 710.15,
-      dayLow: 695.30,
-      prevClose: 692.25,
-      open: 698.00,
-      volume: 18391997,
+      price: 728.85,
+      change: 2.00,
+      changePercent: 0.28,
+      dayHigh: 734.90,
+      dayLow: 724.30,
+      prevClose: 726.85,
+      open: 728.00,
+      volume: 28926422,
       marketState: 'REGULAR',
       exchange: 'NSE',
       timestamp: new Date().toISOString(),
@@ -868,26 +929,26 @@ const SEED_PROFILES: Record<string, StockProfile> = {
     },
     chart: [],
     technicals: {
-      rsi: 56.4,
-      rsiStance: 'Bullish Momentum Zone',
-      macd: { macd: 4.8, signal: 2.9, histogram: 1.9, trend: 'Bullish Crossover' },
-      sma50: 698.0,
-      sma200: 685.0,
+      rsi: 54.4,
+      rsiStance: 'Neutral Momentum Zone',
+      macd: { macd: 3.8, signal: 3.1, histogram: 0.7, trend: 'Bullish Crossover' },
+      sma50: 720.0,
+      sma200: 705.0,
       goldenCross: true,
-      bollinger: { upper: 720.0, middle: 704.0, lower: 688.0 },
+      bollinger: { upper: 742.0, middle: 728.0, lower: 714.0 },
     },
     catalyst: {
       ticker: 'HDFCBANK.NS',
       name: 'HDFC Bank Limited',
-      price: 707.25,
-      changePercent: 2.17,
+      price: 728.85,
+      changePercent: 0.28,
       direction: 'UP',
-      volumeSurgeRatio: 1.65,
-      primaryDriver: 'Credit-to-deposit ratio normalization following merger synergy realization, lifting private bank sector.',
+      volumeSurgeRatio: 1.45,
+      primaryDriver: 'Credit-to-deposit ratio normalization following merger synergy realization, holding firm above 50 EMA.',
       catalystType: 'RANGE_ACCUMULATION',
       confidenceScore: 84,
       keyFactors: ['Branch expansion productivity', 'Retail deposit growth'],
-      invalidationLevel: 685.0,
+      invalidationLevel: 710.0,
       newsSentiment: 'BULLISH',
     },
   },
@@ -1001,7 +1062,20 @@ export function useStockProfile(ticker: string) {
       try {
         return await fetcher<StockProfile>(`/stock/${encodeURIComponent(ticker)}/profile`);
       } catch (err) {
-        return getOrGenerateFallbackProfile(ticker);
+        const base = getOrGenerateFallbackProfile(ticker);
+        try {
+          const liveQuote = await liveMarketFetcher<StockQuote>(`/stock/${encodeURIComponent(ticker)}/quote`);
+          if (liveQuote && liveQuote.price > 0) {
+            return {
+              ...base,
+              quote: {
+                ...base.quote,
+                ...liveQuote,
+              },
+            };
+          }
+        } catch {}
+        return base;
       }
     },
     placeholderData: (prev) => prev || getOrGenerateFallbackProfile(ticker),

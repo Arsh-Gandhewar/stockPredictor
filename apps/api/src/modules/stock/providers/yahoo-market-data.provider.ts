@@ -29,26 +29,26 @@ export const VALID_CHART_RANGES = [
 export type ValidChartRange = (typeof VALID_CHART_RANGES)[number];
 
 export const KNOWN_SEED_QUOTES: Record<string, { name: string; price: number; change: number; changePercent: number }> = {
-  'TCS.NS': { name: 'Tata Consultancy Services Limited', price: 2156.00, change: 80.00, changePercent: 3.85 },
-  'INFY.NS': { name: 'Infosys Limited', price: 1023.40, change: 26.40, changePercent: 2.65 },
-  'RELIANCE.NS': { name: 'Reliance Industries Limited', price: 1170.30, change: -7.70, changePercent: -0.65 },
-  'HDFCBANK.NS': { name: 'HDFC Bank Limited', price: 707.25, change: 15.00, changePercent: 2.17 },
-  'LT.NS': { name: 'Larsen & Toubro Limited', price: 3703.30, change: 78.20, changePercent: 2.16 },
-  'TATAMOTORS.NS': { name: 'Tata Motors Limited (TMCV)', price: 410.30, change: -2.90, changePercent: -0.70 },
-  'BAJFINANCE.NS': { name: 'Bajaj Finance Limited', price: 960.00, change: 4.05, changePercent: 0.42 },
-  'BHARTIARTL.NS': { name: 'Bharti Airtel Limited', price: 1805.10, change: 0.50, changePercent: 0.03 },
-  'ICICIBANK.NS': { name: 'ICICI Bank Limited', price: 1355.00, change: 6.00, changePercent: 0.44 },
-  'ITC.NS': { name: 'ITC Limited', price: 266.00, change: 11.00, changePercent: 4.31 },
-  'SBIN.NS': { name: 'State Bank of India', price: 959.10, change: 19.10, changePercent: 2.03 },
-  'HINDUNILVR.NS': { name: 'Hindustan Unilever Limited', price: 1856.70, change: 12.20, changePercent: 0.66 },
-  'KOTAKBANK.NS': { name: 'Kotak Mahindra Bank Limited', price: 441.00, change: 6.00, changePercent: 1.38 },
-  'AXISBANK.NS': { name: 'Axis Bank Limited', price: 1259.10, change: 14.10, changePercent: 1.13 },
-  'ASIANPAINT.NS': { name: 'Asian Paints Limited', price: 2339.10, change: 27.50, changePercent: 1.19 },
-  'MARUTI.NS': { name: 'Maruti Suzuki India Limited', price: 11420.00, change: 192.00, changePercent: 1.71 },
-  'SUNPHARMA.NS': { name: 'Sun Pharmaceutical Industries Limited', price: 1760.00, change: 0.20, changePercent: 0.01 },
-  'TITAN.NS': { name: 'Titan Company Limited', price: 4410.00, change: 50.50, changePercent: 1.16 },
-  'ULTRACEMCO.NS': { name: 'UltraTech Cement Limited', price: 10675.00, change: 249.00, changePercent: 2.39 },
-  'WIPRO.NS': { name: 'Wipro Limited', price: 162.57, change: 4.19, changePercent: 2.65 },
+  'TCS.NS': { name: 'Tata Consultancy Services Limited', price: 2465.00, change: 115.00, changePercent: 4.89 },
+  'INFY.NS': { name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61 },
+  'RELIANCE.NS': { name: 'Reliance Industries Limited', price: 1211.20, change: -3.80, changePercent: -0.31 },
+  'HDFCBANK.NS': { name: 'HDFC Bank Limited', price: 728.85, change: 2.00, changePercent: 0.28 },
+  'LT.NS': { name: 'Larsen & Toubro Limited', price: 3627.10, change: -4.90, changePercent: -0.13 },
+  'TATAMOTORS.NS': { name: 'Tata Motors Limited (TMCV)', price: 421.05, change: -1.75, changePercent: -0.41 },
+  'BAJFINANCE.NS': { name: 'Bajaj Finance Limited', price: 982.10, change: 16.85, changePercent: 1.75 },
+  'BHARTIARTL.NS': { name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75 },
+  'ICICIBANK.NS': { name: 'ICICI Bank Limited', price: 1397.00, change: 7.60, changePercent: 0.55 },
+  'ITC.NS': { name: 'ITC Limited', price: 263.50, change: -0.40, changePercent: -0.15 },
+  'SBIN.NS': { name: 'State Bank of India', price: 962.60, change: 2.60, changePercent: 0.27 },
+  'HINDUNILVR.NS': { name: 'Hindustan Unilever Limited', price: 1893.80, change: -3.30, changePercent: -0.17 },
+  'KOTAKBANK.NS': { name: 'Kotak Mahindra Bank Limited', price: 447.40, change: -0.55, changePercent: -0.12 },
+  'AXISBANK.NS': { name: 'Axis Bank Limited', price: 1290.00, change: 2.00, changePercent: 0.16 },
+  'ASIANPAINT.NS': { name: 'Asian Paints Limited', price: 2331.90, change: -18.10, changePercent: -0.77 },
+  'MARUTI.NS': { name: 'Maruti Suzuki India Limited', price: 11489.00, change: 44.00, changePercent: 0.38 },
+  'SUNPHARMA.NS': { name: 'Sun Pharmaceutical Industries Limited', price: 1758.80, change: -5.20, changePercent: -0.29 },
+  'TITAN.NS': { name: 'Titan Company Limited', price: 4444.80, change: -11.00, changePercent: -0.25 },
+  'ULTRACEMCO.NS': { name: 'UltraTech Cement Limited', price: 10907.00, change: 45.00, changePercent: 0.41 },
+  'WIPRO.NS': { name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95 },
 };
 
 @Injectable()
@@ -529,10 +529,10 @@ export class YahooMarketDataProvider implements MarketDataProvider {
    */
   async getMarketSummary(): Promise<MarketIndexBenchmark[]> {
     const indices = [
-      { name: 'NIFTY 50', symbol: '^NSEI', fallbackVal: 22520.45, fallbackChange: 288.65, fallbackPct: 1.30 },
-      { name: 'SENSEX', symbol: '^BSESN', fallbackVal: 72472.33, fallbackChange: 879.09, fallbackPct: 1.23 },
-      { name: 'BANK NIFTY', symbol: '^NSEBANK', fallbackVal: 55256.65, fallbackChange: 741.60, fallbackPct: 1.36 },
-      { name: 'INDIA VIX', symbol: '^INDIAVIX', fallbackVal: 14.38, fallbackChange: -0.90, fallbackPct: -5.89 },
+      { name: 'NIFTY 50', symbol: '^NSEI', fallbackVal: 23146.15, fallbackChange: 148.80, fallbackPct: 0.65 },
+      { name: 'SENSEX', symbol: '^BSESN', fallbackVal: 74729.27, fallbackChange: 413.66, fallbackPct: 0.56 },
+      { name: 'BANK NIFTY', symbol: '^NSEBANK', fallbackVal: 55844.00, fallbackChange: 33.50, fallbackPct: 0.06 },
+      { name: 'INDIA VIX', symbol: '^INDIAVIX', fallbackVal: 14.03, fallbackChange: 0.00, fallbackPct: 0.00 },
     ];
 
     const results = await Promise.allSettled(
