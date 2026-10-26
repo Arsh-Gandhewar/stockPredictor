@@ -94,6 +94,7 @@ describe('Tier 3: Trading State Machine & Limit Order Execution Spec', () => {
         type: TransactionType.BUY,
         quantity: 10,
         orderType: OrderType.MARKET,
+        idempotencyKey: 'idem_valid_123',
       });
       const errors = await validate(dto);
       expect(errors.length).toBe(0);
@@ -106,9 +107,22 @@ describe('Tier 3: Trading State Machine & Limit Order Execution Spec', () => {
         quantity: 5,
         orderType: OrderType.LIMIT,
         limitPrice: 3800.5,
+        idempotencyKey: 'idem_valid_limit_123',
       });
       const errors = await validate(dto);
       expect(errors.length).toBe(0);
+    });
+
+    it('should reject missing idempotencyKey in ExecuteTradeDto', async () => {
+      const dto = plainToInstance(ExecuteTradeDto, {
+        ticker: 'RELIANCE.NS',
+        type: TransactionType.BUY,
+        quantity: 10,
+        orderType: OrderType.MARKET,
+      });
+      const errors = await validate(dto);
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors.some((e) => e.property === 'idempotencyKey')).toBe(true);
     });
 
     it('should reject non-positive limit price in DTO', async () => {
@@ -558,6 +572,136 @@ describe('Tier 3: Trading State Machine & Limit Order Execution Spec', () => {
       ).rejects.toThrow(/QUOTE_STALE/);
 
       expect(mockDb.client.transaction.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('QX-10 Idempotency and Exchange Session Policy', () => {
+    beforeEach(() => {
+      mockDb.client.user.findUnique.mockResolvedValue({
+        id: 'db_user_1',
+        clerkId: 'user_123',
+      });
+      mockDb.client.stock.findFirst.mockResolvedValue({
+        id: 'stock_1',
+        ticker: 'INFY.NS',
+        name: 'Infosys',
+      });
+      mockDb.client.portfolio.findUnique.mockResolvedValue({
+        id: 'port_1',
+        userId: 'db_user_1',
+        availableCash: 500000,
+        positions: [],
+      });
+      mockStockService.getQuote.mockResolvedValue({
+        ticker: 'INFY.NS',
+        price: 1800.0,
+        sourceTimestamp: new Date().toISOString(),
+      });
+    });
+
+    it('should reject trade when exchange session is closed in live production mode', async () => {
+      const origEnv = process.env.NODE_ENV;
+      const origAllow = process.env.ALLOW_SIMULATED_AFTER_HOURS;
+      try {
+        process.env.NODE_ENV = 'production';
+        delete process.env.ALLOW_SIMULATED_AFTER_HOURS;
+
+        mockStockService.getMarketStatusInfo = jest.fn().mockReturnValue({
+          status: 'CLOSED',
+          isTradable: false,
+          isCalendarStale: false,
+          sessionType: 'CLOSED',
+          calendarVersion: '2026.1',
+        });
+
+        await expect(
+          service.executeTrade('user_123', 'INFY.NS', TransactionType.BUY, 10, OrderType.MARKET, 'idem_123'),
+        ).rejects.toThrow(/MARKET_CLOSED/);
+      } finally {
+        process.env.NODE_ENV = origEnv;
+        if (origAllow !== undefined) process.env.ALLOW_SIMULATED_AFTER_HOURS = origAllow;
+      }
+    });
+
+    it('should reject trade when idempotency key is missing in production mode', async () => {
+      const origEnv = process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV = 'production';
+        mockStockService.getMarketStatusInfo = jest.fn().mockReturnValue({
+          status: 'OPEN',
+          isTradable: true,
+          isCalendarStale: false,
+          sessionType: 'REGULAR',
+          calendarVersion: '2026.1',
+        });
+
+        await expect(
+          service.executeTrade('user_123', 'INFY.NS', TransactionType.BUY, 10, OrderType.MARKET, ''),
+        ).rejects.toThrow(/IDEMPOTENCY_KEY_REQUIRED/);
+      } finally {
+        process.env.NODE_ENV = origEnv;
+      }
+    });
+
+    it('should return deduplicated response when valid trade is replayed with identical idempotencyKey', async () => {
+      const crypto = require('crypto');
+      const payloadStr = JSON.stringify({
+        ticker: 'INFY.NS',
+        type: TransactionType.BUY,
+        quantity: 10,
+        orderType: OrderType.MARKET,
+        limitPrice: null,
+      });
+      const canonicalPayloadHash = crypto.createHash('sha256').update(payloadStr).digest('hex');
+
+      mockDb.client.idempotencyRecord.findUnique.mockResolvedValueOnce({
+        id: 'rec_1',
+        userId: 'user_123',
+        idempotencyKey: 'idem_repeat_123',
+        canonicalPayloadHash,
+        status: 'COMPLETED',
+        result: {
+          success: true,
+          transactionId: 'tx_prev_1',
+          executionPrice: 1800.0,
+          quantity: 10,
+        },
+      });
+
+      const res = await service.executeTrade(
+        'user_123',
+        'INFY.NS',
+        TransactionType.BUY,
+        10,
+        OrderType.MARKET,
+        'idem_repeat_123',
+      );
+
+      expect(res.isDuplicate).toBe(true);
+      expect(res.transactionId).toBe('tx_prev_1');
+      expect(mockDb.client.transaction.create).not.toHaveBeenCalled();
+    });
+
+    it('should throw ConflictException when replayed with same key but differing payload', async () => {
+      mockDb.client.idempotencyRecord.findUnique.mockResolvedValueOnce({
+        id: 'rec_1',
+        userId: 'user_123',
+        idempotencyKey: 'idem_repeat_123',
+        canonicalPayloadHash: 'different_hash_from_earlier_order',
+        status: 'COMPLETED',
+        result: { success: true },
+      });
+
+      await expect(
+        service.executeTrade(
+          'user_123',
+          'INFY.NS',
+          TransactionType.BUY,
+          10,
+          OrderType.MARKET,
+          'idem_repeat_123',
+        ),
+      ).rejects.toThrow(/Idempotency Conflict/);
     });
   });
 });

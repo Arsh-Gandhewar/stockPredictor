@@ -82,7 +82,7 @@ export default function CandlestickChart({
         return {
           time: c.time,
           value: c.volume || 0,
-          color: isUp ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.35)',
+          color: isUp ? 'rgba(0, 208, 156, 0.35)' : 'rgba(235, 91, 91, 0.35)',
         };
       });
   }, [sanitizedData]);
@@ -229,13 +229,13 @@ export default function CandlestickChart({
       },
     });
 
-    // Add Candlestick Series with institutional palette
+    // Add Candlestick Series with Groww official trading palette
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#10b981',
-      downColor: '#f43f5e',
+      upColor: '#00D09C',
+      downColor: '#EB5B5B',
       borderVisible: false,
-      wickUpColor: '#10b981',
-      wickDownColor: '#f43f5e',
+      wickUpColor: '#00D09C',
+      wickDownColor: '#EB5B5B',
       priceFormat: {
         type: 'price',
         precision: 2,
@@ -363,11 +363,11 @@ export default function CandlestickChart({
             <span className="text-foreground/90 font-bold">{currentDisplayCandle.timeStr}</span>
             <div className="flex items-center gap-2">
               <span>O: <strong className="text-foreground font-semibold">₹{currentDisplayCandle.open.toFixed(2)}</strong></span>
-              <span>H: <strong className="text-emerald-400 font-semibold">₹{currentDisplayCandle.high.toFixed(2)}</strong></span>
-              <span>L: <strong className="text-rose-400 font-semibold">₹{currentDisplayCandle.low.toFixed(2)}</strong></span>
+              <span>H: <strong className="text-[#00D09C] font-semibold">₹{currentDisplayCandle.high.toFixed(2)}</strong></span>
+              <span>L: <strong className="text-[#EB5B5B] font-semibold">₹{currentDisplayCandle.low.toFixed(2)}</strong></span>
               <span>C: <strong className="text-foreground font-bold">₹{currentDisplayCandle.close.toFixed(2)}</strong></span>
             </div>
-            <div className={`flex items-center font-bold ${currentDisplayCandle.change >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <div className={`flex items-center font-bold ${currentDisplayCandle.change >= 0 ? 'text-[#00D09C]' : 'text-[#EB5B5B]'}`}>
               <span>
                 {currentDisplayCandle.change >= 0 ? '+' : ''}₹{currentDisplayCandle.change.toFixed(2)} ({currentDisplayCandle.change >= 0 ? '+' : ''}{currentDisplayCandle.changePercent.toFixed(2)}%)
               </span>
@@ -382,8 +382,15 @@ export default function CandlestickChart({
           <span className="text-muted-foreground italic text-[11px]">Hover over chart to inspect candle metrics</span>
         )}
 
-        {/* Quick chart action buttons */}
+        {/* Quick chart action buttons & Groww provenance indicator */}
         <div className="flex items-center gap-1.5 ml-auto">
+          <div 
+            title="Market data and candlestick feed powered by Groww Trade API" 
+            className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-[#00D09C] border border-emerald-500/20 font-medium"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[#00D09C] animate-pulse" />
+            <span>Groww Feed</span>
+          </div>
           <button
             onClick={() => setDisplayVolume((prev) => !prev)}
             title={displayVolume ? 'Hide Volume Histogram' : 'Show Volume Histogram'}

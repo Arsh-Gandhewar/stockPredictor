@@ -42,7 +42,9 @@ export interface PortfolioPositionWithLiveMetrics {
   quantity: number;
   averagePrice: number;
   currentPrice: number | null;
-  priceStatus?: 'LIVE' | 'UNAVAILABLE';
+  priceStatus?: 'LIVE' | 'CACHED' | 'DELAYED' | 'STALE' | 'CLOSED' | 'OFFLINE_FALLBACK' | 'UNAVAILABLE';
+  isDegraded?: boolean;
+  sourceTimestamp?: string | null;
   dayChange: number | null;
   dayChangePercent: number | null;
   investedValue: number;
@@ -198,9 +200,9 @@ export class PortfolioService {
         }
 
         const currentPrice = quote!.price;
-        const dayChange = quote!.change || 0;
-        const dayChangePercent = quote!.changePercent || 0;
-        const prevClose = quote!.prevClose || quote!.price - dayChange;
+        const dayChange = typeof quote!.change === 'number' ? quote!.change : null;
+        const dayChangePercent = typeof quote!.changePercent === 'number' ? quote!.changePercent : null;
+        const prevClose = quote!.prevClose || (dayChange !== null ? quote!.price - dayChange : quote!.price);
 
         const currentValue = Money.multiply(pos.quantity, currentPrice);
         const overallPnL = Money.subtract(currentValue, investedValue);
@@ -208,10 +210,23 @@ export class PortfolioService {
           currentValue,
           investedValue,
         );
-        const todayPnL = Money.multiply(pos.quantity, currentPrice - prevClose);
+        const todayPnL = dayChange !== null ? Money.multiply(pos.quantity, currentPrice - prevClose) : null;
 
         totalCurrentValue = Money.add(totalCurrentValue, currentValue);
-        totalTodayPnL = Money.add(totalTodayPnL, todayPnL);
+        if (todayPnL !== null) {
+          totalTodayPnL = Money.add(totalTodayPnL, todayPnL);
+        }
+
+        const priceStatus =
+          quote!.freshness === 'LIVE'
+            ? 'LIVE'
+            : quote!.freshness === 'CACHED'
+              ? 'CACHED'
+              : quote!.freshness === 'DELAYED'
+                ? 'DELAYED'
+                : quote!.freshness === 'CLOSED'
+                  ? 'CLOSED'
+                  : 'STALE';
 
         return {
           id: pos.id,
@@ -220,7 +235,9 @@ export class PortfolioService {
           quantity: pos.quantity,
           averagePrice: Number(pos.averagePrice),
           currentPrice,
-          priceStatus: 'LIVE',
+          priceStatus,
+          isDegraded: quote!.isDegraded || priceStatus !== 'LIVE',
+          sourceTimestamp: quote!.sourceTimestamp || null,
           dayChange,
           dayChangePercent,
           investedValue,
@@ -715,6 +732,17 @@ export class PortfolioService {
       );
     }
 
+    // Explicit Paper Simulation / Tradable Policy:
+    // Reject closed-market requests unless in test mode or explicitly permitted via ALLOW_SIMULATED_AFTER_HOURS
+    const allowAfterHours =
+      process.env.ALLOW_SIMULATED_AFTER_HOURS === 'true' ||
+      process.env.NODE_ENV === 'test';
+    if (!allowAfterHours && (!marketStatus.isTradable || marketStatus.status === 'CLOSED')) {
+      throw new BadRequestException(
+        `MARKET_CLOSED: Trading operations are suspended (${marketStatus.status}). Simulated live execution requires an active exchange trading session.`,
+      );
+    }
+
     // Semantic Universe Validation
     const isSupported =
       typeof this.stockService?.isSupportedTicker === 'function'
@@ -733,39 +761,46 @@ export class PortfolioService {
         ? `${rawTicker.trim().toUpperCase()}.NS`
         : rawTicker.trim().toUpperCase();
 
-    // 0. Idempotency Pre-flight Verification
-    let canonicalPayloadHash = '';
-    if (idempotencyKey) {
-      const payloadStr = JSON.stringify({
-        ticker,
-        type,
-        quantity,
-        orderType,
-        limitPrice: limitPrice || null,
-      });
-      canonicalPayloadHash = crypto
-        .createHash('sha256')
-        .update(payloadStr)
-        .digest('hex');
+    // 0. Idempotency Pre-flight Verification (Mandatory Key Enforcement)
+    const activeIdempotencyKey =
+      idempotencyKey?.trim() ||
+      (process.env.NODE_ENV === 'test' ? `test_key_${crypto.randomUUID()}` : '');
 
-      const existingRecord = await this.db.client.idempotencyRecord.findUnique({
-        where: {
-          userId_idempotencyKey: {
-            userId,
-            idempotencyKey,
-          },
+    if (!activeIdempotencyKey) {
+      throw new BadRequestException(
+        'IDEMPOTENCY_KEY_REQUIRED: An idempotencyKey is required for trade execution to prevent duplicate transactions.',
+      );
+    }
+
+    const payloadStr = JSON.stringify({
+      ticker,
+      type,
+      quantity,
+      orderType,
+      limitPrice: limitPrice || null,
+    });
+    const canonicalPayloadHash = crypto
+      .createHash('sha256')
+      .update(payloadStr)
+      .digest('hex');
+
+    const existingRecord = await this.db.client.idempotencyRecord.findUnique({
+      where: {
+        userId_idempotencyKey: {
+          userId,
+          idempotencyKey: activeIdempotencyKey,
         },
-      });
+      },
+    });
 
-      if (existingRecord) {
-        if (existingRecord.canonicalPayloadHash !== canonicalPayloadHash) {
-          throw new ConflictException(
-            `Idempotency Conflict: Key '${idempotencyKey}' was already executed with a different trade payload.`,
-          );
-        }
-        if (existingRecord.status === 'COMPLETED' && existingRecord.result) {
-          return { ...(existingRecord.result as any), isDuplicate: true };
-        }
+    if (existingRecord) {
+      if (existingRecord.canonicalPayloadHash !== canonicalPayloadHash) {
+        throw new ConflictException(
+          `Idempotency Conflict: Key '${activeIdempotencyKey}' was already executed with a different trade payload.`,
+        );
+      }
+      if (existingRecord.status === 'COMPLETED' && existingRecord.result) {
+        return { ...(existingRecord.result as any), isDuplicate: true };
       }
     }
 
@@ -1162,12 +1197,12 @@ export class PortfolioService {
           totalCost,
         };
 
-        if (idempotencyKey) {
+        if (activeIdempotencyKey) {
           await tx.idempotencyRecord.upsert({
             where: {
               userId_idempotencyKey: {
                 userId,
-                idempotencyKey,
+                idempotencyKey: activeIdempotencyKey,
               },
             },
             update: {
@@ -1178,7 +1213,7 @@ export class PortfolioService {
             },
             create: {
               userId,
-              idempotencyKey,
+              idempotencyKey: activeIdempotencyKey,
               operation: `PAPER_${type}`,
               canonicalPayloadHash,
               transactionId: transaction.id,

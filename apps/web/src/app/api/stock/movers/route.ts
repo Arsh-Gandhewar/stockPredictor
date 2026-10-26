@@ -11,6 +11,12 @@ interface MoverItem {
   prevClose: number;
   open: number;
   volume: number;
+  source?: string;
+  timestamp?: string;
+  sourceTimestamp?: string | null;
+  freshness?: 'LIVE' | 'DELAYED' | 'STALE' | 'CLOSED' | 'OFFLINE_FALLBACK' | 'DATA_UNAVAILABLE';
+  isDegraded?: boolean;
+  degradationReason?: string;
 }
 
 const TRACKED_STOCKS = [
@@ -44,6 +50,7 @@ export async function GET() {
         const res = await fetch(url, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           next: { revalidate: 3 },
+          signal: AbortSignal.timeout(5000),
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -57,6 +64,9 @@ export async function GET() {
 
         const change = parseFloat((price - prevClose).toFixed(2));
         const changePercent = prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0;
+        const sourceTime = meta?.regularMarketTime
+          ? new Date(meta.regularMarketTime * 1000).toISOString()
+          : new Date().toISOString();
 
         return {
           ticker: item.ticker === 'TMCV.NS' ? 'TATAMOTORS.NS' : item.ticker,
@@ -69,8 +79,13 @@ export async function GET() {
           prevClose,
           open: meta?.regularMarketOpen || price,
           volume: meta?.regularMarketVolume || 1000000,
+          source: 'YAHOO_FINANCE_LIVE',
+          timestamp: new Date().toISOString(),
+          sourceTimestamp: sourceTime,
+          freshness: 'LIVE',
+          isDegraded: false,
         };
-      } catch {
+      } catch (err: any) {
         return {
           ticker: item.ticker === 'TMCV.NS' ? 'TATAMOTORS.NS' : item.ticker,
           name: item.name,
@@ -82,37 +97,57 @@ export async function GET() {
           prevClose: parseFloat((item.fallbackPrice - item.fallbackChange).toFixed(2)),
           open: item.fallbackPrice,
           volume: 2500000,
+          source: 'OFFLINE_HARDCODED_BASELINE',
+          timestamp: '2026-10-18T10:00:00.000Z',
+          sourceTimestamp: '2026-10-18T10:00:00.000Z',
+          freshness: 'OFFLINE_FALLBACK',
+          isDegraded: true,
+          degradationReason: err?.message || 'Upstream market data provider unreachable',
         };
       }
     })
   );
 
-  const quotes = settled.map((r, i) =>
-    r.status === 'fulfilled'
-      ? r.value
-      : {
-          ticker: TRACKED_STOCKS[i].ticker === 'TMCV.NS' ? 'TATAMOTORS.NS' : TRACKED_STOCKS[i].ticker,
-          name: TRACKED_STOCKS[i].name,
-          price: TRACKED_STOCKS[i].fallbackPrice,
-          change: TRACKED_STOCKS[i].fallbackChange,
-          changePercent: TRACKED_STOCKS[i].fallbackPct,
-          dayHigh: parseFloat((TRACKED_STOCKS[i].fallbackPrice * 1.01).toFixed(2)),
-          dayLow: parseFloat((TRACKED_STOCKS[i].fallbackPrice * 0.99).toFixed(2)),
-          prevClose: parseFloat((TRACKED_STOCKS[i].fallbackPrice - TRACKED_STOCKS[i].fallbackChange).toFixed(2)),
-          open: TRACKED_STOCKS[i].fallbackPrice,
-          volume: 2500000,
-        }
-  );
+  const liveQuotes: MoverItem[] = [];
+  for (const r of settled) {
+    if (r.status === 'fulfilled' && !r.value.isDegraded && r.value.freshness === 'LIVE') {
+      liveQuotes.push(r.value);
+    }
+  }
 
-  const sortedByChange = [...quotes].sort((a, b) => b.changePercent - a.changePercent);
-  const sortedByVolume = [...quotes].sort((a, b) => b.volume - a.volume);
+  if (liveQuotes.length < 4) {
+    return NextResponse.json(
+      {
+        gainers: [],
+        losers: [],
+        mostActive: [],
+        source: 'YAHOO_FINANCE',
+        timestamp: new Date().toISOString(),
+        freshness: 'DATA_UNAVAILABLE',
+        isDegraded: true,
+        degradationReason: 'INSUFFICIENT_MARKET_FEED_COVERAGE',
+      },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
+    );
+  }
+
+  const sortedByChange = [...liveQuotes].sort((a, b) => b.changePercent - a.changePercent);
+  const sortedByVolume = [...liveQuotes].sort((a, b) => b.volume - a.volume);
 
   const gainers = sortedByChange.filter((q) => q.changePercent >= 0).slice(0, 8);
   const losers = sortedByChange.filter((q) => q.changePercent < 0).reverse().slice(0, 8);
   const mostActive = sortedByVolume.slice(0, 8);
 
   return NextResponse.json(
-    { gainers, losers, mostActive },
+    {
+      gainers,
+      losers,
+      mostActive,
+      source: 'YAHOO_FINANCE_LIVE',
+      timestamp: new Date().toISOString(),
+      freshness: 'LIVE',
+      isDegraded: false,
+    },
     { headers: { 'Cache-Control': 'public, s-maxage=3, stale-while-revalidate=2' } }
   );
 }

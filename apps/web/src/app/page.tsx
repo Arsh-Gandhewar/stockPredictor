@@ -205,7 +205,7 @@ export default function Dashboard() {
 
             <p className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
               <Clock className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
-              <span>Authoritative Live Feed: NSE & BSE · Auto-Refreshes Every 3 Seconds</span>
+              <span>Authoritative Market Feed · NSE & BSE Canonical Benchmarks</span>
             </p>
           </div>
 
@@ -311,10 +311,22 @@ export default function Dashboard() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground/70 border border-border/20">
-                        {index.marketState || 'NSE'}
-                      </span>
-                      <div className={`h-2 w-2 rounded-full transition-all ${isSelected ? 'bg-primary shadow-[0_0_8px_rgba(99,102,241,0.8)]' : 'bg-muted-foreground/30'}`} />
+                      {index.isDegraded || index.freshness === 'OFFLINE_FALLBACK' ? (
+                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                          OFFLINE REF
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-muted/30 text-muted-foreground/70 border border-border/20">
+                          {index.marketState || 'NSE'}
+                        </span>
+                      )}
+                      <div className={`h-2 w-2 rounded-full transition-all ${
+                        index.isDegraded || index.freshness === 'OFFLINE_FALLBACK'
+                          ? 'bg-amber-400'
+                          : isSelected
+                          ? 'bg-primary shadow-[0_0_8px_rgba(99,102,241,0.8)]'
+                          : 'bg-muted-foreground/30'
+                      }`} />
                     </div>
                   </div>
 

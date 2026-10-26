@@ -331,8 +331,11 @@ export class ProductionScorecardService {
     // 10. BACKTEST_VALIDITY & ECONOMIC_ALPHA_GATE [CRITICAL BLOCKER]
     // Consumes ONLY recomputed metrics from raw ledger; modifying bt.cagr has zero effect
     const cagr = recomputedMetrics?.cagr ?? 0;
-    const benchCagr = recomputedMetrics?.benchmarkCagr ?? 14.2;
-    const activeRet = recomputedMetrics?.activeReturn ?? cagr - benchCagr;
+    const hasBenchmarkData = typeof recomputedMetrics?.benchmarkCagr === 'number';
+    const benchCagr = hasBenchmarkData ? recomputedMetrics!.benchmarkCagr : null;
+    const activeRet = hasBenchmarkData
+      ? (recomputedMetrics?.activeReturn ?? cagr - benchCagr!)
+      : null;
     const ir = recomputedMetrics?.informationRatio ?? 0;
     const pf = recomputedMetrics?.profitFactor ?? 0;
     const sharpe = recomputedMetrics?.sharpe ?? 0;
@@ -345,7 +348,9 @@ export class ProductionScorecardService {
     const economicPassed = Boolean(
       artifact &&
       bundleVal?.details.backtestValid &&
+      hasBenchmarkData &&
       cagr >= 10.0 &&
+      activeRet !== null &&
       activeRet > 0 &&
       ir >= 0.4 &&
       pf >= 1.2 &&
@@ -362,7 +367,9 @@ export class ProductionScorecardService {
       status: economicPassed ? 'PASS' : 'FAIL',
       evidence: economicPassed
         ? `Recomputed from raw ledger: CAGR ${cagr}%, ActiveReturn vs NIFTY +${activeRet}%, IR ${ir}, ProfitFactor ${pf}, Sharpe ${sharpe}, Sortino ${sortino}, Calmar ${calmar}, MaxDD ${maxDd}%, Trades ${trades}, Equity Sessions ${eqCount}.`
-        : `Strategy failed economic hurdle (Recomputed CAGR: ${cagr}%, ActiveRet: ${activeRet}%, IR: ${ir}, PF: ${pf}, Sharpe: ${sharpe}, MaxDD: ${maxDd}%, Trades: ${trades}).`,
+        : !hasBenchmarkData
+          ? `Strategy failed economic hurdle: Missing verified benchmark CAGR data (cannot evaluate active return).`
+          : `Strategy failed economic hurdle (Recomputed CAGR: ${cagr}%, ActiveRet: ${activeRet}%, IR: ${ir}, PF: ${pf}, Sharpe: ${sharpe}, MaxDD: ${maxDd}%, Trades: ${trades}).`,
       mandatory: true,
       isCriticalBlocker: true,
     };

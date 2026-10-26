@@ -400,16 +400,18 @@ export class ModelArtifactService {
         'utf-8',
       );
 
-      // Save to versioned archive
-      const versionFile = path.join(
-        this.versionsDir,
-        `${finalArtifact.modelVersion}_${artifactId}.json`,
-      );
-      fs.writeFileSync(
-        versionFile,
-        JSON.stringify(finalArtifact, null, 2),
-        'utf-8',
-      );
+      // Save to versioned archive (skip ephemeral writes during test suite execution)
+      if (process.env.NODE_ENV !== 'test') {
+        const versionFile = path.join(
+          this.versionsDir,
+          `${finalArtifact.modelVersion}_${artifactId}.json`,
+        );
+        fs.writeFileSync(
+          versionFile,
+          JSON.stringify(finalArtifact, null, 2),
+          'utf-8',
+        );
+      }
 
       this.logger.log(
         `Model artifact persisted to ${this.activeArtifactFile} (ID: ${artifactId}, Checksum: ${checksum.slice(0, 8)})`,

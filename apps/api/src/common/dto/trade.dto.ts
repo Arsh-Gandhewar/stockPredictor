@@ -37,9 +37,9 @@ export class ExecuteTradeDto {
   @IsPositive({ message: 'Limit price must be greater than zero' })
   limitPrice?: number;
 
-  @IsOptional()
-  @IsString()
-  idempotencyKey?: string;
+  @IsNotEmpty({ message: 'idempotencyKey is required for trade execution' })
+  @IsString({ message: 'idempotencyKey must be a string' })
+  idempotencyKey: string;
 }
 
 export class GetTradesDto {

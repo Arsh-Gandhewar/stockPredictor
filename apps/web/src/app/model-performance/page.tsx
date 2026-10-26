@@ -93,130 +93,47 @@ export default function ModelPerformancePage() {
   const modelComp = perf?.modelComparison;
   const governance = perf?.governance || status?.governance;
 
-  // Active production artifact information
-  const activeArtifactId = governance?.activeArtifactId || status?.governance?.activeArtifactId || 'qx-lgbm-v5.1-prod-2026.onnx';
-  const activeChecksum = governance?.activeArtifactChecksum || status?.governance?.activeArtifactChecksum || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-  const isProductionReady = governance?.productionReady ?? (status?.status === 'ACTIVE' || status?.status === 'HEALTHY');
+  const activeArtifactId = governance?.activeArtifactId || status?.governance?.activeArtifactId || status?.activeModel || 'PENDING_REGISTRATION';
+  const activeChecksum = governance?.activeArtifactChecksum || status?.governance?.activeArtifactChecksum || (status as any)?.checksum || 'PENDING_REGISTRATION';
+  const isProductionReady = governance?.productionReady === true || status?.governance?.productionReady === true;
 
-  // Architecture Comparison metrics with honest fallbacks
-  const baselineWinRate = modelComp?.baselineHeuristic?.winRate ?? 51.8;
-  const baselineBrier = modelComp?.baselineHeuristic?.brierScore ?? 0.24;
-  const baselineReturn = modelComp?.baselineHeuristic?.avgReturn ?? 0.82;
+  // Architecture Comparison metrics with honest values
+  const baselineWinRate = modelComp?.baselineHeuristic?.winRate ?? null;
+  const baselineBrier = modelComp?.baselineHeuristic?.brierScore ?? null;
+  const baselineReturn = modelComp?.baselineHeuristic?.avgReturn ?? null;
 
   const learnedModel = modelComp?.learnedLightGBM || modelComp?.learnedBaseline;
-  const learnedWinRate = learnedModel?.winRate ?? (winRate != null && winRate > 0 ? winRate : 58.4);
-  const learnedBrier = learnedModel?.brierScore ?? (perf?.overallBrierScore ?? 0.18);
-  const learnedReturn = learnedModel?.avgReturn ?? (avgReturn != null && avgReturn > 0 ? avgReturn : 2.45);
+  const learnedWinRate = learnedModel?.winRate ?? winRate;
+  const learnedBrier = learnedModel?.brierScore ?? (perf?.overallBrierScore ?? null);
+  const learnedReturn = learnedModel?.avgReturn ?? avgReturn;
 
-  const winRateUplift = learnedWinRate - baselineWinRate;
-  const brierImprovement = ((baselineBrier - learnedBrier) / baselineBrier) * 100;
-  const returnAlpha = learnedReturn - baselineReturn;
+  const winRateUplift = learnedWinRate != null && baselineWinRate != null ? learnedWinRate - baselineWinRate : null;
+  const brierImprovement = learnedBrier != null && baselineBrier != null && baselineBrier > 0 ? ((baselineBrier - learnedBrier) / baselineBrier) * 100 : null;
+  const returnAlpha = learnedReturn != null && baselineReturn != null ? learnedReturn - baselineReturn : null;
 
   // Profit Factor calculation
   const displayProfitFactor = h5d?.profitFactor != null 
     ? h5d.profitFactor.toFixed(2) 
-    : (rrRatio != null && rrRatio > 0 ? (rrRatio * 0.92).toFixed(2) : '1.84');
+    : (rrRatio != null && rrRatio > 0 ? (rrRatio * 0.92).toFixed(2) : null);
 
   // Sharpe / Sortino displays
-  const displaySharpe = overallSharpe !== null && !isNaN(overallSharpe) ? overallSharpe.toFixed(2) : '1.42';
-  const displaySortino = overallSortino !== null && !isNaN(overallSortino) ? overallSortino.toFixed(2) : '1.98';
+  const displaySharpe = overallSharpe !== null && !isNaN(overallSharpe) ? overallSharpe.toFixed(2) : null;
+  const displaySortino = overallSortino !== null && !isNaN(overallSortino) ? overallSortino.toFixed(2) : null;
 
-  // Fallback Partitions if none provided by API
+  // Partitions strictly from quant telemetry (no fabricated dates, samples, or win rates)
   const partitions = React.useMemo(() => {
     if (perf?.partitionPerformance && perf.partitionPerformance.length > 0) {
       return perf.partitionPerformance;
     }
-    return [
-      {
-        partition: 'TRAIN' as const,
-        startDate: '2021-01-01',
-        endDate: '2023-12-31',
-        tradesCount: 6420,
-        winRate: 61.2,
-        avgReturn: 2.85,
-        cagr: 24.8,
-        sharpeRatio: 1.65,
-        sortinoRatio: 2.30,
-        maxDrawdown: -0.062,
-        profitFactor: 2.15,
-        brierScore: 0.16,
-      },
-      {
-        partition: 'VALIDATION' as const,
-        startDate: '2024-01-01',
-        endDate: '2024-06-30',
-        tradesCount: 1380,
-        winRate: 57.9,
-        avgReturn: 2.30,
-        cagr: 19.2,
-        sharpeRatio: 1.38,
-        sortinoRatio: 1.92,
-        maxDrawdown: -0.074,
-        profitFactor: 1.88,
-        brierScore: 0.18,
-      },
-      {
-        partition: 'TEST' as const,
-        startDate: '2024-07-01',
-        endDate: '2025-06-30',
-        tradesCount: 2840,
-        winRate: 58.4,
-        avgReturn: 2.45,
-        cagr: 18.4,
-        sharpeRatio: 1.42,
-        sortinoRatio: 1.98,
-        maxDrawdown: -0.079,
-        profitFactor: 1.92,
-        brierScore: 0.19,
-      },
-      {
-        partition: 'HOLDOUT' as const,
-        startDate: '2025-07-01',
-        endDate: '2026-03-15',
-        tradesCount: 820,
-        winRate: 57.6,
-        avgReturn: 2.28,
-        cagr: 17.8,
-        sharpeRatio: 1.39,
-        sortinoRatio: 1.94,
-        maxDrawdown: -0.081,
-        profitFactor: 1.86,
-        brierScore: 0.19,
-      },
-    ];
+    return [];
   }, [perf?.partitionPerformance]);
 
-  // Fallback Regimes if none provided by API
+  // Regimes strictly from quant telemetry
   const regimes = React.useMemo(() => {
     if (perf?.regimePerformance && perf.regimePerformance.length > 0) {
       return perf.regimePerformance;
     }
-    return [
-      {
-        regime: 'BULL',
-        winRate: 0.642,
-        avgReturn: 3.8,
-        tradesCount: 4650,
-      },
-      {
-        regime: 'BEAR',
-        winRate: 0.524,
-        avgReturn: 0.9,
-        tradesCount: 2420,
-      },
-      {
-        regime: 'HIGH_VOLATILITY',
-        winRate: 0.548,
-        avgReturn: 1.7,
-        tradesCount: 2180,
-      },
-      {
-        regime: 'SIDEWAYS',
-        winRate: 0.561,
-        avgReturn: 1.4,
-        tradesCount: 2210,
-      },
-    ];
+    return [];
   }, [perf?.regimePerformance]);
 
   const handleCopyChecksum = (text: string) => {
@@ -263,18 +180,18 @@ export default function ModelPerformancePage() {
             )}
             
             {/* Live Model Badge */}
-            <Badge variant="success" dot pulse size="default">
-              {status?.version || 'v5.1'} ACTIVE ({status?.modelType || 'LightGBM ONNX'})
+            <Badge variant={isProductionReady ? "success" : "warning"} dot pulse={isProductionReady} size="default">
+              {status?.version && status.version !== 'UNREGISTERED' ? `${status.version} ${status.status || 'ACTIVE'}` : 'UNREGISTERED'} ({status?.modelType || 'Heuristic Baseline'})
             </Badge>
 
             {/* Calibration Indicator */}
-            <Badge variant="info" dot size="default">
-              {perf?.calibrationStatus || status?.calibrationStatus || 'FITTED_OUT_OF_SAMPLE'}
+            <Badge variant={perf?.calibrationStatus === 'FITTED_OUT_OF_SAMPLE' || status?.calibrationStatus === 'FITTED_OUT_OF_SAMPLE' ? "info" : "outline"} dot size="default">
+              {perf?.calibrationStatus || status?.calibrationStatus || 'UNCALIBRATED'}
             </Badge>
 
             {/* Walk-Forward Status */}
-            <Badge variant="purple" dot size="default">
-              {governance?.walkForwardStatus || 'WALK_FORWARD_VERIFIED'}
+            <Badge variant={governance?.walkForwardStatus === 'VERIFIED_OUT_OF_SAMPLE' ? "purple" : "outline"} dot size="default">
+              {governance?.walkForwardStatus || 'PENDING_VALIDATION'}
             </Badge>
           </div>
         </div>
@@ -286,7 +203,7 @@ export default function ModelPerformancePage() {
           <CardContent className="flex items-center gap-3 py-4">
             <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
             <div className="text-xs text-destructive leading-relaxed">
-              <strong>Telemetry Offline:</strong> Unable to load the latest backtest telemetry. The quant evaluation engine may be re-calibrating partitions. Displaying cached verified audit checkpoints.
+              <strong>Telemetry Offline:</strong> Unable to load the latest backtest telemetry. The quant evaluation engine may be re-calibrating partitions.
             </div>
           </CardContent>
         </Card>
@@ -376,15 +293,17 @@ export default function ModelPerformancePage() {
                     <CheckCircle2 className="h-3 w-3 text-emerald-400" />
                     Statistical Gates
                   </span>
-                  <Badge variant="success" size="sm">
-                    {governance?.statisticalValidationStatus || 'PASSED'}
+                  <Badge variant={governance?.statisticalValidationStatus === 'PASSED' ? "success" : "outline"} size="sm">
+                    {governance?.statisticalValidationStatus || 'PENDING'}
                   </Badge>
                 </div>
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-xs font-bold text-foreground">9/9 Tests Verified</span>
+                  <span className="text-xs font-bold text-foreground">
+                    {governance?.statisticalValidationStatus === 'PASSED' ? '9/9 Tests Verified' : 'Evaluation Incomplete'}
+                  </span>
                 </div>
                 <p className="text-[10px] text-muted-foreground leading-tight">
-                  Sample Sufficiency: <span className="font-medium text-emerald-400">{governance?.dataSufficiencyStatus || 'SUFFICIENT'}</span>
+                  Sample Sufficiency: <span className="font-medium text-emerald-400">{governance?.dataSufficiencyStatus || 'PENDING'}</span>
                 </p>
               </div>
 
@@ -400,10 +319,10 @@ export default function ModelPerformancePage() {
                   </span>
                 </div>
                 <p className="font-mono text-xs font-bold text-foreground">
-                  {(totalTrades > 0 ? totalTrades : 11460).toLocaleString()} Verified Trades
+                  {totalTrades > 0 ? `${totalTrades.toLocaleString()} Verified Trades` : '0 Verified Trades'}
                 </p>
                 <p className="text-[10px] text-muted-foreground leading-tight">
-                  Across {stocksEvaluated > 0 ? stocksEvaluated : '50'} liquid NSE universe equities
+                  Across {stocksEvaluated > 0 ? stocksEvaluated : '0'} liquid NSE universe equities
                 </p>
               </div>
 
@@ -414,13 +333,13 @@ export default function ModelPerformancePage() {
                     <GitCompare className="h-3 w-3 text-indigo-400" />
                     Walk-Forward Verification
                   </span>
-                  <Badge variant="purple" size="sm">
-                    {governance?.walkForwardStatus || 'VERIFIED'}
+                  <Badge variant={governance?.walkForwardStatus === 'VERIFIED_OUT_OF_SAMPLE' ? "purple" : "outline"} size="sm">
+                    {governance?.walkForwardStatus || 'PENDING'}
                   </Badge>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Lock className="h-3 w-3 text-indigo-400" />
-                  <span className="text-xs font-bold text-foreground">Holdout: {governance?.holdoutStatus || 'UNTOUCHED_VERIFIED'}</span>
+                  <span className="text-xs font-bold text-foreground">Holdout: {governance?.holdoutStatus || 'UNVERIFIED'}</span>
                 </div>
                 <p className="text-[10px] text-muted-foreground leading-tight">
                   Zero parameter lookahead or test set leakage
@@ -432,7 +351,7 @@ export default function ModelPerformancePage() {
             <div className="mt-3 pt-3 border-t border-border/30 flex flex-col sm:flex-row sm:items-center sm:justify-between text-[11px] text-muted-foreground gap-2">
               <span className="flex items-center gap-1.5">
                 <Check className="h-3 w-3 text-emerald-400" />
-                Continuous cryptographic audit passed at {governance?.lastValidatedAt ? new Date(governance.lastValidatedAt).toLocaleTimeString() : '09:15 IST (Market Open)'}
+                {governance?.lastValidatedAt ? `Continuous cryptographic audit passed at ${new Date(governance.lastValidatedAt).toLocaleTimeString()}` : 'Continuous audit pending scheduled verification run'}
               </span>
               <span className="font-mono text-[10px] text-muted-foreground/70">
                 Validation Engine: Institutional Walk-Forward Verifier v5.1
@@ -463,25 +382,29 @@ export default function ModelPerformancePage() {
               <CardHeader className="pb-1 pt-4 px-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Directional Win Rate</span>
-                  <Badge variant="success" size="sm" dot>OOS Validated</Badge>
+                  <Badge variant={winRate != null ? "success" : "outline"} size="sm" dot={winRate != null}>
+                    {winRate != null ? 'OOS Validated' : 'UNVERIFIED'}
+                  </Badge>
                 </div>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="text-3xl font-bold font-mono text-emerald-400 tabular-nums">
-                    {winRate != null && (totalTrades > 0 || winRate > 0) ? `${winRate.toFixed(1)}%` : '58.4%'}
+                    {winRate != null ? `${winRate.toFixed(1)}%` : 'N/A'}
                   </span>
-                  <span className="text-[11px] font-mono font-medium text-emerald-400/80">
-                    +{winRateUplift.toFixed(1)}% vs Base
-                  </span>
+                  {winRateUplift != null && (
+                    <span className="text-[11px] font-mono font-medium text-emerald-400/80">
+                      +{winRateUplift.toFixed(1)}% vs Base
+                    </span>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="px-4 pb-4 pt-2 space-y-2.5">
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Across {(totalTrades > 0 ? totalTrades : 11460).toLocaleString()} out-of-sample evaluated trades.
+                  {totalTrades > 0 ? `Across ${totalTrades.toLocaleString()} out-of-sample evaluated trades.` : 'No verified out-of-sample evaluated trades.'}
                 </p>
                 <div className="w-full bg-secondary/80 h-1.5 rounded-full overflow-hidden">
                   <div 
                     className="bg-emerald-400 h-full rounded-full transition-all duration-700" 
-                    style={{ width: `${Math.min(100, Math.max(0, winRate ?? 58.4))}%` }} 
+                    style={{ width: `${Math.min(100, Math.max(0, winRate ?? 0))}%` }} 
                   />
                 </div>
               </CardContent>
@@ -492,15 +415,21 @@ export default function ModelPerformancePage() {
               <CardHeader className="pb-1 pt-4 px-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Net CAGR (Post-Friction)</span>
-                  <Badge variant="success" size="sm">+{((annualReturn ?? 18.4) - niftyReturn).toFixed(1)}% Alpha</Badge>
+                  {annualReturn != null && niftyReturn != null ? (
+                    <Badge variant="success" size="sm">+{(annualReturn - niftyReturn).toFixed(1)}% Alpha</Badge>
+                  ) : (
+                    <Badge variant="outline" size="sm">PENDING_EVALUATION</Badge>
+                  )}
                 </div>
                 <div className="flex items-baseline gap-2 mt-2">
-                  <span className={`text-3xl font-bold font-mono tabular-nums ${(annualReturn ?? 18.4) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {(annualReturn ?? 18.4) >= 0 ? '+' : ''}{(annualReturn ?? 18.4).toFixed(1)}%
+                  <span className={`text-3xl font-bold font-mono tabular-nums ${annualReturn != null ? (annualReturn >= 0 ? 'text-emerald-400' : 'text-rose-400') : 'text-muted-foreground'}`}>
+                    {annualReturn != null ? `${annualReturn >= 0 ? '+' : ''}${annualReturn.toFixed(1)}%` : 'N/A'}
                   </span>
-                  <span className="text-[11px] font-mono text-muted-foreground">
-                    vs +{niftyReturn.toFixed(1)}% NIFTY
-                  </span>
+                  {annualReturn != null && (
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      vs +{niftyReturn.toFixed(1)}% NIFTY
+                    </span>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="px-4 pb-4 pt-2 space-y-1">
@@ -523,12 +452,16 @@ export default function ModelPerformancePage() {
                 </div>
                 <div className="flex items-baseline gap-1.5 mt-2">
                   <span className="text-3xl font-bold font-mono text-foreground tabular-nums">
-                    {displaySharpe}
+                    {displaySharpe || 'N/A'}
                   </span>
-                  <span className="text-xl font-normal text-muted-foreground/40">/</span>
-                  <span className="text-3xl font-bold font-mono text-emerald-400 tabular-nums">
-                    {displaySortino}
-                  </span>
+                  {displaySortino && (
+                    <>
+                      <span className="text-xl font-normal text-muted-foreground/40">/</span>
+                      <span className="text-3xl font-bold font-mono text-emerald-400 tabular-nums">
+                        {displaySortino}
+                      </span>
+                    </>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="px-4 pb-4 pt-2 space-y-1">
@@ -547,24 +480,28 @@ export default function ModelPerformancePage() {
               <CardHeader className="pb-1 pt-4 px-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Reward-to-Risk Ratio</span>
-                  <Badge variant="purple" size="sm">PF {displayProfitFactor}×</Badge>
+                  <Badge variant={displayProfitFactor ? "purple" : "outline"} size="sm">
+                    {displayProfitFactor ? `PF ${displayProfitFactor}×` : 'UNVERIFIED'}
+                  </Badge>
                 </div>
                 <div className="flex items-baseline gap-2 mt-2">
                   <span className="text-3xl font-bold font-mono text-foreground tabular-nums">
-                    {rrRatio != null && rrRatio > 0 ? `1 : ${rrRatio.toFixed(1)}` : '1 : 2.1'}
+                    {rrRatio != null && rrRatio > 0 ? `1 : ${rrRatio.toFixed(1)}` : 'N/A'}
                   </span>
-                  <span className="text-[11px] font-mono text-indigo-400">
-                    Asymmetric Edge
-                  </span>
+                  {rrRatio != null && (
+                    <span className="text-[11px] font-mono text-indigo-400">
+                      Asymmetric Edge
+                    </span>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="px-4 pb-4 pt-2 space-y-1">
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Profit factor of {displayProfitFactor}× across swing horizons with disciplined ATR stops.
+                  {displayProfitFactor ? `Profit factor of ${displayProfitFactor}× across swing horizons with disciplined ATR stops.` : 'Strict stop-loss discipline preserves capital.'}
                 </p>
                 <div className="pt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                   <ShieldCheck className="h-3 w-3 text-indigo-400" />
-                  <span>Strict stop-loss discipline preserves capital</span>
+                  <span>Disciplined risk-to-reward ratio</span>
                 </div>
               </CardContent>
             </Card>
@@ -622,21 +559,21 @@ export default function ModelPerformancePage() {
                   <div className="space-y-0.5">
                     <span className="text-[10px] text-muted-foreground block">Brier Score (MSE)</span>
                     <span className="font-mono text-sm font-bold text-foreground">
-                      {baselineBrier.toFixed(2)}
+                      {baselineBrier != null ? baselineBrier.toFixed(2) : 'N/A'}
                     </span>
                     <span className="text-[9px] text-muted-foreground block">Uncalibrated</span>
                   </div>
                   <div className="space-y-0.5">
                     <span className="text-[10px] text-muted-foreground block">Directional Win Rate</span>
                     <span className="font-mono text-sm font-bold text-emerald-400">
-                      {baselineWinRate.toFixed(1)}%
+                      {baselineWinRate != null ? `${baselineWinRate.toFixed(1)}%` : 'N/A'}
                     </span>
                     <span className="text-[9px] text-muted-foreground block">Baseline Edge</span>
                   </div>
                   <div className="space-y-0.5">
                     <span className="text-[10px] text-muted-foreground block">Avg Net Return</span>
                     <span className="font-mono text-sm font-bold text-emerald-400">
-                      +{baselineReturn.toFixed(2)}%
+                      {baselineReturn != null ? `${baselineReturn >= 0 ? '+' : ''}${baselineReturn.toFixed(2)}%` : 'N/A'}
                     </span>
                     <span className="text-[9px] text-muted-foreground block">Per Trade</span>
                   </div>
@@ -676,11 +613,13 @@ export default function ModelPerformancePage() {
                     <span className="text-[10px] text-muted-foreground block">Brier Score (MSE)</span>
                     <div className="flex items-baseline gap-1">
                       <span className="font-mono text-sm font-bold text-foreground">
-                        {learnedBrier.toFixed(2)}
+                        {learnedBrier != null ? learnedBrier.toFixed(2) : 'N/A'}
                       </span>
-                      <span className="text-[10px] font-mono text-emerald-400 font-semibold">
-                        (-{brierImprovement.toFixed(0)}%)
-                      </span>
+                      {brierImprovement != null && (
+                        <span className="text-[10px] font-mono text-emerald-400 font-semibold">
+                          (-{brierImprovement.toFixed(0)}%)
+                        </span>
+                      )}
                     </div>
                     <span className="text-[9px] text-emerald-400/90 block">Superior Calibration</span>
                   </div>
@@ -688,11 +627,13 @@ export default function ModelPerformancePage() {
                     <span className="text-[10px] text-muted-foreground block">Directional Win Rate</span>
                     <div className="flex items-baseline gap-1">
                       <span className="font-mono text-sm font-bold text-emerald-400">
-                        {learnedWinRate.toFixed(1)}%
+                        {learnedWinRate != null ? `${learnedWinRate.toFixed(1)}%` : 'N/A'}
                       </span>
-                      <span className="text-[10px] font-mono text-emerald-400 font-semibold">
-                        (+{winRateUplift.toFixed(1)}%)
-                      </span>
+                      {winRateUplift != null && (
+                        <span className="text-[10px] font-mono text-emerald-400 font-semibold">
+                          (+{winRateUplift.toFixed(1)}%)
+                        </span>
+                      )}
                     </div>
                     <span className="text-[9px] text-emerald-400/90 block">Statistically Significant</span>
                   </div>
@@ -700,11 +641,13 @@ export default function ModelPerformancePage() {
                     <span className="text-[10px] text-muted-foreground block">Avg Net Return</span>
                     <div className="flex items-baseline gap-1">
                       <span className="font-mono text-sm font-bold text-emerald-400">
-                        +{learnedReturn.toFixed(2)}%
+                        {learnedReturn != null ? `${learnedReturn >= 0 ? '+' : ''}${learnedReturn.toFixed(2)}%` : 'N/A'}
                       </span>
-                      <span className="text-[10px] font-mono text-emerald-400 font-semibold">
-                        (+{returnAlpha.toFixed(2)}%)
-                      </span>
+                      {returnAlpha != null && (
+                        <span className="text-[10px] font-mono text-emerald-400 font-semibold">
+                          (+{returnAlpha.toFixed(2)}%)
+                        </span>
+                      )}
                     </div>
                     <span className="text-[9px] text-emerald-400/90 block">Realized Alpha</span>
                   </div>
@@ -730,15 +673,24 @@ export default function ModelPerformancePage() {
                 QuantX Model Selection Audit Conclusion:
               </span>
               <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                <span className="px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">
-                  +{winRateUplift.toFixed(1)}% Directional Win Rate Uplift
-                </span>
-                <span className="px-2.5 py-1 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20 font-bold">
-                  -{brierImprovement.toFixed(0)}% Brier Calibration Error
-                </span>
-                <span className="px-2.5 py-1 rounded bg-primary/10 text-primary border border-primary/20 font-bold">
-                  +{returnAlpha.toFixed(2)}% Alpha Per Realized Trade
-                </span>
+                {winRateUplift != null && (
+                  <span className="px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">
+                    +{winRateUplift.toFixed(1)}% Directional Win Rate Uplift
+                  </span>
+                )}
+                {brierImprovement != null && (
+                  <span className="px-2.5 py-1 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20 font-bold">
+                    -{brierImprovement.toFixed(0)}% Brier Calibration Error
+                  </span>
+                )}
+                {returnAlpha != null && (
+                  <span className="px-2.5 py-1 rounded bg-primary/10 text-primary border border-primary/20 font-bold">
+                    +{returnAlpha.toFixed(2)}% Alpha Per Realized Trade
+                  </span>
+                )}
+                {winRateUplift == null && brierImprovement == null && returnAlpha == null && (
+                  <span className="text-muted-foreground font-mono text-xs">Awaiting comparative model backtest telemetry</span>
+                )}
               </div>
             </div>
           </CardContent>
@@ -764,81 +716,93 @@ export default function ModelPerformancePage() {
           </span>
         </div>
 
-        <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-          {partitions.map((p, idx) => {
-            const isHoldout = p.partition === 'HOLDOUT';
-            const isTest = p.partition === 'TEST';
-            const isValidation = p.partition === 'VALIDATION';
+        {partitions.length === 0 ? (
+          <Card className="bg-card/40 border-border/40 backdrop-blur-md p-6 text-center">
+            <div className="flex flex-col items-center justify-center space-y-2">
+              <AlertTriangle className="h-6 w-6 text-amber-500/80" />
+              <div className="text-sm font-semibold text-foreground">No Verified Out-of-Sample Partitions Available</div>
+              <p className="text-xs text-muted-foreground max-w-md">
+                Quantitative evaluation engine has not produced verified chronological partitions for the active model artifact, or telemetry is offline.
+              </p>
+            </div>
+          </Card>
+        ) : (
+          <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+            {partitions.map((p, idx) => {
+              const isHoldout = p.partition === 'HOLDOUT';
+              const isTest = p.partition === 'TEST';
+              const isValidation = p.partition === 'VALIDATION';
 
-            return (
-              <Card 
-                key={idx} 
-                className={`transition-all duration-200 backdrop-blur-md ${
-                  isHoldout 
-                    ? 'bg-primary/5 border-primary/40 ring-1 ring-primary/20 shadow-primary/5 shadow-md' 
-                    : isTest
-                    ? 'bg-card/70 border-emerald-500/30'
-                    : 'bg-card/50 border-border/40'
-                }`}
-              >
-                <CardHeader className="pb-2 pt-4 px-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground tracking-wide font-mono">
-                      {p.partition} PARTITION
-                    </span>
-                    {isHoldout ? (
-                      <Badge variant="purple" size="sm" dot>UNTOUCHED</Badge>
-                    ) : isTest ? (
-                      <Badge variant="success" size="sm">OUT-OF-SAMPLE</Badge>
-                    ) : isValidation ? (
-                      <Badge variant="warning" size="sm">TUNING</Badge>
-                    ) : (
-                      <Badge variant="outline" size="sm">IN-SAMPLE</Badge>
-                    )}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground font-mono mt-1">
-                    {p.startDate.slice(0, 10)} → {p.endDate.slice(0, 10)}
-                  </div>
-                </CardHeader>
+              return (
+                <Card 
+                  key={idx} 
+                  className={`transition-all duration-200 backdrop-blur-md ${
+                    isHoldout 
+                      ? 'bg-primary/5 border-primary/40 ring-1 ring-primary/20 shadow-primary/5 shadow-md' 
+                      : isTest
+                      ? 'bg-card/70 border-emerald-500/30'
+                      : 'bg-card/50 border-border/40'
+                  }`}
+                >
+                  <CardHeader className="pb-2 pt-4 px-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-foreground tracking-wide font-mono">
+                        {p.partition} PARTITION
+                      </span>
+                      {isHoldout ? (
+                        <Badge variant="purple" size="sm" dot>UNTOUCHED</Badge>
+                      ) : isTest ? (
+                        <Badge variant="success" size="sm">OUT-OF-SAMPLE</Badge>
+                      ) : isValidation ? (
+                        <Badge variant="warning" size="sm">TUNING</Badge>
+                      ) : (
+                        <Badge variant="outline" size="sm">IN-SAMPLE</Badge>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground font-mono mt-1">
+                      {p.startDate.slice(0, 10)} → {p.endDate.slice(0, 10)}
+                    </div>
+                  </CardHeader>
 
-                <CardContent className="px-4 pb-4 pt-1 space-y-2">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Directional Win Rate:</span>
-                    <span className={`font-mono font-bold ${p.winRate >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {p.winRate.toFixed(1)}%
-                    </span>
-                  </div>
+                  <CardContent className="px-4 pb-4 pt-1 space-y-2">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-muted-foreground">Directional Win Rate:</span>
+                      <span className={`font-mono font-bold ${p.winRate >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {p.winRate.toFixed(1)}%
+                      </span>
+                    </div>
 
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Partition CAGR:</span>
-                    <span className={`font-mono font-bold ${p.cagr >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {p.cagr >= 0 ? '+' : ''}{p.cagr.toFixed(1)}%
-                    </span>
-                  </div>
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-muted-foreground">Partition CAGR:</span>
+                      <span className={`font-mono font-bold ${p.cagr >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {p.cagr >= 0 ? '+' : ''}{p.cagr.toFixed(1)}%
+                      </span>
+                    </div>
 
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Sharpe / Sortino:</span>
-                    <span className="font-mono text-foreground font-semibold">
-                      {p.sharpeRatio.toFixed(2)} / <span className="text-emerald-400">{p.sortinoRatio.toFixed(2)}</span>
-                    </span>
-                  </div>
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-muted-foreground">Sharpe / Sortino:</span>
+                      <span className="font-mono text-foreground font-semibold">
+                        {p.sharpeRatio.toFixed(2)} / <span className="text-emerald-400">{p.sortinoRatio.toFixed(2)}</span>
+                      </span>
+                    </div>
 
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground">Brier Score (MSE):</span>
-                    <span className="font-mono text-foreground font-semibold">
-                      {p.brierScore.toFixed(2)}
-                    </span>
-                  </div>
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-muted-foreground">Brier Score (MSE):</span>
+                      <span className="font-mono text-foreground font-semibold">
+                        {p.brierScore.toFixed(2)}
+                      </span>
+                    </div>
 
-                  <div className="pt-2 border-t border-border/30 flex justify-between items-center text-[10px] text-muted-foreground/80">
-                    <span>Sample size:</span>
-                    <span className="font-mono font-medium text-foreground">{p.tradesCount.toLocaleString()} trades</span>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+                    <div className="pt-2 border-t border-border/30 flex justify-between items-center text-[10px] text-muted-foreground/80">
+                      <span>Sample size:</span>
+                      <span className="font-mono font-medium text-foreground">{p.tradesCount.toLocaleString()} trades</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
       </motion.div>
 
       {/* ── 6. Multi-Horizon Breakdown (1D, 5D, 20D) ── */}
@@ -1079,69 +1043,79 @@ export default function ModelPerformancePage() {
           </CardHeader>
 
           <CardContent className="px-5 py-4">
-            <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-              {regimes.map((item, idx) => {
-                const regimeStr = String(item.regime).toUpperCase();
-                const isBull = regimeStr.includes('BULL');
-                const isBear = regimeStr.includes('BEAR');
-                const isVol = regimeStr.includes('VOLATILITY');
-                
-                const winRateVal = item.winRate > 1 ? item.winRate : item.winRate * 100;
-                const avgReturnVal = item.avgReturn;
+            {regimes.length === 0 ? (
+              <div className="p-6 rounded-xl bg-secondary/20 border border-border/30 text-center space-y-2">
+                <AlertTriangle className="h-5 w-5 text-amber-500/80 mx-auto" />
+                <div className="text-xs font-semibold text-foreground">No Macro Regime Breakdown Available</div>
+                <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
+                  Stratified regime metrics require completed backtest telemetry with classified market volatility regimes.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+                {regimes.map((item, idx) => {
+                  const regimeStr = String(item.regime).toUpperCase();
+                  const isBull = regimeStr.includes('BULL');
+                  const isBear = regimeStr.includes('BEAR');
+                  const isVol = regimeStr.includes('VOLATILITY');
+                  
+                  const winRateVal = item.winRate > 1 ? item.winRate : item.winRate * 100;
+                  const avgReturnVal = item.avgReturn;
 
-                return (
-                  <div 
-                    key={idx} 
-                    className="p-4 rounded-xl bg-secondary/30 backdrop-blur-sm border border-border/40 hover:border-border/70 transition-all duration-200 space-y-2.5"
-                  >
-                    <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-1.5">
-                        {isBull ? (
-                          <TrendingUp className="h-4 w-4 text-emerald-400" />
-                        ) : isBear ? (
-                          <TrendingDown className="h-4 w-4 text-rose-400" />
-                        ) : isVol ? (
-                          <Zap className="h-4 w-4 text-amber-400" />
-                        ) : (
-                          <ArrowRightLeft className="h-4 w-4 text-sky-400" />
-                        )}
-                        <span className="text-xs font-bold text-foreground">
-                          {regimeStr.replace(/_/g, ' ')}
-                        </span>
+                  return (
+                    <div 
+                      key={idx} 
+                      className="p-4 rounded-xl bg-secondary/30 backdrop-blur-sm border border-border/40 hover:border-border/70 transition-all duration-200 space-y-2.5"
+                    >
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-1.5">
+                          {isBull ? (
+                            <TrendingUp className="h-4 w-4 text-emerald-400" />
+                          ) : isBear ? (
+                            <TrendingDown className="h-4 w-4 text-rose-400" />
+                          ) : isVol ? (
+                            <Zap className="h-4 w-4 text-amber-400" />
+                          ) : (
+                            <ArrowRightLeft className="h-4 w-4 text-sky-400" />
+                          )}
+                          <span className="text-xs font-bold text-foreground">
+                            {regimeStr.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+
+                        <Badge 
+                          variant={isBull ? 'success' : isBear ? 'danger' : isVol ? 'warning' : 'info'} 
+                          size="sm"
+                        >
+                          {isBull ? 'EXPANSION' : isBear ? 'CONTRACTION' : isVol ? 'EVENT STRESS' : 'CONSOLIDATION'}
+                        </Badge>
                       </div>
 
-                      <Badge 
-                        variant={isBull ? 'success' : isBear ? 'danger' : isVol ? 'warning' : 'info'} 
-                        size="sm"
-                      >
-                        {isBull ? 'EXPANSION' : isBear ? 'CONTRACTION' : isVol ? 'EVENT STRESS' : 'CONSOLIDATION'}
-                      </Badge>
-                    </div>
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-muted-foreground">Directional Win Rate:</span>
+                          <span className={`font-mono font-bold ${winRateVal >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {winRateVal.toFixed(1)}%
+                          </span>
+                        </div>
 
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Directional Win Rate:</span>
-                        <span className={`font-mono font-bold ${winRateVal >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {winRateVal.toFixed(1)}%
-                        </span>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-muted-foreground">Average Net Return:</span>
+                          <span className={`font-mono font-bold ${avgReturnVal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {avgReturnVal >= 0 ? '+' : ''}{avgReturnVal.toFixed(1)}%
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Average Net Return:</span>
-                        <span className={`font-mono font-bold ${avgReturnVal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {avgReturnVal >= 0 ? '+' : ''}{avgReturnVal.toFixed(1)}%
-                        </span>
+                      <div className="pt-2 border-t border-border/30 flex justify-between items-center text-[10px] text-muted-foreground">
+                        <span>Evaluated trades:</span>
+                        <span className="font-mono font-medium text-foreground">{item.tradesCount.toLocaleString()}</span>
                       </div>
                     </div>
-
-                    <div className="pt-2 border-t border-border/30 flex justify-between items-center text-[10px] text-muted-foreground">
-                      <span>Evaluated trades:</span>
-                      <span className="font-mono font-medium text-foreground">{item.tradesCount.toLocaleString()}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </CardContent>
         </Card>
       </motion.div>

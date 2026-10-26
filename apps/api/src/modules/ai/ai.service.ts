@@ -316,24 +316,11 @@ export class AiService {
     const fallback = {
       overallSentiment: 'NEUTRAL',
       sentimentScore: 0,
-      stockNews: [
-        {
-          title: `${companyName} maintains core operational trajectory in ${sector} sector`,
-          sentiment: 'NEUTRAL',
-          date: new Date().toISOString().split('T')[0],
-          impact: 'MEDIUM'
-        }
-      ],
-      sectorNews: [
-        {
-          title: `Indian ${sector} index tracks broader market volatility`,
-          sentiment: 'NEUTRAL',
-          date: new Date().toISOString().split('T')[0]
-        }
-      ],
-      sectorOutlook: `${sector} sector maintains steady operational demand with stable macroeconomic conditions.`,
-      keyRisks: ['Macroeconomic headwinds', 'Input cost inflation', 'Sectoral rotation'],
-      keyCatalysts: ['Earnings expansion', 'Domestic demand growth', 'Capital efficiency'],
+      stockNews: [],
+      sectorNews: [],
+      sectorOutlook: `${sector} sector analysis currently unavailable.`,
+      keyRisks: [],
+      keyCatalysts: [],
     };
 
     const prompt = `
@@ -489,13 +476,13 @@ export class AiService {
 
     const confidence = Math.min(95, Math.max(50, Math.round(50 + Math.abs(score) * 0.45)));
 
-    const bestResistance = patterns?.resistanceLevels?.[0] || currentPrice * 1.08;
-    const bestSupport = patterns?.supportLevels?.[0] || currentPrice * 0.95;
-    const targetPrice = quantPrediction?.risk?.targetPrice || Math.round(bestResistance * 100) / 100;
-    const stopLoss = quantPrediction?.risk?.stopLoss || Math.round(bestSupport * 100) / 100;
-    const entryZone = rightTimeToBuy ? {
-      low: Math.round(Math.min(currentPrice * 0.985, currentPrice) * 100) / 100,
-      high: Math.round(Math.max(currentPrice * 1.01, currentPrice) * 100) / 100
+    const bestResistance = patterns?.resistanceLevels?.[0] || null;
+    const bestSupport = patterns?.supportLevels?.[0] || null;
+    const targetPrice = quantPrediction?.risk?.targetPrice || (bestResistance ? Math.round(bestResistance * 100) / 100 : null);
+    const stopLoss = quantPrediction?.risk?.stopLoss || (bestSupport ? Math.round(bestSupport * 100) / 100 : null);
+    const entryZone = rightTimeToBuy && bestSupport ? {
+      low: Math.round(Math.min(bestSupport, currentPrice) * 100) / 100,
+      high: Math.round(currentPrice * 100) / 100
     } : null;
 
     const bullishFactors: string[] = [];

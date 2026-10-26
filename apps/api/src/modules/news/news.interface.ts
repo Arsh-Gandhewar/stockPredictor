@@ -3,7 +3,7 @@ export interface MarketNewsArticle {
   title: string;
   source: string;
   url: string;
-  publishedAt: string;
+  publishedAt?: string | null;
   timeAgo: string;
   category: 'Markets' | 'Corporate' | 'Results' | 'Macro';
   sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
@@ -14,4 +14,5 @@ export interface MarketNewsArticle {
   whyItMatters: string;
   fullBody?: string;
   isFallback?: boolean;
+  isHeadlineDerived?: boolean;
 }

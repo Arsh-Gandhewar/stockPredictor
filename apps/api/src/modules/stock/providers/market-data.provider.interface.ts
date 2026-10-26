@@ -19,7 +19,9 @@ export interface MarketQuote {
   sourceTimestamp?: string | null;
   serverReceivedAt?: string;
   source: string;
-  freshness: 'LIVE' | 'DELAYED' | 'STALE' | 'CLOSED' | 'DATA_UNAVAILABLE';
+  freshness: 'LIVE' | 'CACHED' | 'DELAYED' | 'STALE' | 'CLOSED' | 'OFFLINE_FALLBACK' | 'DATA_UNAVAILABLE';
+  isDegraded?: boolean;
+  degradationReason?: string;
 }
 
 export interface OHLCVCandle {
@@ -30,6 +32,7 @@ export interface OHLCVCandle {
   low: number;
   close: number;
   volume: number;
+  isSynthetic?: boolean;
 }
 
 export interface MarketStatus {
@@ -57,6 +60,9 @@ export interface MarketStatus {
   timestamp: string;
   timezone: string;
   exchange: string;
+  source?: string;
+  freshness?: 'LIVE' | 'CACHED' | 'STALE' | 'OFFLINE_FALLBACK';
+  isDegraded?: boolean;
 }
 
 export interface MarketIndexBenchmark {
@@ -68,6 +74,11 @@ export interface MarketIndexBenchmark {
   up: boolean;
   marketState: string;
   timestamp: string;
+  source?: string;
+  sourceTimestamp?: string | null;
+  freshness?: 'LIVE' | 'CACHED' | 'STALE' | 'OFFLINE_FALLBACK';
+  isDegraded?: boolean;
+  degradationReason?: string;
 }
 
 export interface UniverseStock {

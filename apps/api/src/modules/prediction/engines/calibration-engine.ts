@@ -368,6 +368,18 @@ export class CalibrationEngine {
     return this.isFittedFromValidation;
   }
 
+  getIsMonotonic(): boolean {
+    if (!this.isFittedFromValidation || this.isotonicKnots.length < 2) {
+      return false;
+    }
+    for (let i = 0; i < this.isotonicKnots.length - 1; i++) {
+      if (this.isotonicKnots[i][1] > this.isotonicKnots[i + 1][1]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   getCalibrationStatus(): 'FITTED_OUT_OF_SAMPLE' | 'FALLBACK' {
     return this.isFittedFromValidation ? 'FITTED_OUT_OF_SAMPLE' : 'FALLBACK';
   }

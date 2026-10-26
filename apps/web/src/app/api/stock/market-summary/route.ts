@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { fetchGrowwQuote } from '@/lib/groww';
 
 interface MarketIndexBenchmark {
   name: string;
@@ -9,6 +10,11 @@ interface MarketIndexBenchmark {
   up: boolean;
   marketState: string;
   timestamp: string;
+  sourceTimestamp?: string | null;
+  source: string;
+  freshness: 'LIVE' | 'DELAYED' | 'STALE' | 'CLOSED' | 'OFFLINE_FALLBACK' | 'DATA_UNAVAILABLE';
+  isDegraded: boolean;
+  degradationReason?: string;
   degradationState?: 'complete' | 'partial' | 'unavailable';
 }
 
@@ -22,11 +28,35 @@ const INDICES = [
 export async function GET() {
   const results = await Promise.allSettled(
     INDICES.map(async (idx): Promise<MarketIndexBenchmark> => {
+      // 1. Primary: Attempt Groww Trade API index quote
+      try {
+        const growwQuote = await fetchGrowwQuote(idx.symbol);
+        if (growwQuote && growwQuote.price > 0) {
+          return {
+            name: idx.name,
+            symbol: idx.symbol,
+            value: growwQuote.price,
+            change: growwQuote.change,
+            changePercent: growwQuote.changePercent,
+            up: growwQuote.change >= 0,
+            marketState: 'REGULAR',
+            timestamp: new Date().toISOString(),
+            sourceTimestamp: growwQuote.sourceTimestamp,
+            source: 'GROWW_TRADE_API',
+            freshness: 'LIVE',
+            isDegraded: false,
+            degradationState: 'complete',
+          };
+        }
+      } catch {}
+
+      // 2. Secondary Resilience: Fallback to Yahoo chart feed
       try {
         const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(idx.symbol)}?interval=1d&range=1d`;
         const res = await fetch(url, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
           next: { revalidate: 3 }, // Cache for 3 seconds on Vercel Edge
+          signal: AbortSignal.timeout(5000),
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -42,6 +72,9 @@ export async function GET() {
 
         const change = parseFloat((price - prevClose).toFixed(2));
         const changePercent = prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0;
+        const sourceTime = meta?.regularMarketTime
+          ? new Date(meta.regularMarketTime * 1000).toISOString()
+          : new Date().toISOString();
 
         return {
           name: idx.name,
@@ -50,11 +83,15 @@ export async function GET() {
           change,
           changePercent,
           up: change >= 0,
-          marketState: 'REGULAR',
+          marketState: meta?.tradingPeriods ? 'REGULAR' : 'CLOSED',
           timestamp: new Date().toISOString(),
+          sourceTimestamp: sourceTime,
+          source: 'YAHOO_FINANCE_LIVE',
+          freshness: 'LIVE',
+          isDegraded: false,
           degradationState: 'complete',
         };
-      } catch (err) {
+      } catch (err: any) {
         return {
           name: idx.name,
           symbol: idx.symbol,
@@ -63,7 +100,12 @@ export async function GET() {
           changePercent: idx.fallbackPct,
           up: idx.fallbackChange >= 0,
           marketState: 'CLOSED',
-          timestamp: new Date().toISOString(),
+          timestamp: '2026-10-18T10:00:00.000Z',
+          sourceTimestamp: '2026-10-18T10:00:00.000Z',
+          source: 'OFFLINE_HARDCODED_BASELINE',
+          freshness: 'OFFLINE_FALLBACK',
+          isDegraded: true,
+          degradationReason: err?.message || 'Upstream market data provider unreachable',
           degradationState: 'partial',
         };
       }
@@ -81,8 +123,13 @@ export async function GET() {
           changePercent: INDICES[i].fallbackPct,
           up: INDICES[i].fallbackChange >= 0,
           marketState: 'CLOSED',
-          timestamp: new Date().toISOString(),
-          degradationState: 'partial',
+          timestamp: '2026-10-18T10:00:00.000Z',
+          sourceTimestamp: '2026-10-18T10:00:00.000Z',
+          source: 'OFFLINE_HARDCODED_BASELINE',
+          freshness: 'OFFLINE_FALLBACK' as const,
+          isDegraded: true,
+          degradationReason: 'Benchmark extraction failure',
+          degradationState: 'partial' as const,
         }
   );
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchGrowwQuote } from '@/lib/groww';
 
 const TICKER_ALIASES: Record<string, string> = {
   'TATAMOTORS.NS': 'TMCV.NS',
@@ -38,11 +39,33 @@ export async function GET(
   const decodedTicker = decodeURIComponent(rawTicker).toUpperCase();
   const targetTicker = TICKER_ALIASES[decodedTicker] || decodedTicker;
 
+  // 1. Primary: Attempt authentic Groww Trade API live quote
+  try {
+    const growwQuote = await fetchGrowwQuote(targetTicker);
+    if (growwQuote && growwQuote.price > 0) {
+      return NextResponse.json({
+        ...growwQuote,
+        ticker: decodedTicker,
+        name: KNOWN_SEEDS[decodedTicker]?.name || growwQuote.name,
+        exchange: 'NSE',
+        marketState: 'REGULAR',
+        isDegraded: false,
+      }, {
+        headers: {
+          'Cache-Control': 'public, s-maxage=3, stale-while-revalidate=3',
+          'X-Data-Source': 'GROWW_TRADE_API',
+        },
+      });
+    }
+  } catch {}
+
+  // 2. Secondary Resilience: Fallback to Yahoo chart feed
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetTicker)}?interval=1d&range=1d`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
       next: { revalidate: 3 },
+      signal: AbortSignal.timeout(5000),
     });
 
     if (res.ok) {
@@ -55,6 +78,9 @@ export async function GET(
         const change = parseFloat((price - prevClose).toFixed(2));
         const changePercent = prevClose > 0 ? parseFloat(((change / prevClose) * 100).toFixed(2)) : 0;
         const name = meta?.shortName || KNOWN_SEEDS[decodedTicker]?.name || decodedTicker.replace('.NS', '');
+        const sourceTime = meta?.regularMarketTime
+          ? new Date(meta.regularMarketTime * 1000).toISOString()
+          : new Date().toISOString();
 
         return NextResponse.json({
           ticker: decodedTicker,
@@ -67,11 +93,13 @@ export async function GET(
           prevClose,
           open: meta?.regularMarketOpen || price,
           volume: meta?.regularMarketVolume || 1000000,
-          marketState: 'REGULAR',
+          marketState: meta?.tradingPeriods ? 'REGULAR' : 'CLOSED',
           exchange: 'NSE',
           timestamp: new Date().toISOString(),
+          sourceTimestamp: sourceTime,
           source: 'NSE_LIVE_FEED',
-          freshness: 'REALTIME',
+          freshness: 'LIVE',
+          isDegraded: false,
         }, {
           headers: { 'Cache-Control': 'public, s-maxage=3, stale-while-revalidate=2' },
         });
@@ -96,9 +124,12 @@ export async function GET(
       volume: 2500000,
       marketState: 'CLOSED',
       exchange: 'NSE',
-      timestamp: new Date().toISOString(),
-      source: 'CORE_UNIVERSE_BASELINE',
-      freshness: 'DELAYED',
+      timestamp: '2026-10-18T10:00:00.000Z',
+      sourceTimestamp: '2026-10-18T10:00:00.000Z',
+      source: 'OFFLINE_HARDCODED_BASELINE',
+      freshness: 'OFFLINE_FALLBACK',
+      isDegraded: true,
+      degradationReason: 'Upstream market data provider unreachable',
     });
   }
 

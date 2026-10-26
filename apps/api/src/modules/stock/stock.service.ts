@@ -108,15 +108,6 @@ export interface HighRiskPick {
 
 @Injectable()
 export class StockService {
-  private static readonly CONFIDENCE = {
-    BASE: 76,
-    MOMENTUM_WEIGHT: 3.5,
-    HIGH_VOLUME_THRESHOLD: 1_000_000,
-    HIGH_VOLUME_BONUS: 5,
-    MIN: 50,
-    MAX: 98,
-  } as const;
-
   private readonly logger = new Logger(StockService.name);
   private cache = new Map<string, { data: any; expiresAt: number }>();
 
@@ -241,22 +232,32 @@ export class StockService {
     if (cached) return cached;
 
     try {
-      // Scan top liquid universe leaders for real-time movers
-      const scanUniverse = this.marketProvider.getUniverse().slice(0, 20);
+      // Scan top 50 liquid universe leaders for real-time movers
+      const scanUniverse = this.marketProvider.getUniverse().slice(0, 50);
       const quotes = await this.getQuotes(scanUniverse.map((s) => s.ticker));
 
-      if (quotes && quotes.length >= 4) {
-        const sortedByChange = [...quotes].sort(
+      // Filter to valid live/cached quotes with non-zero prices
+      const validQuotes = quotes.filter(
+        (q) => q && typeof q.price === 'number' && q.price > 0 && q.freshness !== 'DATA_UNAVAILABLE' && q.freshness !== 'OFFLINE_FALLBACK',
+      );
+
+      if (validQuotes.length >= 4) {
+        const sortedByChange = [...validQuotes].sort(
           (a, b) => b.changePercent - a.changePercent,
         );
-        const sortedByVolume = [...quotes].sort(
+        const sortedByVolume = [...validQuotes].sort(
           (a, b) => (b.volume || 0) - (a.volume || 0),
         );
 
+        const isDegraded = validQuotes.some((q) => q.isDegraded || q.freshness === 'CACHED' || q.freshness === 'DELAYED');
         const result = {
           gainers: sortedByChange.filter((q) => q.changePercent >= 0).slice(0, 8),
           losers: sortedByChange.filter((q) => q.changePercent < 0).reverse().slice(0, 8),
-          mostActive: sortedByVolume.slice(0, 8),
+          mostActive: sortedByVolume.filter((q) => (q.volume || 0) > 0).slice(0, 8),
+          source: 'NSE_LIVE_SNAPSHOT',
+          timestamp: new Date().toISOString(),
+          freshness: isDegraded ? ('CACHED' as const) : ('LIVE' as const),
+          isDegraded,
         };
 
         if (result.gainers.length > 0 || result.losers.length > 0) {
@@ -265,39 +266,21 @@ export class StockService {
         }
       }
     } catch {
-      // Fallback below
+      // Fall through to honest unavailable state
     }
 
-    // High-fidelity fallback session data when markets are closed or feed is quiet
-    const fallbackGainers = [
-      { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95, volume: 74256832 },
-      { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', price: 2465.00, change: 115.00, changePercent: 4.89, volume: 12163965 },
-      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61, volume: 25562321 },
-      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75, volume: 25481655 },
-      { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', price: 982.10, change: 16.85, changePercent: 1.75, volume: 7809749 },
-    ];
-    const fallbackLosers = [
-      { ticker: 'ASIANPAINT.NS', name: 'Asian Paints Limited', price: 2331.90, change: -18.10, changePercent: -0.77, volume: 1012164 },
-      { ticker: 'TITAN.NS', name: 'Titan Company Limited', price: 4444.80, change: -11.00, changePercent: -0.25, volume: 577526 },
-      { ticker: 'SUNPHARMA.NS', name: 'Sun Pharmaceutical Industries Limited', price: 1758.80, change: -5.20, changePercent: -0.29, volume: 1522442 },
-      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited (TMCV)', price: 421.05, change: -1.75, changePercent: -0.41, volume: 3632134 },
-      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', price: 1211.20, change: -3.80, changePercent: -0.31, volume: 17221171 },
-    ];
-    const fallbackMostActive = [
-      { ticker: 'WIPRO.NS', name: 'Wipro Limited', price: 184.40, change: 10.35, changePercent: 5.95, volume: 74256832 },
-      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', price: 728.85, change: 2.00, changePercent: 0.28, volume: 28926422 },
-      { ticker: 'INFY.NS', name: 'Infosys Limited', price: 1161.20, change: 51.20, changePercent: 4.61, volume: 25562321 },
-      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', price: 1905.00, change: 51.00, changePercent: 2.75, volume: 25481655 },
-      { ticker: 'KOTAKBANK.NS', name: 'Kotak Mahindra Bank Limited', price: 447.40, change: -0.55, changePercent: -0.12, volume: 25164919 },
-    ];
-
-    const fallbackResult = {
-      gainers: fallbackGainers,
-      losers: fallbackLosers,
-      mostActive: fallbackMostActive,
+    // Fail-Closed: Return empty arrays with explicit DATA_UNAVAILABLE status rather than fabricating movers
+    const unavailableResult = {
+      gainers: [],
+      losers: [],
+      mostActive: [],
+      source: 'NSE_LIVE_SCAN',
+      timestamp: new Date().toISOString(),
+      freshness: 'DATA_UNAVAILABLE' as const,
+      isDegraded: true,
+      degradationReason: 'INSUFFICIENT_MARKET_FEED_COVERAGE',
     };
-    this.setCache('market-movers', fallbackResult, this.getCacheTtl());
-    return fallbackResult;
+    return unavailableResult;
   }
 
   async getTopPicks(): Promise<TopPick[]> {

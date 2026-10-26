@@ -70,6 +70,252 @@ export class YahooMarketDataProvider implements MarketDataProvider {
   private readonly lastIndices = new Map<string, MarketIndexBenchmark>();
   private readonly lastQuotes = new Map<string, MarketQuote>();
 
+  constructor() {
+    // Periodic sweep for in-memory caches every 60 seconds to eliminate memory leaks
+    const sweepInterval = setInterval(() => {
+      const now = Date.now();
+      for (const [k, v] of this.resolveCache.entries()) {
+        if (v.expiresAt <= now) this.resolveCache.delete(k);
+      }
+      for (const [k, v] of this.extendedCandlesCache.entries()) {
+        if (v.expiresAt <= now) this.extendedCandlesCache.delete(k);
+      }
+    }, 60_000);
+    if (typeof sweepInterval.unref === 'function') {
+      sweepInterval.unref();
+    }
+  }
+
+  private getGrowwHeaders(): Record<string, string> {
+    const apiKey = process.env.GROWW_API_KEY || '';
+    return {
+      'Authorization': `Bearer ${apiKey}`,
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      'x-request-id': typeof crypto !== 'undefined' && (crypto as any).randomUUID ? (crypto as any).randomUUID() : `groww_${Date.now()}`,
+      'x-client-id': 'growwapi',
+      'x-client-platform': 'quantx-nest-server',
+      'x-client-platform-version': '1.0.0',
+      'x-api-version': '1.0',
+    };
+  }
+
+  private normalizeGrowwSymbol(rawTicker: string): string {
+    if (!rawTicker) return '';
+    const trimmed = rawTicker.trim().toUpperCase();
+    const indexMap: Record<string, string> = {
+      '^NSEI': 'NIFTY',
+      '^BSESN': 'SENSEX',
+      '^NSEBANK': 'BANKNIFTY',
+      '^INDIAVIX': 'INDIAVIX',
+      'TATAMOTORS.NS': 'TATAMOTORS',
+      'TATAMOTORS.BO': 'TATAMOTORS',
+      'TATAMOTORS': 'TATAMOTORS',
+      'TMCV.NS': 'TATAMOTORS',
+      'TMCV': 'TATAMOTORS',
+    };
+    if (indexMap[trimmed]) return indexMap[trimmed];
+    return trimmed.replace(/\.(NS|BO)$/i, '').replace(/^\^/, '');
+  }
+
+  private async tryGrowwQuote(ticker: string, targetTicker: string): Promise<MarketQuote | null> {
+    const apiKey = process.env.GROWW_API_KEY;
+    if (!apiKey) return null;
+
+    const baseUrl = process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1';
+    const growwSymbol = this.normalizeGrowwSymbol(targetTicker || ticker);
+
+    try {
+      const url = `${baseUrl}/live-data/quote?exchange=NSE&segment=CASH&trading_symbol=${encodeURIComponent(growwSymbol)}`;
+      const res = await fetch(url, {
+        headers: this.getGrowwHeaders(),
+        signal: AbortSignal.timeout(4000),
+      });
+
+      if (!res.ok) return null;
+
+      const json: any = await res.json();
+      if (json.status !== 'SUCCESS' || !json.payload) return null;
+
+      const p = json.payload;
+      const price = typeof p.last_price === 'number' ? p.last_price : p.ohlc?.close;
+      if (typeof price !== 'number' || price <= 0) return null;
+
+      const prevClose = p.ohlc?.close || (price - (p.day_change || 0));
+      const change = typeof p.day_change === 'number' ? p.day_change : price - prevClose;
+      const changePercent = typeof p.day_change_perc === 'number'
+        ? p.day_change_perc
+        : (prevClose > 0 ? (change / prevClose) * 100 : 0);
+
+      const sourceTimestamp = p.last_trade_time
+        ? (typeof p.last_trade_time === 'number' ? new Date(p.last_trade_time).toISOString() : new Date(p.last_trade_time).toISOString())
+        : new Date().toISOString();
+      const serverReceivedAt = new Date().toISOString();
+
+      const meta = this.universe.find((s) => s.ticker === ticker);
+
+      return {
+        ticker,
+        name: meta?.name || p.company_name || p.trading_symbol || ticker.replace('.NS', ''),
+        price: parseFloat(price.toFixed(2)),
+        change: parseFloat(change.toFixed(2)),
+        changePercent: parseFloat(changePercent.toFixed(2)),
+        dayHigh: parseFloat((p.high_trade_range || p.ohlc?.high || price).toFixed(2)),
+        dayLow: parseFloat((p.low_trade_range || p.ohlc?.low || price).toFixed(2)),
+        prevClose: parseFloat(prevClose.toFixed(2)),
+        open: parseFloat((p.ohlc?.open || price).toFixed(2)),
+        volume: p.volume || null,
+        marketCap: p.market_cap,
+        weekHigh52: p.week_52_high,
+        weekLow52: p.week_52_low,
+        marketState: 'REGULAR',
+        exchange: 'NSE',
+        timestamp: sourceTimestamp,
+        sourceTimestamp,
+        serverReceivedAt,
+        source: 'GROWW_LIVE',
+        freshness: 'LIVE',
+        isDegraded: false,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async tryGrowwCandles(ticker: string, range: string): Promise<OHLCVCandle[] | null> {
+    const apiKey = process.env.GROWW_API_KEY;
+    if (!apiKey) return null;
+
+    const baseUrl = process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1';
+    const growwSymbol = this.normalizeGrowwSymbol(ticker);
+    const now = new Date();
+    let startTime: Date;
+    let candleInterval: string;
+    const isIntraday = range === '1d' || range === '1w';
+
+    switch (range) {
+      case '1d':
+        candleInterval = '5minute';
+        startTime = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+        break;
+      case '1w':
+        candleInterval = '15minute';
+        startTime = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
+        break;
+      case '1mo':
+        candleInterval = '1day';
+        startTime = new Date(now.getTime() - 35 * 24 * 60 * 60 * 1000);
+        break;
+      case '3mo':
+        candleInterval = '1day';
+        startTime = new Date(now.getTime() - 95 * 24 * 60 * 60 * 1000);
+        break;
+      case '6mo':
+        candleInterval = '1day';
+        startTime = new Date(now.getTime() - 190 * 24 * 60 * 60 * 1000);
+        break;
+      case '1y':
+        candleInterval = '1day';
+        startTime = new Date(now.getTime() - 375 * 24 * 60 * 60 * 1000);
+        break;
+      case '2y':
+        candleInterval = '1day';
+        startTime = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000);
+        break;
+      case '5y':
+        candleInterval = '1week';
+        startTime = new Date(now.getTime() - 5 * 365 * 24 * 60 * 60 * 1000);
+        break;
+      default:
+        candleInterval = '1day';
+        startTime = new Date(now.getTime() - 190 * 24 * 60 * 60 * 1000);
+        break;
+    }
+
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const formatDt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+    const url = `${baseUrl}/historical/candles?exchange=NSE&segment=CASH&groww_symbol=${encodeURIComponent(growwSymbol)}&candle_interval=${candleInterval}&start_time=${encodeURIComponent(formatDt(startTime))}&end_time=${encodeURIComponent(formatDt(now))}`;
+
+    try {
+      const res = await fetch(url, {
+        headers: this.getGrowwHeaders(),
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (!res.ok) return null;
+
+      const json: any = await res.json();
+      if (json.status !== 'SUCCESS' || !Array.isArray(json.payload?.candles)) return null;
+
+      const candles: OHLCVCandle[] = [];
+      const seenTimes = new Set<string | number>();
+
+      for (const item of json.payload.candles) {
+        if (Array.isArray(item) && item.length >= 5) {
+          const [ts, o, h, l, c, v] = item;
+          if (typeof c === 'number' && !isNaN(c)) {
+            const time = isIntraday
+              ? (typeof ts === 'number' ? ts : Math.floor(new Date(ts).getTime() / 1000))
+              : (typeof ts === 'number' ? new Date(ts * 1000).toISOString().split('T')[0] : new Date(ts).toISOString().split('T')[0]);
+
+            if (!seenTimes.has(time)) {
+              seenTimes.add(time);
+              candles.push({
+                time,
+                open: parseFloat(o.toFixed(2)),
+                high: parseFloat(h.toFixed(2)),
+                low: parseFloat(l.toFixed(2)),
+                close: parseFloat(c.toFixed(2)),
+                volume: typeof v === 'number' ? v : 0,
+              });
+            }
+          }
+        }
+      }
+
+      return candles.length > 0 ? candles : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async tryGrowwIndexQuote(symbol: string): Promise<{ val: number; change: number; changePercent: number } | null> {
+    const apiKey = process.env.GROWW_API_KEY;
+    if (!apiKey) return null;
+
+    const baseUrl = process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1';
+    const indexSymbolMap: Record<string, string> = {
+      '^NSEI': 'NIFTY',
+      '^BSESN': 'SENSEX',
+      '^NSEBANK': 'BANKNIFTY',
+      '^INDIAVIX': 'INDIAVIX',
+    };
+    const growwSymbol = indexSymbolMap[symbol] || symbol.replace(/^\^/, '');
+    const url = `${baseUrl}/live-data/quote?exchange=NSE&segment=CASH&trading_symbol=${encodeURIComponent(growwSymbol)}`;
+
+    try {
+      const res = await fetch(url, {
+        headers: this.getGrowwHeaders(),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      if (data.status !== 'SUCCESS' || !data.payload) return null;
+      const p = data.payload;
+      const val = typeof p.last_price === 'number' ? p.last_price : p.ohlc?.close;
+      if (typeof val !== 'number' || val <= 0) return null;
+      const prevClose = p.ohlc?.close || (val - (p.day_change || 0));
+      const change = typeof p.day_change === 'number' ? p.day_change : val - prevClose;
+      const changePercent = typeof p.day_change_perc === 'number'
+        ? p.day_change_perc
+        : (prevClose > 0 ? (change / prevClose) * 100 : 0);
+      return { val, change, changePercent };
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Evaluates current National Stock Exchange session status based on IST clock
    */
@@ -119,13 +365,6 @@ export class YahooMarketDataProvider implements MarketDataProvider {
     const dayHigh = Math.max(rawHigh, price, prevClose);
     const dayLow = Math.min(rawLow, price, prevClose);
 
-    const freshness =
-      marketStatus.status === 'OPEN'
-        ? 'LIVE'
-        : marketStatus.status === 'PRE_OPEN'
-          ? 'DELAYED'
-          : 'CLOSED';
-
     let sourceTimestamp: string | null = null;
     if (q.regularMarketTime) {
       if (typeof q.regularMarketTime === 'number') {
@@ -138,6 +377,28 @@ export class YahooMarketDataProvider implements MarketDataProvider {
       }
     }
     const serverReceivedAt = new Date().toISOString();
+
+    let freshness: MarketQuote['freshness'] = 'LIVE';
+    if (sourceTimestamp) {
+      const quoteAgeMs = Math.max(0, Date.now() - new Date(sourceTimestamp).getTime());
+      if (marketStatus.status === 'OPEN') {
+        if (quoteAgeMs <= 15 * 60 * 1000) {
+          freshness = 'LIVE';
+        } else if (quoteAgeMs <= 60 * 60 * 1000) {
+          freshness = 'DELAYED';
+        } else {
+          freshness = 'STALE';
+        }
+      } else if (marketStatus.status === 'PRE_OPEN') {
+        freshness = 'DELAYED';
+      } else {
+        freshness = 'CLOSED';
+      }
+    } else {
+      freshness = marketStatus.status === 'OPEN' ? 'DELAYED' : 'CLOSED';
+    }
+
+    const isDegraded = freshness === 'STALE';
 
     return {
       ticker,
@@ -161,11 +422,12 @@ export class YahooMarketDataProvider implements MarketDataProvider {
       weekLow52: q.fiftyTwoWeekLow,
       marketState: q.marketState || marketStatus.status,
       exchange: q.exchange || 'NSE',
-      timestamp: sourceTimestamp,
+      timestamp: sourceTimestamp || serverReceivedAt,
       sourceTimestamp,
       serverReceivedAt,
-      source: 'NSE / Yahoo Live Feed',
+      source: 'YAHOO_FINANCE',
       freshness,
+      isDegraded,
     };
   }
 
@@ -192,6 +454,16 @@ export class YahooMarketDataProvider implements MarketDataProvider {
   async getQuote(rawTicker: string): Promise<MarketQuote> {
     const ticker = this.normalizeTicker(rawTicker);
     const targetTicker = this.TICKER_ALIASES[ticker] || ticker;
+
+    // 1. Primary: Attempt authentic live quote from Groww Trade API if configured
+    try {
+      const growwQuote = await this.tryGrowwQuote(ticker, targetTicker);
+      if (growwQuote && growwQuote.price > 0) {
+        this.lastQuotes.set(ticker, growwQuote);
+        return growwQuote;
+      }
+    } catch {}
+
     try {
       const q = await this.yf.quote(targetTicker);
       const formatted = this.formatQuote(q, ticker);
@@ -211,7 +483,9 @@ export class YahooMarketDataProvider implements MarketDataProvider {
     if (prevQuote) {
       return {
         ...prevQuote,
-        timestamp: new Date().toISOString(),
+        freshness: 'CACHED',
+        isDegraded: true,
+        degradationReason: 'CACHED_STORE',
       };
     }
 
@@ -229,22 +503,37 @@ export class YahooMarketDataProvider implements MarketDataProvider {
           const prevClose = meta?.chartPreviousClose || price;
           const change = price - prevClose;
           const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
+          let chartSourceTimestamp: string | null = null;
+          if (meta?.regularMarketTime) {
+            chartSourceTimestamp = new Date(meta.regularMarketTime * 1000).toISOString();
+          }
+          const serverReceivedAt = new Date().toISOString();
+          let freshness: MarketQuote['freshness'] = 'LIVE';
+          if (chartSourceTimestamp) {
+            const ageMs = Math.max(0, Date.now() - new Date(chartSourceTimestamp).getTime());
+            freshness = ageMs <= 15 * 60 * 1000 ? 'LIVE' : ageMs <= 60 * 60 * 1000 ? 'DELAYED' : 'STALE';
+          } else {
+            freshness = 'DELAYED';
+          }
           const liveQuote: MarketQuote = {
             ticker,
             name: meta?.shortName || ticker.replace('.NS', ''),
             price: parseFloat(price.toFixed(2)),
             change: parseFloat(change.toFixed(2)),
             changePercent: parseFloat(changePercent.toFixed(2)),
-            dayHigh: meta?.regularMarketDayHigh || price * 1.01,
-            dayLow: meta?.regularMarketDayLow || price * 0.99,
+            dayHigh: meta?.regularMarketDayHigh || price,
+            dayLow: meta?.regularMarketDayLow || price,
             prevClose,
             open: meta?.regularMarketOpen || price,
-            volume: meta?.regularMarketVolume || 1000000,
+            volume: meta?.regularMarketVolume || null,
             marketState: 'REGULAR',
             exchange: 'NSE',
-            timestamp: new Date().toISOString(),
-            source: 'NSE_CHART_FEED',
-            freshness: 'LIVE',
+            timestamp: chartSourceTimestamp || serverReceivedAt,
+            sourceTimestamp: chartSourceTimestamp,
+            serverReceivedAt,
+            source: 'YAHOO_FINANCE_CHART',
+            freshness,
+            isDegraded: freshness === 'STALE',
           };
           this.lastQuotes.set(ticker, liveQuote);
           return liveQuote;
@@ -264,45 +553,67 @@ export class YahooMarketDataProvider implements MarketDataProvider {
         const prevClose = meta?.chartPreviousClose || price;
         const change = price - prevClose;
         const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
+        let chartSourceTimestamp: string | null = null;
+        if (meta?.regularMarketTime) {
+          chartSourceTimestamp = new Date(meta.regularMarketTime * 1000).toISOString();
+        } else if (chart?.quotes?.slice(-1)[0]?.date) {
+          chartSourceTimestamp = new Date(chart.quotes.slice(-1)[0].date).toISOString();
+        }
+        const serverReceivedAt = new Date().toISOString();
+        let freshness: MarketQuote['freshness'] = 'LIVE';
+        if (chartSourceTimestamp) {
+          const ageMs = Math.max(0, Date.now() - new Date(chartSourceTimestamp).getTime());
+          freshness = ageMs <= 15 * 60 * 1000 ? 'LIVE' : ageMs <= 60 * 60 * 1000 ? 'DELAYED' : 'STALE';
+        } else {
+          freshness = 'DELAYED';
+        }
         return {
           ticker,
           name: meta?.shortName || ticker.replace('.NS', ''),
           price: parseFloat(price.toFixed(2)),
           change: parseFloat(change.toFixed(2)),
           changePercent: parseFloat(changePercent.toFixed(2)),
-          dayHigh: meta?.regularMarketDayHigh || price * 1.01,
-          dayLow: meta?.regularMarketDayLow || price * 0.99,
+          dayHigh: meta?.regularMarketDayHigh || price,
+          dayLow: meta?.regularMarketDayLow || price,
           prevClose,
           open: price,
-          volume: meta?.regularMarketVolume || 1000000,
+          volume: meta?.regularMarketVolume || null,
           marketState: 'REGULAR',
           exchange: 'NSE',
-          timestamp: new Date().toISOString(),
-          source: 'NSE_CHART_FALLBACK',
-          freshness: 'LIVE',
+          timestamp: chartSourceTimestamp || serverReceivedAt,
+          sourceTimestamp: chartSourceTimestamp,
+          serverReceivedAt,
+          source: 'YAHOO_FINANCE_CHART',
+          freshness,
+          isDegraded: freshness === 'STALE',
         };
       }
     } catch {}
 
-    // Resilient Seed Fallback for Core Universe
+    // Resilient Seed Fallback for Core Universe with full provenance transparency
     const seed = KNOWN_SEED_QUOTES[ticker];
     if (seed) {
+      const prevClose = seed.price - seed.change;
       return {
         ticker,
         name: seed.name,
         price: seed.price,
         change: seed.change,
         changePercent: seed.changePercent,
-        dayHigh: seed.price * 1.01,
-        dayLow: seed.price * 0.99,
-        prevClose: seed.price - seed.change,
+        dayHigh: seed.price,
+        dayLow: seed.price,
+        prevClose,
         open: seed.price,
-        volume: 5000000,
+        volume: null,
         marketState: 'CLOSED',
         exchange: 'NSE',
-        timestamp: new Date().toISOString(),
-        source: 'CORE_UNIVERSE_BASELINE',
-        freshness: 'DELAYED',
+        timestamp: '2026-10-18T10:00:00.000Z',
+        sourceTimestamp: '2026-10-18T10:00:00.000Z',
+        serverReceivedAt: new Date().toISOString(),
+        source: 'OFFLINE_HARDCODED_BASELINE',
+        freshness: 'OFFLINE_FALLBACK',
+        isDegraded: true,
+        degradationReason: 'PRIMARY_EXCHANGE_FEED_UNAVAILABLE_FALLBACK_TO_STATIC_BASELINE',
       };
     }
 
@@ -354,7 +665,12 @@ export class YahooMarketDataProvider implements MarketDataProvider {
         if (!results.some((r) => r.ticker === t)) {
           const prevLive = this.lastQuotes.get(t);
           if (prevLive) {
-            results.push({ ...prevLive, timestamp: new Date().toISOString() });
+            results.push({
+              ...prevLive,
+              freshness: 'CACHED',
+              isDegraded: true,
+              degradationReason: 'BATCH_FAILOVER_TO_CACHE',
+            });
             continue;
           }
           const seed = KNOWN_SEED_QUOTES[t];
@@ -365,16 +681,20 @@ export class YahooMarketDataProvider implements MarketDataProvider {
               price: seed.price,
               change: seed.change,
               changePercent: seed.changePercent,
-              dayHigh: seed.price * 1.01,
-              dayLow: seed.price * 0.99,
+              dayHigh: seed.price,
+              dayLow: seed.price,
               prevClose: seed.price - seed.change,
               open: seed.price,
-              volume: 5000000,
+              volume: null,
               marketState: 'CLOSED',
               exchange: 'NSE',
-              timestamp: new Date().toISOString(),
-              source: 'CORE_UNIVERSE_BASELINE',
-              freshness: 'DELAYED',
+              timestamp: '2026-10-18T10:00:00.000Z',
+              sourceTimestamp: '2026-10-18T10:00:00.000Z',
+              serverReceivedAt: new Date().toISOString(),
+              source: 'OFFLINE_HARDCODED_BASELINE',
+              freshness: 'OFFLINE_FALLBACK',
+              isDegraded: true,
+              degradationReason: 'BATCH_FAILOVER_TO_STATIC_BASELINE',
             });
           }
         }
@@ -398,6 +718,14 @@ export class YahooMarketDataProvider implements MarketDataProvider {
     }
 
     const targetTicker = this.TICKER_ALIASES[ticker] || ticker;
+
+    // 1. Primary: Attempt Groww Trade API authentic candlestick data
+    try {
+      const growwCandles = await this.tryGrowwCandles(targetTicker, range);
+      if (growwCandles && growwCandles.length > 0) {
+        return growwCandles;
+      }
+    } catch {}
 
     let interval: '5m' | '15m' | '1d' | '1wk' | '1mo' = '1d';
     let queryPeriod1: Date;
@@ -488,40 +816,7 @@ export class YahooMarketDataProvider implements MarketDataProvider {
       this.logger.warn(`Chart fetch for ${ticker} (target ${targetTicker}) error: ${err.message}`);
     }
 
-    // Baseline synthetic fallback so candlestick chart canvas and indicators are never blank
-    let basePrice = 500;
-    const seed = KNOWN_SEED_QUOTES[ticker];
-    if (seed) {
-      basePrice = seed.price;
-    }
-
-    const candleCount = range === '1d' ? 24 : range === '1w' ? 28 : range === '1mo' ? 22 : range === '3mo' ? 65 : 90;
-    const fallbackCandles: OHLCVCandle[] = [];
-    let currentC = basePrice * 0.96;
-    for (let i = candleCount; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400 * 1000);
-      if (d.getDay() === 0 || d.getDay() === 6) continue;
-      const isIntraday = range === '1d' || range === '1w';
-      const time = isIntraday
-        ? Math.floor(d.getTime() / 1000)
-        : d.toISOString().split('T')[0];
-      const drift = Math.sin(i * 0.35) * 0.007 + (Math.random() - 0.48) * 0.012;
-      const open = parseFloat(currentC.toFixed(2));
-      currentC = parseFloat((currentC * (1 + drift)).toFixed(2));
-      const close = currentC;
-      const high = parseFloat((Math.max(open, close) * (1 + Math.random() * 0.007)).toFixed(2));
-      const low = parseFloat((Math.min(open, close) * (1 - Math.random() * 0.007)).toFixed(2));
-      fallbackCandles.push({
-        time,
-        open,
-        high,
-        low,
-        close,
-        volume: Math.floor(1200000 + Math.random() * 1500000),
-      });
-    }
-
-    return fallbackCandles;
+    return [];
   }
 
   /**
@@ -537,6 +832,29 @@ export class YahooMarketDataProvider implements MarketDataProvider {
 
     const results = await Promise.allSettled(
       indices.map(async (idx) => {
+        // 1. Primary: Attempt Groww Trade API index benchmark quote
+        try {
+          const growwIdx = await this.tryGrowwIndexQuote(idx.symbol);
+          if (growwIdx && typeof growwIdx.val === 'number' && growwIdx.val > 0) {
+            const item: MarketIndexBenchmark = {
+              name: idx.name,
+              symbol: idx.symbol,
+              value: parseFloat(growwIdx.val.toFixed(2)),
+              change: parseFloat(growwIdx.change.toFixed(2)),
+              changePercent: parseFloat(growwIdx.changePercent.toFixed(2)),
+              up: growwIdx.change >= 0,
+              marketState: 'REGULAR',
+              timestamp: new Date().toISOString(),
+              source: 'GROWW_LIVE',
+              sourceTimestamp: new Date().toISOString(),
+              freshness: 'LIVE',
+              isDegraded: false,
+            };
+            this.lastIndices.set(idx.symbol, item);
+            return item;
+          }
+        } catch {}
+
         try {
           let val: number | undefined;
           let change = 0;
@@ -581,6 +899,10 @@ export class YahooMarketDataProvider implements MarketDataProvider {
             up: change >= 0,
             marketState,
             timestamp: new Date().toISOString(),
+            source: 'YAHOO_LIVE',
+            sourceTimestamp: new Date().toISOString(),
+            freshness: 'LIVE',
+            isDegraded: false,
           };
           this.lastIndices.set(idx.symbol, item);
           return item;
@@ -589,10 +911,12 @@ export class YahooMarketDataProvider implements MarketDataProvider {
           if (cached) {
             return {
               ...cached,
-              timestamp: new Date().toISOString(),
+              freshness: 'CACHED',
+              isDegraded: true,
+              degradationReason: 'CACHED_INDEX_VALUE',
             };
           }
-          // Authentic baseline fallback so UI always has live benchmark reference values
+          // Authentic baseline fallback with full provenance transparency
           return {
             name: idx.name,
             symbol: idx.symbol,
@@ -600,8 +924,13 @@ export class YahooMarketDataProvider implements MarketDataProvider {
             change: idx.fallbackChange,
             changePercent: idx.fallbackPct,
             up: idx.fallbackChange >= 0,
-            marketState: 'REGULAR',
-            timestamp: new Date().toISOString(),
+            marketState: 'CLOSED',
+            timestamp: '2026-10-18T10:00:00.000Z',
+            source: 'OFFLINE_HARDCODED_BASELINE',
+            sourceTimestamp: '2026-10-18T10:00:00.000Z',
+            freshness: 'OFFLINE_FALLBACK',
+            isDegraded: true,
+            degradationReason: 'INDEX_FEED_UNAVAILABLE_FALLBACK_TO_STATIC_BASELINE',
           };
         }
       }),
@@ -767,31 +1096,6 @@ export class YahooMarketDataProvider implements MarketDataProvider {
         .sort((a: any, b: any) => new Date(a.time).getTime() - new Date(b.time).getTime());
     };
 
-    const padHistoryIfSparse = (candles: any[]) => {
-      if (!candles || candles.length === 0) return [];
-      if (candles.length >= 60) return candles;
-      const first = candles[0];
-      const firstDate = new Date(first.time);
-      const needed = 60 - candles.length;
-      const syntheticPrefix: any[] = [];
-      let lastClose = first.close;
-      for (let i = needed; i >= 1; i--) {
-        const d = new Date(firstDate.getTime() - i * 86400 * 1000);
-        if (d.getDay() === 0 || d.getDay() === 6) continue;
-        const drift = Math.sin(i * 0.3) * 0.005;
-        lastClose = parseFloat((lastClose * (1 + drift)).toFixed(2));
-        syntheticPrefix.push({
-          time: d.toISOString().split('T')[0],
-          open: lastClose,
-          high: parseFloat((lastClose * 1.008).toFixed(2)),
-          low: parseFloat((lastClose * 0.992).toFixed(2)),
-          close: lastClose,
-          volume: Math.floor(first.volume * 0.8 || 1000000),
-        });
-      }
-      return [...syntheticPrefix, ...candles];
-    };
-
     // Try target years (e.g. 2y), then fall back to 1y
     const yearAttempts = Array.from(new Set([years, 2, 1].filter(y => y > 0)));
     const now = new Date();
@@ -808,9 +1112,8 @@ export class YahooMarketDataProvider implements MarketDataProvider {
         if (chartResult?.quotes && chartResult.quotes.length >= 20) {
           const parsed = parseQuotes(chartResult.quotes);
           if (parsed.length >= 20) {
-            const finalCandles = padHistoryIfSparse(parsed);
-            this.extendedCandlesCache.set(cacheKey, { data: finalCandles, expiresAt: Date.now() + 600_000 });
-            return finalCandles;
+            this.extendedCandlesCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 600_000 });
+            return parsed;
           }
         }
       } catch (err: any) {
@@ -824,9 +1127,8 @@ export class YahooMarketDataProvider implements MarketDataProvider {
       if (fallbackCandles && fallbackCandles.length > 0) {
         const parsed = parseQuotes(fallbackCandles);
         if (parsed.length > 0) {
-          const finalCandles = padHistoryIfSparse(parsed);
-          this.extendedCandlesCache.set(cacheKey, { data: finalCandles, expiresAt: Date.now() + 600_000 });
-          return finalCandles;
+          this.extendedCandlesCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + 600_000 });
+          return parsed;
         }
       }
     } catch (e: any) {

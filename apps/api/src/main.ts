@@ -74,11 +74,23 @@ async function bootstrap() {
       if (!origin) return callback(null, true);
       if (
         configuredOrigins.includes(origin) ||
-        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-        /\.vercel\.app$/.test(new URL(origin).hostname)
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
       ) {
         return callback(null, true);
       }
+
+      try {
+        const hostname = new URL(origin).hostname;
+        const isAllowedVercel =
+          hostname.endsWith('.vercel.app') &&
+          (hostname.includes('stock-predictor') ||
+            hostname.includes('quantx') ||
+            process.env.NODE_ENV !== 'production');
+        if (isAllowedVercel) {
+          return callback(null, true);
+        }
+      } catch {}
+
       return callback(new Error(`Origin ${origin} not allowed by CORS`));
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',

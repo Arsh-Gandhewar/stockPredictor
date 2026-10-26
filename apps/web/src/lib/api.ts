@@ -1,4 +1,10 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+export const API_URL = (() => {
+  const url = process.env.NEXT_PUBLIC_API_URL;
+  if (!url && typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
+    console.warn('[QuantX Client] NEXT_PUBLIC_API_URL is unset in production environment. Defaulting to fallback origin.');
+  }
+  return url || 'http://localhost:3001';
+})();
 
 // Endpoints that have live Vercel API Route Handlers and should ALWAYS
 // be fetched from Vercel first (bypasses Render cold-starts entirely).
@@ -23,13 +29,20 @@ function isVercelLiveEndpoint(endpoint: string): boolean {
  * never stale, no Render cold-start dependency.
  */
 export async function liveMarketFetcher<T>(endpoint: string): Promise<T> {
-  const res = await fetch(`/api${endpoint}`, {
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, res.statusText, null);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`/api${endpoint}`, {
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, res.statusText, null);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return res.json();
 }
 
 export class ApiError extends Error {

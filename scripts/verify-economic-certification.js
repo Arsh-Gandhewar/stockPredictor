@@ -42,7 +42,12 @@ try {
   currentCommitSha = process.env.COMMIT_SHA;
 }
 
-const isShaValid = !currentCommitSha || cert.commitSha === currentCommitSha;
+if (!currentCommitSha) {
+  console.error('❌ FAIL: Unable to determine current commit SHA (git rev-parse failed and COMMIT_SHA env var not set).');
+  process.exit(1);
+}
+
+const isShaValid = cert.commitSha === currentCommitSha;
 
 if (!isShaValid) {
   console.error('❌ FAIL: Certification commit SHA mismatch!');

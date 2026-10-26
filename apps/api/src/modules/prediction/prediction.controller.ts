@@ -202,7 +202,10 @@ export class PredictionController {
     try {
       return await this.predictionService.getPrediction(ticker);
     } catch {
-      return this.predictionService.getSeedFallbackPrediction(ticker);
+      return this.predictionService.getFailClosedPrediction(
+        ticker,
+        'Inference execution failure',
+      );
     }
   }
 }

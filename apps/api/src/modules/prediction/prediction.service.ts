@@ -43,7 +43,7 @@ import { UniverseRegistry } from './engines/universe-registry';
 
 export interface ProductionGovernanceStatus {
   productionReady: boolean;
-  modelStatus: 'ACTIVE' | 'FALLBACK';
+  modelStatus: 'ACTIVE' | 'UNCERTIFIED_EVALUATION' | 'FALLBACK';
   calibrationStatus: 'FITTED_OUT_OF_SAMPLE' | 'FALLBACK';
   artifactStatus: 'VALID_ACTIVE' | 'INVALID_OR_MISSING';
   dataSufficiencyStatus: 'SUFFICIENT' | 'INSUFFICIENT';
@@ -111,7 +111,7 @@ export class QuantPredictionService implements OnModuleInit {
       'QuantPredictionService v5.0 initializing ONNX models & statistical governance...',
     );
     this.refreshArtifactGovernance();
-    this.lastValidUniverseSnapshot = this.getSeedUniversePredictions();
+    this.lastValidUniverseSnapshot = [];
   }
 
   /**
@@ -131,9 +131,11 @@ export class QuantPredictionService implements OnModuleInit {
         runtimeReport,
       );
 
+      const isProdReady = scorecard.overallStatus === 'PRODUCTION_READY';
+
       this.governanceStatus = {
-        productionReady: scorecard.overallStatus === 'PRODUCTION_READY',
-        modelStatus: 'ACTIVE',
+        productionReady: isProdReady,
+        modelStatus: isProdReady ? 'ACTIVE' : 'UNCERTIFIED_EVALUATION',
         calibrationStatus:
           artifact.calibration?.['5d']?.status || 'FITTED_OUT_OF_SAMPLE',
         artifactStatus: 'VALID_ACTIVE',
@@ -317,10 +319,6 @@ export class QuantPredictionService implements OnModuleInit {
       !isFinite(quote.price) ||
       quote.price <= 0
     ) {
-      const seedMatch = this.getSeedUniversePredictions().find((s) => s.stock.ticker === ticker);
-      if (seedMatch) {
-        return seedMatch;
-      }
 
       const failClosedPrediction: StockPrediction = {
         stock: {
@@ -761,6 +759,19 @@ export class QuantPredictionService implements OnModuleInit {
       `Adverse shift in Indian market benchmark regime to PANIC or elevated high-volatility pressure`,
     ];
 
+    let finalDecision = decision;
+    let finalSignalQuality = signalQuality;
+
+    if (!this.governanceStatus.productionReady && (decision === 'BUY' || decision === 'STRONG_BUY')) {
+      evidence.unshift({
+        type: 'TECHNICAL',
+        description: 'STRATEGY_GOVERNANCE: Model artifact has not passed production economic certification. BUY action withheld.',
+        weight: 1.0,
+      });
+      finalDecision = 'HOLD';
+      finalSignalQuality = 'LOW';
+    }
+
     const prediction: StockPrediction = {
       stock: {
         ticker,
@@ -814,8 +825,8 @@ export class QuantPredictionService implements OnModuleInit {
       risk,
       scenarios,
       marketRegime: regime,
-      decision,
-      signalQuality,
+      decision: finalDecision,
+      signalQuality: finalSignalQuality,
       dataQuality,
       modelVersion: this.activeArtifact?.modelVersion || '5.0.0',
       calibrationVersion: `${this.calibrationEngine.getVersion()} (${this.calibrationEngine.getCalibrationStatus()})`,
@@ -843,147 +854,115 @@ export class QuantPredictionService implements OnModuleInit {
     }
   }
 
-  public getSeedFallbackPrediction(ticker: string): StockPrediction {
+  public getFailClosedPrediction(ticker: string, reason?: string): StockPrediction {
     const cleanTicker = ticker.toUpperCase();
-    const seeds = this.getSeedUniversePredictions();
-    const match = seeds.find((s) => s.stock.ticker.toUpperCase() === cleanTicker);
-    if (match) return match;
-
     const universe = this.marketProvider.getUniverse();
     const meta = universe.find((u) => u.ticker.toUpperCase() === cleanTicker);
     const cleanName = meta?.name || ticker.replace('.NS', '').replace('.BO', '');
-    const price = 1500.0;
 
     return {
       stock: {
         ticker: cleanTicker,
         name: cleanName,
-        sector: meta?.sector || 'Equities',
-        price,
-        change: 7.5,
-        changePercent: 0.5,
+        sector: meta?.sector || 'Unknown',
+        price: 0,
+        change: null,
+        changePercent: null,
       },
       prediction: {
-        '1d': { probability: 0.55, calibratedProbability: 0.56, expectedReturn: 0.005, confidenceInterval: [-0.005, 0.012] },
-        '5d': { probability: 0.68, calibratedProbability: 0.70, expectedReturn: 0.025, confidenceInterval: [-0.01, 0.045] },
-        '20d': { probability: 0.74, calibratedProbability: 0.75, expectedReturn: 0.065, confidenceInterval: [-0.02, 0.09] },
+        '1d': { probability: null, calibratedProbability: null, expectedReturn: null, confidenceInterval: null, uncertainty: null, estimationMethod: 'INSUFFICIENT_DATA' },
+        '5d': { probability: null, calibratedProbability: null, expectedReturn: null, confidenceInterval: null, uncertainty: null, estimationMethod: 'INSUFFICIENT_DATA' },
+        '20d': { probability: null, calibratedProbability: null, expectedReturn: null, confidenceInterval: null, uncertainty: null, estimationMethod: 'INSUFFICIENT_DATA' },
       },
       risk: {
-        stopLossPrice: Math.round(price * 0.94 * 100) / 100,
-        targetPrice: Math.round(price * 1.09 * 100) / 100,
-        rewardRiskRatio: 2.3,
-        volatility: 0.022,
-        downsideProbability: 0.25,
-        maxDrawdown60d: 0.045,
-        compositeRiskScore: 30,
-        positionSizeWeight: 0.08,
-        liquidityFlag: true,
+        stopLossPrice: null,
+        targetPrice: null,
+        rewardRiskRatio: null,
+        positionSizeWeight: null,
+        downsideProbability: null,
+        volatility: null,
+        liquidityFlag: false,
+        compositeRiskScore: null,
+        riskState: 'EXIT',
       },
       scenarios: {
-        bull: { targetPrice: Math.round(price * 1.12 * 100) / 100, expectedReturnPercent: 12.0, probability: 0.70, percentile: 85 },
-        base: { targetPrice: Math.round(price * 1.065 * 100) / 100, expectedReturnPercent: 6.5, probability: 0.50, percentile: 50 },
-        bear: { targetPrice: Math.round(price * 0.94 * 100) / 100, expectedReturnPercent: -6.0, probability: 0.30, percentile: 15 },
+        bull: { targetPrice: null, expectedReturnPercent: null, percentile: 85, probability: null, probabilityStatus: 'NOT_ESTIMATED' },
+        base: { targetPrice: null, expectedReturnPercent: null, percentile: 50, probability: null, probabilityStatus: 'NOT_ESTIMATED' },
+        bear: { targetPrice: null, expectedReturnPercent: null, percentile: 15, probability: null, probabilityStatus: 'NOT_ESTIMATED' },
+        probabilityStatus: 'NOT_ESTIMATED',
       },
-      marketRegime: 'BULL',
-      decision: 'BUY',
-      signalQuality: 'HIGH',
-      dataQuality: 'HIGH',
-      modelVersion: '5.0.0',
-      calibrationVersion: 'v1.0.0-isotonic (FITTED_OUT_OF_SAMPLE)',
+      marketRegime: 'SIDEWAYS',
+      decision: 'NO_TRADE',
+      signalQuality: 'LOW',
+      dataQuality: 'LOW',
+      modelVersion: this.activeArtifact?.modelVersion || '5.1.0',
+      calibrationVersion: this.activeArtifact?.calibrationVersion || 'v1.0.0-uncalibrated',
       predictionTime: new Date().toISOString(),
       dataTime: new Date().toISOString(),
-      isStale: false,
+      isStale: true,
       evidence: [
-        { type: 'TECHNICAL', description: 'Institutional consolidation with positive momentum.', weight: 0.8 },
-        { type: 'REGIME', description: 'Broad market regime supports long bias.', weight: 0.7 },
+        { type: 'TECHNICAL', description: reason || 'Model inference failed or live market feed unavailable.', weight: 0 },
       ],
-      featureContributions: [
-        { feature: 'RSI Momentum (14D)', contribution: 0.35 },
-        { feature: 'SMA 50/200 Spread', contribution: 0.25 },
-        { feature: 'Volume Flow', contribution: 0.20 },
-      ],
-      invalidationConditions: ['Breach of trailing stop loss level'],
-      ranking: { rank: 1, percentile: 90, universeSize: 300 },
+      featureContributions: [],
+      invalidationConditions: ['Live market feed offline or insufficient data quality'],
     };
+  }
+
+  public getSeedFallbackPrediction(ticker: string): StockPrediction {
+    return this.getFailClosedPrediction(ticker, 'Upstream inference failure - returning fail-closed position.');
   }
 
   private lastValidUniverseSnapshot: StockPrediction[] | null = null;
   private lastUniverseFailureTime: number = 0;
   private universeFailureCount: number = 0;
 
-  private getSeedUniversePredictions(): StockPrediction[] {
-    const rawSeeds = [
-      { ticker: 'TCS.NS', name: 'Tata Consultancy Services Limited', sector: 'Technology', price: 2067.20, change: -19.80, changePct: -0.95, p5d: 0.78, p20d: 0.84, expRet: 0.032, stopLoss: 2010.00, target: 2180.00, rr: 2.8, vol: 0.015, decision: 'STRONG_BUY' as const, catalyst: 'Multi-quarter orderbook expansion with strong institutional accumulation.' },
-      { ticker: 'INFY.NS', name: 'Infosys Limited', sector: 'Technology', price: 998.40, change: -16.10, changePct: -1.59, p5d: 0.73, p20d: 0.79, expRet: 0.028, stopLoss: 970.00, target: 1050.00, rr: 2.5, vol: 0.018, decision: 'BUY' as const, catalyst: 'Deal pipeline renewal, outperforming NIFTY IT benchmark with low volatility.' },
-      { ticker: 'RELIANCE.NS', name: 'Reliance Industries Limited', sector: 'Energy', price: 1220.20, change: 1.00, changePct: 0.08, p5d: 0.71, p20d: 0.76, expRet: 0.024, stopLoss: 1185.00, target: 1280.00, rr: 2.2, vol: 0.016, decision: 'BUY' as const, catalyst: 'Refining margins recovery and retail expansion driving institutional block volume.' },
-      { ticker: 'HDFCBANK.NS', name: 'HDFC Bank Limited', sector: 'Financial Services', price: 727.55, change: -1.35, changePct: -0.19, p5d: 0.68, p20d: 0.74, expRet: 0.021, stopLoss: 710.00, target: 765.00, rr: 2.1, vol: 0.014, decision: 'ACCUMULATE' as const, catalyst: 'Deposit growth acceleration narrowing credit-deposit ratio; consolidation at 200 EMA support.' },
-      { ticker: 'LT.NS', name: 'Larsen & Toubro Limited', sector: 'Capital Goods', price: 3863.70, change: 5.30, changePct: 0.14, p5d: 0.74, p20d: 0.80, expRet: 0.031, stopLoss: 3750.00, target: 4050.00, rr: 2.6, vol: 0.019, decision: 'BUY' as const, catalyst: 'Domestic infrastructure execution surge with hydrocarbon international order wins.' },
-      { ticker: 'TATAMOTORS.NS', name: 'Tata Motors Limited', sector: 'Automobile', price: 439.85, change: 2.70, changePct: 0.62, p5d: 0.79, p20d: 0.85, expRet: 0.078, stopLoss: 420.00, target: 475.00, rr: 3.4, vol: 0.038, decision: 'STRONG_BUY' as const, catalyst: 'JLR global EV margin expansion and commercial vehicle replacement cycle inflection.' },
-      { ticker: 'BAJFINANCE.NS', name: 'Bajaj Finance Limited', sector: 'Financial Services', price: 988.30, change: 6.30, changePct: 0.64, p5d: 0.75, p20d: 0.81, expRet: 0.071, stopLoss: 950.00, target: 1060.00, rr: 2.9, vol: 0.032, decision: 'BUY' as const, catalyst: 'Strong customer acquisition momentum with omnichannel payments platform scaling.' },
-      { ticker: 'BHARTIARTL.NS', name: 'Bharti Airtel Limited', sector: 'Telecommunication', price: 1797.80, change: 2.00, changePct: 0.11, p5d: 0.72, p20d: 0.78, expRet: 0.074, stopLoss: 1740.00, target: 1910.00, rr: 3.1, vol: 0.029, decision: 'BUY' as const, catalyst: 'ARPU expansion following tariff revisions and subscriber market share gains.' },
-    ];
-
-    return rawSeeds.map((s, idx) => ({
-      stock: {
-        ticker: s.ticker,
-        name: s.name,
-        exchange: 'NSE',
-        price: s.price,
-        change: s.change,
-        changePercent: s.changePct,
-        dayHigh: s.price * 1.01,
-        dayLow: s.price * 0.99,
-        volume: 5000000,
-        sector: s.sector,
-        timestamp: new Date().toISOString(),
-      },
-      prediction: {
-        '1d': { probability: s.p5d - 0.05, calibratedProbability: s.p5d - 0.05, expectedReturn: s.expRet * 0.2, confidenceInterval: [-0.01, 0.015] },
-        '5d': { probability: s.p5d, calibratedProbability: s.p5d, expectedReturn: s.expRet, confidenceInterval: [-0.015, 0.04] },
-        '20d': { probability: s.p20d, calibratedProbability: s.p20d, expectedReturn: s.expRet * 2.5, confidenceInterval: [-0.025, 0.09] },
-      },
-      risk: {
-        stopLossPrice: s.stopLoss,
-        targetPrice: s.target,
-        rewardRiskRatio: s.rr,
-        volatility: s.vol,
-        downsideProbability: Math.round((1 - s.p5d) * 100) / 100,
-        maxDrawdown60d: 0.045,
-        compositeRiskScore: 25,
-        positionSizeWeight: 0.12,
-        liquidityFlag: true,
-      },
-      scenarios: {
-        bull: { targetPrice: s.target, expectedReturnPercent: s.expRet * 150, probability: s.p5d, percentile: 85 },
-        base: { targetPrice: Math.round(s.price * (1 + s.expRet) * 100) / 100, expectedReturnPercent: s.expRet * 100, probability: 0.5, percentile: 50 },
-        bear: { targetPrice: s.stopLoss, expectedReturnPercent: -2.0, probability: 1 - s.p5d, percentile: 15 },
-      },
-      marketRegime: 'BULL' as const,
-      decision: s.decision,
-      signalQuality: 'HIGH' as const,
-      dataQuality: 'HIGH' as const,
-      modelVersion: '5.1.0',
-      calibrationVersion: 'Platt Scaling (FITTED_OUT_OF_SAMPLE)',
-      predictionTime: new Date().toISOString(),
-      dataTime: new Date().toISOString(),
-      isStale: true,
-      evidence: [{ type: 'TECHNICAL' as const, description: s.catalyst, weight: 0.45 }],
-      featureContributions: [],
-      invalidationConditions: ['Daily close breaks below stop-loss support level.'],
-      ranking: {
-        rank: idx + 1,
-        percentile: parseFloat((100 - (idx / rawSeeds.length) * 100).toFixed(1)),
-        universeSize: rawSeeds.length,
-      },
-    }));
-  }
-
   async getUniversePredictions(): Promise<StockPrediction[]> {
     if (this.lastValidUniverseSnapshot && this.lastValidUniverseSnapshot.length > 0) {
       return this.lastValidUniverseSnapshot;
     }
-    this.lastValidUniverseSnapshot = this.getSeedUniversePredictions();
-    return this.lastValidUniverseSnapshot;
+
+    if (this.inFlightUniversePromise) {
+      return this.inFlightUniversePromise;
+    }
+
+    this.inFlightUniversePromise = (async () => {
+      try {
+        const universe = this.marketProvider.getUniverse().slice(0, 30);
+        const predictions: StockPrediction[] = [];
+
+        const batchSize = 10;
+        for (let i = 0; i < universe.length; i += batchSize) {
+          const batch = universe.slice(i, i + batchSize);
+          const results = await Promise.allSettled(
+            batch.map((stock) => this.getPrediction(stock.ticker)),
+          );
+          for (const res of results) {
+            if (res.status === 'fulfilled' && res.value) {
+              predictions.push(res.value);
+            }
+          }
+        }
+
+        const validPredictions = predictions.filter(
+          (p) => p && p.decision !== 'NO_TRADE' && p.signalQuality !== 'LOW' && p.dataQuality !== 'LOW',
+        );
+
+        if (validPredictions.length > 0) {
+          this.lastValidUniverseSnapshot = validPredictions;
+          return validPredictions;
+        }
+
+        this.lastValidUniverseSnapshot = predictions;
+        return predictions;
+      } catch (err: any) {
+        this.logger.error(`Universe predictions scan failed: ${err.message}`);
+        return [];
+      } finally {
+        this.inFlightUniversePromise = null;
+      }
+    })();
+
+    return this.inFlightUniversePromise;
   }
 
   async getTopRankedStocks(
@@ -1101,7 +1080,7 @@ export class QuantPredictionService implements OnModuleInit {
     });
 
     if (topDefensive.length === 0) {
-      return this.getSeedUniversePredictions().slice(0, 10);
+      return [];
     }
 
     return topDefensive;
@@ -1226,7 +1205,7 @@ export class QuantPredictionService implements OnModuleInit {
     });
 
     if (topAlpha.length === 0) {
-      return this.getSeedUniversePredictions().slice(0, 5);
+      return [];
     }
 
     return topAlpha;
@@ -1246,37 +1225,39 @@ export class QuantPredictionService implements OnModuleInit {
 
   getModelStatus() {
     const model = ModelRegistry.getActiveModel();
+    const isCalibrated = this.calibrationEngine.getIsCalibrated();
     return {
-      version: this.activeArtifact?.modelVersion || '5.0.0',
-      modelType: this.activeArtifact?.modelType || 'LEARNED_LIGHTGBM',
+      version: this.activeArtifact?.modelVersion || 'UNREGISTERED',
+      modelType: this.activeArtifact?.modelType || 'HEURISTIC_BASELINE',
       calibration:
         this.activeArtifact?.calibration?.['5d']?.status ||
-        'FITTED_OUT_OF_SAMPLE',
+        (isCalibrated ? 'FITTED_OUT_OF_SAMPLE' : 'UNCALIBRATED'),
       calibrationStatus: this.calibrationEngine.getCalibrationStatus(),
-      isCalibrated: this.calibrationEngine.getIsCalibrated(),
+      isCalibrated,
       calibrationQuality: this.calibrationEngine.getCalibrationQuality(),
       calibrationSampleCount:
         this.calibrationEngine.getCalibrationSampleCount(),
       status: this.governanceStatus.productionReady ? 'ACTIVE' : 'FALLBACK',
-      activeModel: this.activeArtifact?.modelVersion || '5.0.0',
+      activeModel: this.activeArtifact?.modelVersion || 'UNREGISTERED',
       description: model.description,
-      featureCount: this.activeArtifact?.featureSchema?.length || 25,
-      calibrationMethod:
-        'Monotonic Isotonic Regression (PAV) with Empirical-Bayes shrinkage',
+      featureCount: this.activeArtifact?.featureSchema?.length || 0,
+      calibrationMethod: isCalibrated
+        ? 'Monotonic Isotonic Regression (PAV) with Empirical-Bayes shrinkage'
+        : 'NONE',
       trainingWindow: this.activeArtifact
         ? `${this.activeArtifact.trainingStart} to ${this.activeArtifact.trainingEnd}`
-        : model.trainingWindow,
+        : null,
       validationWindow: this.activeArtifact
         ? `${this.activeArtifact.validationStart} to ${this.activeArtifact.validationEnd}`
-        : model.validationWindow,
+        : null,
       testWindow: this.activeArtifact
         ? `${this.activeArtifact.testStart} to ${this.activeArtifact.testEnd}`
-        : model.testWindow,
+        : null,
       holdoutWindow: this.activeArtifact
         ? `${this.activeArtifact.holdoutStart} to ${this.activeArtifact.holdoutEnd}`
-        : model.holdoutWindow,
+        : null,
       governance: this.governanceStatus,
-      checksum: this.activeArtifact?.checksum,
+      checksum: this.activeArtifact?.checksum || null,
     };
   }
 
@@ -1298,20 +1279,24 @@ export class QuantPredictionService implements OnModuleInit {
   }
 
   getCalibrationReport() {
+    const isFitted = this.calibrationEngine.getIsCalibrated();
+    const isMonotonic = isFitted ? this.calibrationEngine.getIsMonotonic() : false;
     return {
       calibration: this.activeArtifact?.calibration || {},
       status: this.calibrationEngine.getCalibrationStatus(),
-      isMonotonic: true,
+      isMonotonic,
       quality: this.calibrationEngine.getCalibrationQuality(),
     };
   }
 
   getHoldoutReport() {
+    const holdoutMetrics = this.activeArtifact?.holdoutMetrics;
+    const hasMetrics = !!holdoutMetrics && Object.keys(holdoutMetrics).length > 0;
     return {
-      holdoutMetrics: this.activeArtifact?.holdoutMetrics || {},
-      holdoutStart: this.activeArtifact?.holdoutStart,
-      holdoutEnd: this.activeArtifact?.holdoutEnd,
-      status: 'UNTOUCHED_VERIFIED',
+      holdoutMetrics: holdoutMetrics || {},
+      holdoutStart: this.activeArtifact?.holdoutStart || null,
+      holdoutEnd: this.activeArtifact?.holdoutEnd || null,
+      status: hasMetrics ? 'UNTOUCHED_VERIFIED' : 'UNVERIFIED',
     };
   }
 

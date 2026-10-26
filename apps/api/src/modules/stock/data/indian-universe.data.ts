@@ -1,5 +1,15 @@
 import { UniverseStock } from '../providers/market-data.provider.interface';
 
+/**
+ * MASTER CONSTITUENT REGISTRY: TOP 300 MONITORED INDIAN EQUITIES
+ * 
+ * Architecture Note:
+ * This dataset serves as the authoritative Point-In-Time (PIT) master company catalog,
+ * providing stable identifiers, exchange tickers, sector taxonomy, and market-cap tiers.
+ * The `rank` field represents the baseline universe index; dynamic market rankings
+ * (e.g., Market Movers, Top Turnover, Alpha Ranks) are computed dynamically at runtime
+ * from verified exchange quotes and liquidity feeds, never assumed from static sequence.
+ */
 export const TOP_300_INDIAN_UNIVERSE: UniverseStock[] = [
   // ── 1. NIFTY 50 Core Universe (1-50) ──
   {

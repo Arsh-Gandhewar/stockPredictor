@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchGrowwHistoricalCandles } from '@/lib/groww';
 
 const TICKER_ALIASES: Record<string, string> = {
   'TATAMOTORS.NS': 'TMCV.NS',
@@ -17,6 +18,20 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const range = searchParams.get('range') || '6mo';
 
+  // 1. Primary: Attempt Groww Trade API authentic candlestick historical data
+  try {
+    const growwCandles = await fetchGrowwHistoricalCandles(targetTicker, range);
+    if (growwCandles && growwCandles.length > 0) {
+      return NextResponse.json(growwCandles, {
+        headers: {
+          'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=5',
+          'X-Data-Source': 'GROWW_TRADE_API',
+        },
+      });
+    }
+  } catch {}
+
+  // 2. Secondary Resilience: Fallback to Yahoo Finance v8 chart stream
   let interval = '1d';
   if (range === '1d') interval = '5m';
   else if (range === '1w') interval = '15m';
@@ -28,6 +43,7 @@ export async function GET(
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
       next: { revalidate: range === '1d' ? 3 : 60 },
+      signal: AbortSignal.timeout(5000),
     });
 
     if (res.ok) {
@@ -63,7 +79,10 @@ export async function GET(
 
         if (candles.length > 0) {
           return NextResponse.json(candles, {
-            headers: { 'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=5' },
+            headers: { 
+              'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=5',
+              'X-Data-Source': 'YAHOO_FALLBACK',
+            },
           });
         }
       }

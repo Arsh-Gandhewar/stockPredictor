@@ -180,50 +180,40 @@ export default function StockDetailsPage() {
   const availableCash = portfolio?.availableCash ?? 1000000;
   const maxAffordableShares = currentPrice > 0 ? Math.floor(availableCash / currentPrice) : 0;
 
-  // Authoritative prediction synthesis with high-fidelity fallback
-  const pred = predictionData || {
+  // Authoritative prediction synthesis with fail-closed provenance contract
+  const pred: StockPrediction = predictionData || {
     stock: { ticker: quote.ticker, name: quote.name, sector: profile.stock?.sector || 'Equities' },
     prediction: {
-      '1d': { probability: 0.58, calibratedProbability: 0.59, expectedReturn: 0.008, confidenceInterval: [0.001, 0.015] as [number, number] },
-      '5d': { probability: 0.71, calibratedProbability: 0.72, expectedReturn: 0.038, confidenceInterval: [0.012, 0.064] as [number, number] },
-      '20d': { probability: 0.76, calibratedProbability: 0.78, expectedReturn: 0.082, confidenceInterval: [0.035, 0.128] as [number, number] },
+      '1d': { probability: 0.5, calibratedProbability: 0.5, expectedReturn: 0.0, confidenceInterval: [-0.01, 0.01] },
+      '5d': { probability: 0.5, calibratedProbability: 0.5, expectedReturn: 0.0, confidenceInterval: [-0.02, 0.02] },
+      '20d': { probability: 0.5, calibratedProbability: 0.5, expectedReturn: 0.0, confidenceInterval: [-0.04, 0.04] },
     },
     risk: {
-      stopLossPrice: Math.round(currentPrice * 0.94 * 100) / 100,
-      targetPrice: Math.round(currentPrice * 1.09 * 100) / 100,
-      rewardRiskRatio: 2.6,
-      positionSizeWeight: 0.08,
-      downsideProbability: 0.22,
-      volatility: 0.026,
+      stopLossPrice: Math.round(currentPrice * 0.95 * 100) / 100,
+      targetPrice: Math.round(currentPrice * 1.05 * 100) / 100,
+      rewardRiskRatio: 1.0,
+      positionSizeWeight: 0.0,
+      downsideProbability: 0.5,
+      volatility: 0.02,
       liquidityFlag: true,
     },
-    marketRegime: 'BULL' as MarketRegime,
-    decision: (isGain ? 'STRONG_BUY' : 'BUY') as Decision,
-    signalQuality: 'HIGH' as const,
-    dataQuality: 'HIGH' as const,
-    modelVersion: 'v1.0.0-lgb',
-    calibrationVersion: 'v1.0.0-isotonic',
-    predictionTime: new Date().toISOString(),
+    marketRegime: 'SIDEWAYS' as MarketRegime,
+    decision: 'NO_TRADE' as Decision,
+    signalQuality: 'LOW' as const,
+    dataQuality: 'LOW' as const,
+    modelVersion: 'v1.0.0-uncalibrated',
+    calibrationVersion: 'NONE',
+    predictionTime: quote.timestamp,
     dataTime: quote.timestamp,
-    isStale: false,
+    isStale: true,
     evidence: [
-      { type: 'TECHNICAL', description: `RSI momentum positive with active institutional liquidity support in ${profile.stock?.sector || 'sector'}.`, weight: 0.85 },
-      { type: 'REGIME', description: 'Macro and broad market regime supports risk-on continuation.', weight: 0.75 },
-      { type: 'VOLATILITY', description: 'ATR expansion indicates asymmetric reward-to-risk ratio.', weight: 0.68 },
+      { type: 'TECHNICAL', description: 'Quantitative model calibration currently synchronizing for this asset; fail-closed mode engaged.', weight: 1.0 },
     ],
-    featureContributions: [
-      { feature: 'RSI Momentum (14D)', contribution: 0.32 },
-      { feature: 'SMA 50/200 Spread', contribution: 0.24 },
-      { feature: 'Volume Surge Ratio', contribution: 0.18 },
-      { feature: 'Sector Relative Strength', contribution: 0.14 },
-      { feature: 'News Sentiment Score', contribution: 0.12 },
-    ],
+    featureContributions: [],
     invalidationConditions: [
-      `Daily closing price falls below ATR Stop Loss of ₹${(currentPrice * 0.94).toFixed(2)}.`,
-      'Sudden surge in broad market volatility index (VIX > 22.0).',
-      'Negative sector rotation causing volume outflow.',
+      'Model prediction unavailable or awaiting historical candle calibration.',
     ],
-    ranking: { rank: 7, percentile: 94.2, universeSize: 300 },
+    ranking: null as any,
   };
 
   const activeHorizonData = pred.prediction?.[activeHorizon] || pred.prediction?.['5d'];
