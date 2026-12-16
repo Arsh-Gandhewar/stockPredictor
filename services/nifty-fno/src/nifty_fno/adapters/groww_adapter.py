@@ -297,6 +297,9 @@ class GrowwReadOnlyAdapter(MarketDataAdapter):
         lot_size: int,
     ) -> OptionChainMinuteRecord:
         greeks = leg.get("greeks") if isinstance(leg.get("greeks"), dict) else {}
+        raw_iv = _opt_float(leg.get("implied_volatility") or leg.get("iv") or greeks.get("iv"))
+        if raw_iv is not None and raw_iv > 1.5:
+            raw_iv = raw_iv / 100.0
         return OptionChainMinuteRecord(
             event_time=ev,
             known_at=known,
@@ -310,7 +313,7 @@ class GrowwReadOnlyAdapter(MarketDataAdapter):
             volume=_opt_int(leg.get("volume")),
             open_interest=_opt_int(leg.get("open_interest") or leg.get("oi")),
             oi_change=_opt_int(leg.get("oi_change") or leg.get("change_in_oi")),
-            iv=_opt_float(leg.get("implied_volatility") or leg.get("iv") or greeks.get("iv")),
+            iv=raw_iv,
             delta=_opt_float(leg.get("delta") or greeks.get("delta")),
             gamma=_opt_float(leg.get("gamma") or greeks.get("gamma")),
             theta=_opt_float(leg.get("theta") or greeks.get("theta")),

@@ -65,7 +65,7 @@ export function toGrowwTradingSymbol(rawTicker: string): string {
  * Constructs official Groww Trade API request headers
  */
 export function getGrowwHeaders(): HeadersInit {
-  const apiKey = process.env.GROWW_API_KEY || '';
+  const apiKey = process.env.GROWW_ACCESS_TOKEN || process.env.GROWW_API_KEY || '';
   return {
     'Authorization': `Bearer ${apiKey}`,
     'Accept': 'application/json',
@@ -96,7 +96,7 @@ function formatGrowwDateTime(d: Date): string {
  * Fetches real-time quote snapshot from Groww Trade API
  */
 export async function fetchGrowwQuote(rawTicker: string): Promise<GrowwQuotePayload | null> {
-  const apiKey = process.env.GROWW_API_KEY;
+  const apiKey = process.env.GROWW_ACCESS_TOKEN || process.env.GROWW_API_KEY;
   if (!apiKey) return null;
 
   const symbol = toGrowwTradingSymbol(rawTicker);
@@ -159,7 +159,7 @@ export async function fetchGrowwHistoricalCandles(
   rawTicker: string,
   range: string = '6mo'
 ): Promise<GrowwCandle[] | null> {
-  const apiKey = process.env.GROWW_API_KEY;
+  const apiKey = process.env.GROWW_ACCESS_TOKEN || process.env.GROWW_API_KEY;
   if (!apiKey) return null;
 
   const symbol = toGrowwTradingSymbol(rawTicker);

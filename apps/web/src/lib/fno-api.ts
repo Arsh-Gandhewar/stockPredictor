@@ -1,10 +1,23 @@
-const EXPLICIT_FNO_URL = (process.env.NEXT_PUBLIC_FNO_API_URL || '').trim().replace(/\/$/, '');
+const RAW_EXPLICIT_FNO_URL = (process.env.NEXT_PUBLIC_FNO_API_URL || '').trim().replace(/\/$/, '');
 
-export const FNO_API_BASE = EXPLICIT_FNO_URL || '/api/fno';
+function getExplicitExternalFnoUrl(): string {
+  if (!RAW_EXPLICIT_FNO_URL) return '';
+  if (
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(RAW_EXPLICIT_FNO_URL)
+  ) {
+    return '';
+  }
+  return RAW_EXPLICIT_FNO_URL;
+}
+
+export const FNO_API_BASE = RAW_EXPLICIT_FNO_URL || '/api/fno';
 
 export function getFnoWsUrl(): string | null {
-  if (EXPLICIT_FNO_URL) {
-    return EXPLICIT_FNO_URL.replace(/^http/i, 'ws') + '/ws/live';
+  const ext = getExplicitExternalFnoUrl();
+  if (ext) {
+    return ext.replace(/^http/i, 'ws') + '/ws/live';
   }
   if (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
     return 'ws://localhost:8000/ws/live';
@@ -98,8 +111,9 @@ async function rawFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export async function fetchFnoJson<T>(path: string, init?: RequestInit): Promise<T> {
-  if (EXPLICIT_FNO_URL) {
-    return rawFetchJson<T>(`${EXPLICIT_FNO_URL}${path}`, init);
+  const ext = getExplicitExternalFnoUrl();
+  if (ext) {
+    return rawFetchJson<T>(`${ext}${path}`, init);
   }
   const isLocalHost =
     typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);

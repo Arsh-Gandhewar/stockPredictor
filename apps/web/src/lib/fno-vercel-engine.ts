@@ -1,4 +1,4 @@
-import { fetchGrowwQuote, getGrowwHeaders } from '@/lib/groww';
+import { fetchGrowwQuote } from '@/lib/groww';
 
 export interface OhlcBar {
   time: number;
@@ -421,33 +421,258 @@ function computeIndicatorsFromBars(bars: OhlcBar[]): {
   };
 }
 
-async function fetchGrowwOptionChainIfConfigured(expiryDate: string) {
-  if (!process.env.GROWW_API_KEY) return null;
+function getGrowwToken(): string {
+  return (process.env.GROWW_ACCESS_TOKEN || process.env.GROWW_API_KEY || '').trim();
+}
+
+function buildGrowwAuthHeaders(token: string): HeadersInit {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'x-request-id': typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `req_${Date.now()}`,
+    'x-client-id': 'growwapi',
+    'x-client-platform': 'quantx-web',
+    'x-client-platform-version': '1.0.0',
+    'x-api-version': '1.0',
+  };
+}
+
+function normalizeIvFraction(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
+  return +(raw > 1.5 ? raw / 100 : raw).toFixed(4);
+}
+
+interface NormalizedOptionLeg {
+  ltp: number | null;
+  bid: number | null;
+  ask: number | null;
+  oi: number | null;
+  oi_change: number | null;
+  volume: number | null;
+  iv: number | null;
+  delta: number | null;
+  gamma: number | null;
+  theta: number | null;
+  vega: number | null;
+}
+
+interface NormalizedOptionRow {
+  strike: number;
+  is_atm: boolean;
+  CE: NormalizedOptionLeg | null;
+  PE: NormalizedOptionLeg | null;
+}
+
+interface OptionChainFetchBundle {
+  source: string;
+  expiryUsed: string;
+  rows: NormalizedOptionRow[];
+  spotOverride: number | null;
+  diagnostics: string[];
+}
+
+function formatNseExpiryTag(yyyyMmDd: string): string {
+  const [y, m, d] = yyyyMmDd.split('-');
+  const mon = MONTHS_ABBR[Math.max(0, Math.min(11, parseInt(m, 10) - 1))] || 'Jan';
+  return `${d}-${mon}-${y}`;
+}
+
+function toOptNum(val: unknown): number | null {
+  return typeof val === 'number' && Number.isFinite(val) ? val : null;
+}
+
+function fillBlack76GreeksIfMissing(
+  leg: NormalizedOptionLeg | null,
+  optType: 'CE' | 'PE',
+  spotPx: number,
+  strike: number,
+  tYr: number,
+  vixVal: number | null
+): NormalizedOptionLeg | null {
+  if (!leg) return null;
+  if (leg.delta !== null && leg.gamma !== null) return leg;
+  const iv = leg.iv ?? (vixVal ? vixVal / 100 : 0.14);
+  if (spotPx <= 0) return leg;
+  const g = computeBlack76(spotPx, strike, tYr, 0.065, iv, optType);
+  return {
+    ...leg,
+    iv: leg.iv ?? +iv.toFixed(4),
+    delta: leg.delta ?? g.delta,
+    gamma: leg.gamma ?? g.gamma,
+    theta: leg.theta ?? g.theta_daily,
+    vega: leg.vega ?? g.vega_1pct,
+  };
+}
+
+async function fetchLiveOptionChainBundle(
+  expiryDate: string,
+  spotPx: number,
+  vixVal: number | null
+): Promise<OptionChainFetchBundle> {
+  const diagnostics: string[] = [];
+  const token = getGrowwToken();
+  const base = (process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1').replace(/\/$/, '');
+  const dteDays = Math.max(0.25, (new Date(`${expiryDate}T15:30:00+05:30`).getTime() - Date.now()) / 86400000);
+  const tYr = dteDays / 365;
+  const atmStrike = spotPx > 0 ? Math.round(spotPx / 50) * 50 : 25000;
+
+  if (!token) {
+    diagnostics.push('Groww token unset (set GROWW_ACCESS_TOKEN or GROWW_API_KEY in Vercel env)');
+  } else {
+    try {
+      const url = `${base}/option-chain/exchange/NSE/underlying/NIFTY?expiry_date=${encodeURIComponent(expiryDate)}`;
+      const res = await fetch(url, {
+        headers: buildGrowwAuthHeaders(token),
+        next: { revalidate: 3 },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!res.ok) {
+        diagnostics.push(`Groww Option Chain HTTP ${res.status} (note: manual Groww tokens expire daily at 06:00 IST)`);
+      } else {
+        const json = await res.json();
+        const payload = json?.status === 'SUCCESS' ? json.payload : null;
+        if (!payload) {
+          diagnostics.push('Groww Option Chain returned unsuccessful payload status');
+        } else {
+          const effectiveSpot = toOptNum(payload.underlying_ltp ?? payload.spot_price) ?? spotPx;
+          const effectiveAtm = effectiveSpot > 0 ? Math.round(effectiveSpot / 50) * 50 : atmStrike;
+          const strikeMap = new Map<number, { CE: NormalizedOptionLeg | null; PE: NormalizedOptionLeg | null }>();
+          const normGrowwLeg = (leg: Record<string, unknown> | undefined): NormalizedOptionLeg | null => {
+            if (!leg) return null;
+            const g = (leg.greeks && typeof leg.greeks === 'object' ? leg.greeks : {}) as Record<string, unknown>;
+            return {
+              ltp: toOptNum(leg.ltp ?? leg.last_price),
+              bid: toOptNum(leg.bid_price ?? leg.bid),
+              ask: toOptNum(leg.ask_price ?? leg.ask),
+              oi: toOptNum(leg.open_interest ?? leg.oi),
+              oi_change: toOptNum(leg.oi_change ?? leg.change_in_oi),
+              volume: toOptNum(leg.volume),
+              iv: normalizeIvFraction(leg.implied_volatility ?? leg.iv ?? g.iv),
+              delta: toOptNum(leg.delta ?? g.delta),
+              gamma: toOptNum(leg.gamma ?? g.gamma),
+              theta: toOptNum(leg.theta ?? g.theta),
+              vega: toOptNum(leg.vega ?? g.vega),
+            };
+          };
+
+          if (payload.strikes && typeof payload.strikes === 'object') {
+            for (const [k, sides] of Object.entries(payload.strikes as Record<string, Record<string, unknown>>)) {
+              const s = Number(k);
+              if (!Number.isFinite(s) || (effectiveSpot > 0 && Math.abs(s - effectiveSpot) > 800)) continue;
+              const ce = fillBlack76GreeksIfMissing(normGrowwLeg((sides.CE || sides.ce) as Record<string, unknown> | undefined), 'CE', effectiveSpot, s, tYr, vixVal);
+              const pe = fillBlack76GreeksIfMissing(normGrowwLeg((sides.PE || sides.pe) as Record<string, unknown> | undefined), 'PE', effectiveSpot, s, tYr, vixVal);
+              strikeMap.set(s, { CE: ce, PE: pe });
+            }
+          } else if (Array.isArray(payload.options)) {
+            for (const item of payload.options as Array<Record<string, unknown>>) {
+              const s = Number(item.strike_price ?? item.strikePrice);
+              const side = String(item.option_type || '').toUpperCase();
+              if (!Number.isFinite(s) || (side !== 'CE' && side !== 'PE')) continue;
+              if (effectiveSpot > 0 && Math.abs(s - effectiveSpot) > 800) continue;
+              const cur = strikeMap.get(s) ?? { CE: null, PE: null };
+              cur[side] = fillBlack76GreeksIfMissing(normGrowwLeg(item), side, effectiveSpot, s, tYr, vixVal);
+              strikeMap.set(s, cur);
+            }
+          }
+
+          if (strikeMap.size > 0) {
+            const rows = Array.from(strikeMap.entries())
+              .sort((a, b) => a[0] - b[0])
+              .map(([strike, legs]) => ({ strike, is_atm: strike === effectiveAtm, CE: legs.CE, PE: legs.PE }));
+            return { source: 'LIVE_GROWW_CHAIN', expiryUsed: expiryDate, rows, spotOverride: effectiveSpot, diagnostics };
+          }
+          diagnostics.push('Groww Option Chain returned zero strikes near spot');
+        }
+      }
+    } catch (err) {
+      diagnostics.push(`Groww Option Chain error: ${err instanceof Error ? err.message : 'network failure'}`);
+    }
+  }
+
+  // Fallback: Official NSE Public Option Chain API (with browser cookie handshake)
   try {
-    const base = process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1';
-    const url = `${base.replace(/\/$/, '')}/option-chain/exchange/NSE/underlying/NIFTY?expiry_date=${encodeURIComponent(expiryDate)}`;
-    const res = await fetch(url, {
-      headers: getGrowwHeaders(),
-      next: { revalidate: 3 },
+    const nseHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      Referer: 'https://www.nseindia.com/option-chain',
+    };
+    const homeRes = await fetch('https://www.nseindia.com', {
+      headers: nseHeaders,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    });
+    const setCookies = typeof homeRes.headers.getSetCookie === 'function' ? homeRes.headers.getSetCookie() : [];
+    const cookieHeader = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+    const ocRes = await fetch('https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY', {
+      headers: cookieHeader ? { ...nseHeaders, Cookie: cookieHeader } : nseHeaders,
+      cache: 'no-store',
       signal: AbortSignal.timeout(4500),
     });
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (json?.status !== 'SUCCESS' || !json?.payload) return null;
-    return json.payload;
-  } catch {
-    return null;
+    if (!ocRes.ok) {
+      diagnostics.push(`NSE public Option Chain blocked/unavailable (HTTP ${ocRes.status})`);
+    } else {
+      const ocJson = await ocRes.json();
+      const records = ocJson?.records;
+      const expiryList: string[] = Array.isArray(records?.expiryDates) ? records.expiryDates : [];
+      const preferredNseTag = formatNseExpiryTag(expiryDate);
+      const selectedTag = expiryList.includes(preferredNseTag) ? preferredNseTag : expiryList[0] || preferredNseTag;
+      const effectiveSpot = toOptNum(records?.underlyingValue) ?? spotPx;
+      const effectiveAtm = effectiveSpot > 0 ? Math.round(effectiveSpot / 50) * 50 : atmStrike;
+      const rawData: Array<Record<string, unknown>> = Array.isArray(records?.data) ? records.data : [];
+      const rows: NormalizedOptionRow[] = [];
+
+      for (const item of rawData) {
+        if (item.expiryDate && item.expiryDate !== selectedTag) continue;
+        const s = Number(item.strikePrice);
+        if (!Number.isFinite(s) || (effectiveSpot > 0 && Math.abs(s - effectiveSpot) > 800)) continue;
+        const parseNseLeg = (leg: Record<string, unknown> | undefined, optType: 'CE' | 'PE'): NormalizedOptionLeg | null => {
+          if (!leg) return null;
+          const rawLeg: NormalizedOptionLeg = {
+            ltp: toOptNum(leg.lastPrice),
+            bid: toOptNum(leg.bidprice),
+            ask: toOptNum(leg.askPrice),
+            oi: toOptNum(leg.openInterest),
+            oi_change: toOptNum(leg.changeinOpenInterest),
+            volume: toOptNum(leg.totalTradedVolume),
+            iv: normalizeIvFraction(leg.impliedVolatility),
+            delta: null,
+            gamma: null,
+            theta: null,
+            vega: null,
+          };
+          return fillBlack76GreeksIfMissing(rawLeg, optType, effectiveSpot, s, tYr, vixVal);
+        };
+        rows.push({
+          strike: s,
+          is_atm: s === effectiveAtm,
+          CE: parseNseLeg(item.CE as Record<string, unknown> | undefined, 'CE'),
+          PE: parseNseLeg(item.PE as Record<string, unknown> | undefined, 'PE'),
+        });
+      }
+      rows.sort((a, b) => a.strike - b.strike);
+      if (rows.length > 0) {
+        return { source: 'LIVE_NSE_PUBLIC_CHAIN', expiryUsed: selectedTag, rows, spotOverride: effectiveSpot, diagnostics };
+      }
+      diagnostics.push('NSE Option Chain returned empty records array');
+    }
+  } catch (err) {
+    diagnostics.push(`NSE Option Chain error: ${err instanceof Error ? err.message : 'fetch blocked'}`);
   }
+
+  return { source: 'CHAIN_UNAVAILABLE', expiryUsed: expiryDate, rows: [], spotOverride: null, diagnostics };
 }
 
 async function fetchGrowwFuturesIfConfigured(expiryDate: string) {
-  if (!process.env.GROWW_API_KEY) return null;
+  const token = getGrowwToken();
+  if (!token) return null;
   try {
-    const base = process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1';
+    const base = (process.env.GROWW_API_BASE_URL || 'https://api.groww.in/v1').replace(/\/$/, '');
     const sym = `NSE-NIFTY-${formatGrowwExpiryTag(expiryDate)}-FUT`;
-    const url = `${base.replace(/\/$/, '')}/live-data/quote?exchange=NSE&segment=FNO&trading_symbol=${encodeURIComponent(sym)}`;
+    const url = `${base}/live-data/quote?exchange=NSE&segment=FNO&trading_symbol=${encodeURIComponent(sym)}`;
     const res = await fetch(url, {
-      headers: getGrowwHeaders(),
+      headers: buildGrowwAuthHeaders(token),
       next: { revalidate: 3 },
       signal: AbortSignal.timeout(4000),
     });
@@ -557,7 +782,7 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
   }
 
   if (apiPath === '/api/system/data-health') {
-    const growwConfigured = Boolean(process.env.GROWW_API_KEY);
+    const growwConfigured = Boolean(getGrowwToken());
     return {
       status: 200,
       body: {
@@ -823,53 +1048,71 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
     ]);
     const niftyYahoo = niftyGroww ? null : await fetchYahooQuote('^NSEI');
     const vixYahoo = vixGroww ? null : await fetchYahooQuote('^INDIAVIX');
-    const spotPx = niftyGroww?.price ?? niftyYahoo?.price ?? 0;
+    const baseSpotPx = niftyGroww?.price ?? niftyYahoo?.price ?? 0;
     const vixVal = vixGroww?.price ?? vixYahoo?.price ?? null;
+    const bundle = await fetchLiveOptionChainBundle(expiryDate, baseSpotPx, vixVal);
+    const spotPx = bundle.spotOverride ?? baseSpotPx;
     const atmStrike = spotPx > 0 ? Math.round(spotPx / 50) * 50 : 25000;
-    const chainPayload = await fetchGrowwOptionChainIfConfigured(expiryDate);
     const tech = computeIndicatorsFromBars(yahooDaily);
+    const rows = bundle.rows;
 
-    const rows: Array<{ strike: number; is_atm: boolean; CE: Record<string, number | null> | null; PE: Record<string, number | null> | null }> = [];
     let callOiSum = 0;
     let putOiSum = 0;
+    let topCallStrike: number | null = null;
+    let topCallOi = -1;
+    let topPutStrike: number | null = null;
+    let topPutOi = -1;
     let atmStraddle: number | null = null;
     let atmIv: number | null = null;
+    const otmCeIvs: number[] = [];
+    const otmPeIvs: number[] = [];
 
-    if (chainPayload && typeof chainPayload.strikes === 'object') {
-      const sortedStrikes = Object.keys(chainPayload.strikes).map(Number).filter((s) => Number.isFinite(s)).sort((a, b) => a - b);
-      for (const s of sortedStrikes) {
-        if (spotPx > 0 && Math.abs(s - spotPx) > 700) continue;
-        const legs = chainPayload.strikes[String(s)] || {};
-        const normLeg = (leg: Record<string, unknown> | undefined) => {
-          if (!leg) return null;
-          const g = (leg.greeks && typeof leg.greeks === 'object' ? leg.greeks : {}) as Record<string, unknown>;
-          return {
-            ltp: typeof leg.ltp === 'number' ? leg.ltp : null,
-            bid: typeof leg.bid_price === 'number' ? leg.bid_price : null,
-            ask: typeof leg.ask_price === 'number' ? leg.ask_price : null,
-            oi: typeof leg.open_interest === 'number' ? leg.open_interest : null,
-            oi_change: typeof leg.oi_change === 'number' ? leg.oi_change : null,
-            volume: typeof leg.volume === 'number' ? leg.volume : null,
-            iv: typeof leg.iv === 'number' ? leg.iv : (typeof g.iv === 'number' ? g.iv : null),
-            delta: typeof g.delta === 'number' ? g.delta : null,
-            gamma: typeof g.gamma === 'number' ? g.gamma : null,
-            theta: typeof g.theta === 'number' ? g.theta : null,
-            vega: typeof g.vega === 'number' ? g.vega : null,
-          };
-        };
-        const ce = normLeg(legs.CE);
-        const pe = normLeg(legs.PE);
-        if (ce?.oi) callOiSum += ce.oi;
-        if (pe?.oi) putOiSum += pe.oi;
-        if (s === atmStrike) {
-          if (ce?.ltp !== null && ce?.ltp !== undefined && pe?.ltp !== null && pe?.ltp !== undefined) {
-            atmStraddle = +(ce.ltp + pe.ltp).toFixed(2);
-          }
-          atmIv = ce?.iv ?? pe?.iv ?? null;
+    for (const r of rows) {
+      const ceOi = r.CE?.oi ?? 0;
+      const peOi = r.PE?.oi ?? 0;
+      callOiSum += ceOi;
+      putOiSum += peOi;
+      if (ceOi > topCallOi && ceOi > 0) {
+        topCallOi = ceOi;
+        topCallStrike = r.strike;
+      }
+      if (peOi > topPutOi && peOi > 0) {
+        topPutOi = peOi;
+        topPutStrike = r.strike;
+      }
+      if (r.is_atm) {
+        if (r.CE?.ltp !== null && r.CE?.ltp !== undefined && r.PE?.ltp !== null && r.PE?.ltp !== undefined) {
+          atmStraddle = +(r.CE.ltp + r.PE.ltp).toFixed(2);
         }
-        rows.push({ strike: s, is_atm: s === atmStrike, CE: ce, PE: pe });
+        atmIv = r.CE?.iv ?? r.PE?.iv ?? null;
+      }
+      if (r.strike > atmStrike && r.CE?.iv) otmCeIvs.push(r.CE.iv);
+      if (r.strike < atmStrike && r.PE?.iv) otmPeIvs.push(r.PE.iv);
+    }
+
+    let maxPain: number | null = null;
+    if (rows.length > 0) {
+      let bestLoss = Number.POSITIVE_INFINITY;
+      for (const cand of rows) {
+        let totalPayout = 0;
+        for (const r of rows) {
+          if (r.CE?.oi) totalPayout += Math.max(0, cand.strike - r.strike) * r.CE.oi;
+          if (r.PE?.oi) totalPayout += Math.max(0, r.strike - cand.strike) * r.PE.oi;
+        }
+        if (totalPayout < bestLoss) {
+          bestLoss = totalPayout;
+          maxPain = cand.strike;
+        }
       }
     }
+
+    const ivSkewOtm =
+      otmPeIvs.length > 0 && otmCeIvs.length > 0
+        ? +(
+            otmPeIvs.reduce((a, b) => a + b, 0) / otmPeIvs.length -
+            otmCeIvs.reduce((a, b) => a + b, 0) / otmCeIvs.length
+          ).toFixed(4)
+        : null;
 
     if (apiPath === '/api/options/chain') {
       const moneyness = (searchParams.get('moneyness') || 'ALL').toUpperCase();
@@ -883,22 +1126,25 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
         status: 200,
         body: {
           as_of_ist: asOfIst,
-          expiry_date: expiryDate,
+          expiry_date: bundle.expiryUsed,
           data_mode: 'LIVE',
           is_demo: false,
           chain_available: rows.length > 0,
-          unavailable_reason: rows.length === 0 ? 'Option chain requires GROWW_API_KEY in Vercel env or connecting services/nifty-fno via FNO_API_URL.' : null,
+          unavailable_reason:
+            rows.length === 0
+              ? `Option chain unavailable (${bundle.diagnostics.join('; ')}). Set a valid GROWW_ACCESS_TOKEN / GROWW_API_KEY in Vercel env or connect services/nifty-fno via FNO_API_URL.`
+              : null,
           spot_price: spotPx,
           futures_price: spotPx > 0 ? spotPx : null,
           atm_strike: atmStrike,
           analytics: {
             pcr_oi: callOiSum > 0 ? +(putOiSum / callOiSum).toFixed(3) : null,
-            max_pain: null,
+            max_pain: maxPain,
             atm_straddle: atmStraddle,
-            top_call_resistance: null,
-            top_put_support: null,
-            iv_skew_otm: null,
-            positioning_regime: rows.length > 0 ? 'LIVE_GROWW_CHAIN' : 'CHAIN_UNAVAILABLE',
+            top_call_resistance: topCallStrike,
+            top_put_support: topPutStrike,
+            iv_skew_otm: ivSkewOtm,
+            positioning_regime: bundle.source,
           },
           rows: filteredRows,
         },
@@ -908,10 +1154,21 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
     if (apiPath === '/api/options/greeks') {
       const optType = searchParams.get('option_type') === 'PE' ? 'PE' : 'CE';
       const reqStrike = Number(searchParams.get('strike')) || atmStrike;
+      const matchedRow = rows.find((r) => r.strike === reqStrike);
+      const matchedLeg = matchedRow ? matchedRow[optType] : null;
       const dteDays = Math.max(0.25, (new Date(`${expiryDate}T15:30:00+05:30`).getTime() - Date.now()) / 86400000);
       const tYr = dteDays / 365;
-      const ivDecimal = vixVal ? vixVal / 100 : 0.14;
+      const ivDecimal = matchedLeg?.iv ?? (vixVal ? vixVal / 100 : 0.14);
       const g = computeBlack76(spotPx || reqStrike, reqStrike, tYr, 0.065, ivDecimal, optType);
+      const entryBase = matchedLeg?.ltp ?? g.theoretical_price;
+      const marketMid =
+        matchedLeg?.bid !== null && matchedLeg?.bid !== undefined && matchedLeg?.ask !== null && matchedLeg?.ask !== undefined
+          ? +((matchedLeg.bid + matchedLeg.ask) / 2).toFixed(2)
+          : matchedLeg?.ltp ?? null;
+      const spread =
+        matchedLeg?.bid !== null && matchedLeg?.bid !== undefined && matchedLeg?.ask !== null && matchedLeg?.ask !== undefined
+          ? +(matchedLeg.ask - matchedLeg.bid).toFixed(2)
+          : null;
       const shifts = [-0.015, -0.0075, 0, 0.0075, 0.015];
       const ivShifts = [-0.02, 0, 0.02];
       const scenarios = [];
@@ -920,7 +1177,7 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
           const projU = (spotPx || reqStrike) * (1 + sd);
           const projIv = Math.max(0.05, ivDecimal + ivd);
           const projG = computeBlack76(projU, reqStrike, Math.max(1 / 365, tYr - 4 / (365 * 24)), 0.065, projIv, optType);
-          const pnl = +(projG.theoretical_price - g.theoretical_price).toFixed(2);
+          const pnl = +(projG.theoretical_price - entryBase).toFixed(2);
           scenarios.push({
             spot_shift_pct: sd,
             iv_shift_abs: ivd,
@@ -929,7 +1186,7 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
             projected_iv: +projIv.toFixed(4),
             projected_price: projG.theoretical_price,
             pnl_per_unit: pnl,
-            pnl_pct: +(pnl / Math.max(g.theoretical_price, 1e-6)).toFixed(4),
+            pnl_pct: +(pnl / Math.max(entryBase, 1e-6)).toFixed(4),
           });
         }
       }
@@ -939,16 +1196,16 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
           as_of_ist: asOfIst,
           strike: reqStrike,
           option_type: optType,
-          expiry_date: expiryDate,
+          expiry_date: bundle.expiryUsed,
           dte_days: +dteDays.toFixed(2),
           iv: +ivDecimal.toFixed(4),
           greeks: g,
           benchmark_vs_market: {
-            market_mid: null,
+            market_mid: marketMid,
             theoretical_price: g.theoretical_price,
-            theoretical_minus_market: null,
-            bid_ask_spread: null,
-            rel_mispricing_pct: null,
+            theoretical_minus_market: marketMid !== null ? +(g.theoretical_price - marketMid).toFixed(2) : null,
+            bid_ask_spread: spread,
+            rel_mispricing_pct: marketMid !== null && marketMid > 0 ? +((g.theoretical_price - marketMid) / marketMid).toFixed(4) : null,
           },
           scenarios,
         },
@@ -964,7 +1221,7 @@ export async function handleVercelFnoRequest(apiPath: string, searchParams: URLS
         ml_service_connected: false,
         india_vix: vixVal,
         atm_iv: atmIv ?? (vixVal ? +(vixVal / 100).toFixed(4) : null),
-        iv_skew_otm: null,
+        iv_skew_otm: ivSkewOtm,
         pcr_oi: callOiSum > 0 ? +(putOiSum / callOiSum).toFixed(3) : null,
         atm_straddle: atmStraddle,
         realized_vol: tech.realizedVol,
