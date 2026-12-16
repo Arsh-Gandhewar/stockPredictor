@@ -1,7 +1,18 @@
-export const FNO_API_BASE =
-  process.env.NEXT_PUBLIC_FNO_API_URL || 'http://localhost:8000';
+const EXPLICIT_FNO_URL = (process.env.NEXT_PUBLIC_FNO_API_URL || '').trim().replace(/\/$/, '');
 
-export const FNO_WS_URL = FNO_API_BASE.replace(/^http/i, 'ws') + '/ws/live';
+export const FNO_API_BASE = EXPLICIT_FNO_URL || '/api/fno';
+
+export function getFnoWsUrl(): string | null {
+  if (EXPLICIT_FNO_URL) {
+    return EXPLICIT_FNO_URL.replace(/^http/i, 'ws') + '/ws/live';
+  }
+  if (typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    return 'ws://localhost:8000/ws/live';
+  }
+  return null;
+}
+
+export const FNO_WS_URL = getFnoWsUrl() || '';
 
 export interface FnoOverviewResponse {
   as_of_ist: string;
@@ -9,8 +20,8 @@ export interface FnoOverviewResponse {
   is_demo: boolean;
   nifty: {
     spot: number;
-    futures: number;
-    futures_basis: number;
+    futures: number | null;
+    futures_basis: number | null;
     change: number;
     change_pct: number;
     expiry_date: string;
@@ -25,8 +36,8 @@ export interface FnoOverviewResponse {
   };
   regime: {
     label: string;
-    confidence: number;
-    volatility_quantile: number;
+    confidence: number | null;
+    volatility_quantile: number | null;
     trend_score: number;
   };
   breadth: {
@@ -70,8 +81,8 @@ export interface FnoOverviewResponse {
   }>;
 }
 
-export async function fetchFnoJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${FNO_API_BASE}${path}`, {
+async function rawFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -84,4 +95,20 @@ export async function fetchFnoJson<T>(path: string, init?: RequestInit): Promise
     throw new Error(`F&O API ${res.status}: ${errText}`);
   }
   return res.json() as Promise<T>;
+}
+
+export async function fetchFnoJson<T>(path: string, init?: RequestInit): Promise<T> {
+  if (EXPLICIT_FNO_URL) {
+    return rawFetchJson<T>(`${EXPLICIT_FNO_URL}${path}`, init);
+  }
+  const isLocalHost =
+    typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  if (isLocalHost) {
+    try {
+      return await rawFetchJson<T>(`http://localhost:8000${path}`, init);
+    } catch {
+      return rawFetchJson<T>(`/api/fno${path}`, init);
+    }
+  }
+  return rawFetchJson<T>(`/api/fno${path}`, init);
 }

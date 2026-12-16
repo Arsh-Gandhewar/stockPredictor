@@ -23,13 +23,19 @@ interface HorizonPrediction {
 
 export default function FnoAiPredictionsPage() {
   const [preds, setPreds] = useState<HorizonPrediction[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetchFnoJson<{ predictions: HorizonPrediction[] }>('/api/predictions')
+    fetchFnoJson<{ predictions: HorizonPrediction[]; notice?: string }>('/api/predictions')
       .then((res) => {
-        if (active) setPreds(res.predictions);
+        if (active) {
+          setPreds(res.predictions);
+          setNotice(res.notice ?? null);
+          setLoaded(true);
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : 'Failed to fetch predictions');
@@ -40,6 +46,14 @@ export default function FnoAiPredictionsPage() {
   }, []);
 
   if (error) return <div className="rounded border border-rose-500/40 p-4 text-sm text-rose-200">{error}</div>;
+  if (!loaded) return <div className="rounded-lg border border-slate-800 bg-slate-950 p-6 text-sm text-slate-400">Loading 9-horizon AI predictions...</div>;
+  if (preds.length === 0) {
+    return (
+      <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-5 text-xs text-amber-200">
+        {notice || 'No multi-horizon forecasts returned. Connect the Python FastAPI ML service (services/nifty-fno) via FNO_API_URL to run LightGBM/XGBoost/HMM/GARCH inference.'}
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

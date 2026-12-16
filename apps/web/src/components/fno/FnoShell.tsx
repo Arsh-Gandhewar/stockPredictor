@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ReactNode, useEffect, useState } from 'react';
-import { FNO_WS_URL } from '@/lib/fno-api';
+import { fetchFnoJson, FnoOverviewResponse, getFnoWsUrl } from '@/lib/fno-api';
 
 const FNO_TABS = [
   { href: '/fno', label: 'Market Overview' },
@@ -19,41 +19,66 @@ const FNO_TABS = [
 
 export function FnoShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const [wsState, setWsState] = useState<'CONNECTING' | 'CONNECTED' | 'DISCONNECTED'>('CONNECTING');
+  const [wsState, setWsState] = useState<'CONNECTING' | 'CONNECTED' | 'HTTP_POLLING'>('CONNECTING');
   const [liveBadge, setLiveBadge] = useState<{ mode?: string; spot?: number; time?: string }>({});
 
   useEffect(() => {
     let active = true;
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(FNO_WS_URL);
-      ws.onopen = () => {
-        if (active) setWsState('CONNECTED');
-      };
-      ws.onmessage = (evt) => {
-        if (!active) return;
-        try {
-          const msg = JSON.parse(evt.data);
+    const wsUrl = getFnoWsUrl();
+
+    const syncViaHttp = () => {
+      fetchFnoJson<FnoOverviewResponse>('/api/market/overview')
+        .then((res) => {
+          if (!active) return;
           setLiveBadge({
-            mode: msg.data_mode,
-            spot: msg.nifty?.spot,
-            time: msg.timestamp_ist,
+            mode: res.data_mode,
+            spot: res.nifty?.spot,
+            time: res.as_of_ist,
           });
-        } catch {
-          // ignore malformed frames
-        }
-      };
-      ws.onerror = () => {
-        if (active) setWsState('DISCONNECTED');
-      };
-      ws.onclose = () => {
-        if (active) setWsState('DISCONNECTED');
-      };
-    } catch {
-      setWsState('DISCONNECTED');
+          setWsState((prev) => (prev === 'CONNECTED' ? 'CONNECTED' : 'HTTP_POLLING'));
+        })
+        .catch(() => {
+          // ignore silent poll errors; individual page banners surface API state
+        });
+    };
+
+    if (wsUrl) {
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onopen = () => {
+          if (active) setWsState('CONNECTED');
+        };
+        ws.onmessage = (evt) => {
+          if (!active) return;
+          try {
+            const msg = JSON.parse(evt.data);
+            setLiveBadge({
+              mode: msg.data_mode,
+              spot: msg.nifty?.spot,
+              time: msg.timestamp_ist,
+            });
+          } catch {
+            // ignore malformed frames
+          }
+        };
+        ws.onerror = () => {
+          if (active) syncViaHttp();
+        };
+        ws.onclose = () => {
+          if (active) syncViaHttp();
+        };
+      } catch {
+        syncViaHttp();
+      }
+    } else {
+      syncViaHttp();
     }
+
+    const pollTimer = setInterval(syncViaHttp, 15000);
     return () => {
       active = false;
+      clearInterval(pollTimer);
       ws?.close();
     };
   }, []);
@@ -71,22 +96,24 @@ export function FnoShell({ children }: { children: ReactNode }) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-            {liveBadge.spot !== undefined && (
+            {liveBadge.spot !== undefined && liveBadge.spot > 0 && (
               <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 tabular-nums">
                 NIFTY {liveBadge.spot.toFixed(2)}
               </span>
             )}
             <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-300">
-              MODE: {liveBadge.mode || 'API_SYNC'}
+              MODE: {liveBadge.mode || 'LIVE_SYNC'}
             </span>
             <span
               className={`rounded border px-2 py-1 ${
                 wsState === 'CONNECTED'
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
+                  : wsState === 'HTTP_POLLING'
+                    ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-400'
               }`}
             >
-              WS: {wsState}
+              FEED: {wsState}
             </span>
           </div>
         </div>

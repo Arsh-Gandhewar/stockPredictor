@@ -32,13 +32,15 @@ interface BreadthTechPayload {
 
 export default function FnoTechnicalsPage() {
   const [data, setData] = useState<BreadthTechPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchFnoJson<BreadthTechPayload>('/api/market/breadth')
       .then(setData)
-      .catch(() => {});
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load technical indicators'));
   }, []);
 
+  if (error) return <div className="rounded border border-rose-500/40 p-4 text-sm text-rose-200">{error}</div>;
   if (!data) return <div className="p-6 text-sm text-slate-400">Loading technical analysis...</div>;
   const l = data.technicals.latest;
 

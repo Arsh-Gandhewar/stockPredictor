@@ -37,15 +37,15 @@ interface VolatilityPayload {
     yang_zhang: number | null;
   };
   forecasts: {
-    garch_annual_vol: number;
-    egarch_annual_vol: number;
-    har_rv_annual_vol: number;
-    quantile_range_p10: number;
-    quantile_range_p50: number;
-    quantile_range_p90: number;
-    blended_annual_vol: number;
+    garch_annual_vol: number | null;
+    egarch_annual_vol: number | null;
+    har_rv_annual_vol: number | null;
+    quantile_range_p10: number | null;
+    quantile_range_p50: number | null;
+    quantile_range_p90: number | null;
+    blended_annual_vol: number | null;
     vol_regime_signal: string;
-    tail_move_probability: number;
+    tail_move_probability: number | null;
   };
   oi_distribution: OiRow[];
 }
@@ -191,9 +191,9 @@ export default function FnoVolatilityPage() {
         </div>
         <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
           <div className="text-[11px] uppercase text-slate-400">Vol Regime</div>
-          <div className="mt-1 text-sm font-semibold text-cyan-300">{vol.forecasts.vol_regime_signal}</div>
+          <div className="mt-1 break-all text-xs font-semibold text-cyan-300">{vol.forecasts.vol_regime_signal}</div>
           <div className="text-[10px] text-slate-400">
-            Tail prob: {(vol.forecasts.tail_move_probability * 100).toFixed(1)}%
+            Tail prob: {fmtPct(vol.forecasts.tail_move_probability, 1)}
           </div>
         </div>
       </div>
@@ -206,20 +206,26 @@ export default function FnoVolatilityPage() {
             <span className="text-[11px] font-mono text-slate-400">As of {vol.as_of_ist}</span>
           </div>
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={vol.oi_distribution} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="strike" stroke="#94a3b8" fontSize={11} />
-                <YAxis stroke="#94a3b8" fontSize={11} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#020617', borderColor: '#334155', fontSize: 12 }}
-                  labelStyle={{ color: '#e2e8f0' }}
-                />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="ce_oi" name="Call (CE) OI" fill="#ef4444" radius={[2, 2, 0, 0]} />
-                <Bar dataKey="pe_oi" name="Put (PE) OI" fill="#10b981" radius={[2, 2, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {vol.oi_distribution.length === 0 ? (
+              <div className="flex h-full items-center justify-center rounded border border-slate-800/80 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
+                Option-chain strike OI unavailable without active F&amp;O broker key (`GROWW_API_KEY`) or connected Python engine (`FNO_API_URL`). Range-based Realized Volatility &amp; Black-76 Scenario Stress Matrices below reflect live spot &amp; India VIX.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={vol.oi_distribution} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="strike" stroke="#94a3b8" fontSize={11} />
+                  <YAxis stroke="#94a3b8" fontSize={11} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#020617', borderColor: '#334155', fontSize: 12 }}
+                    labelStyle={{ color: '#e2e8f0' }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar dataKey="ce_oi" name="Call (CE) OI" fill="#ef4444" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="pe_oi" name="Put (PE) OI" fill="#10b981" radius={[2, 2, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 

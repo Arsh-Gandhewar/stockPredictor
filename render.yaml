@@ -33,3 +33,22 @@ services:
         sync: false
       - key: FRONTEND_URL
         value: https://stock-predictor-quantx.vercel.app
+
+  - type: web
+    name: quantx-nifty-fno
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./services/nifty-fno/Dockerfile
+    dockerContext: ./services/nifty-fno
+    healthCheckPath: /health
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: DATA_PROVIDER
+        value: demo
+      - key: FNO_CORS_ORIGINS
+        value: https://stock-predictor-quantx.vercel.app,http://localhost:3000,http://127.0.0.1:3000
+      - key: MLFLOW_TRACKING_URI
+        value: sqlite:///./data/mlflow.db

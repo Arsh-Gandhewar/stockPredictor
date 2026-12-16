@@ -48,7 +48,8 @@ def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=os.getenv("FNO_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(","),
+        allow_origins=[o.strip() for o in os.getenv("FNO_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,https://stock-predictor-quantx.vercel.app").split(",") if o.strip()],
+        allow_origin_regex=r"https://.*\.vercel\.app",
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["*"],

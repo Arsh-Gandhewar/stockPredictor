@@ -85,19 +85,19 @@ export default function FnoDataHealthPage() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 font-mono tabular-nums">
         <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
           <div className="text-[11px] uppercase text-slate-400">Stream Connection</div>
-          <div className="mt-1 text-base font-semibold text-white">{health.connection_state}</div>
+          <div className="mt-1 break-all text-sm font-semibold text-white">{health.connection_state}</div>
           <div className="text-[10px] text-slate-400">Reconnects: {health.reconnect_count}</div>
         </div>
         <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
           <div className="text-[11px] uppercase text-slate-400">Database &amp; Cache</div>
-          <div className="mt-1 text-base font-semibold text-white uppercase">
+          <div className="mt-1 break-words text-sm font-semibold text-white uppercase">
             {health.database_backend} / {health.cache_backend}
           </div>
           <div className="text-[10px] text-slate-400">20 schema tables active</div>
         </div>
         <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
           <div className="text-[11px] uppercase text-slate-400">Model Inference</div>
-          <div className="mt-1 text-base font-semibold text-emerald-300">{health.model_inference_status}</div>
+          <div className="mt-1 break-all text-sm font-semibold text-emerald-300">{health.model_inference_status}</div>
           <div className="text-[10px] text-slate-400">Missing data: {health.missing_data_pct}%</div>
         </div>
         <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">

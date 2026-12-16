@@ -28,6 +28,8 @@ interface HorizonModelMetric {
 interface ModelsPayload {
   data_mode: string;
   is_demo: boolean;
+  notice?: string;
+  ml_service_connected?: boolean;
   feature_drift_psi: Record<string, number>;
   models: HorizonModelMetric[];
 }
@@ -75,6 +77,12 @@ export default function FnoModelPerformancePage() {
       {data.is_demo && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
           DEMO / REPLAY VALIDATION ({data.data_mode}): Directional accuracy above 75% automatically raises a suspected-leakage flag; calibration degradation forces NO TRADE.
+        </div>
+      )}
+
+      {data.notice && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          {data.notice}
         </div>
       )}
 

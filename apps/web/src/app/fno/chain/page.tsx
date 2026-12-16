@@ -22,8 +22,10 @@ interface ChainPayload {
   expiry_date: string;
   data_mode: string;
   is_demo: boolean;
+  chain_available?: boolean;
+  unavailable_reason?: string | null;
   spot_price: number;
-  futures_price: number;
+  futures_price: number | null;
   atm_strike: number;
   analytics: {
     pcr_oi: number | null;
@@ -95,7 +97,13 @@ export default function FnoOptionsChainPage() {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950">
+      {data.rows.length === 0 ? (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-5 text-xs text-amber-200">
+          {data.unavailable_reason ||
+            'Option chain quotes unavailable for this filter. Configure GROWW_API_KEY in Vercel or connect services/nifty-fno via FNO_API_URL for live/replay option chains.'}
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950">
         <table className="w-full border-collapse text-right text-xs font-mono tabular-nums">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-900/80 text-[11px] text-slate-400">
@@ -146,6 +154,7 @@ export default function FnoOptionsChainPage() {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

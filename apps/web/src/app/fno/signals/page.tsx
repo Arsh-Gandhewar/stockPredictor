@@ -29,19 +29,23 @@ interface SignalItem {
 
 export default function FnoLiveSignalsPage() {
   const [signals, setSignals] = useState<SignalItem[]>([]);
+  const [mlConnected, setMlConnected] = useState<boolean>(true);
   const [actionFilter, setActionFilter] = useState<string>('ALL');
   const [paperMsg, setPaperMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [killSwitch, setKillSwitch] = useState<boolean>(false);
 
   const loadAll = async () => {
-    const res = await fetchFnoJson<{ signals: SignalItem[] }>('/api/signals');
+    const res = await fetchFnoJson<{ signals: SignalItem[]; ml_service_connected?: boolean }>('/api/signals');
     setSignals(res.signals);
+    setMlConnected(res.ml_service_connected !== false);
     const port = await fetchFnoJson<{ kill_switch_active: boolean }>('/api/paper/portfolio');
     setKillSwitch(port.kill_switch_active);
+    setError(null);
   };
 
   useEffect(() => {
-    loadAll().catch(() => {});
+    loadAll().catch((err) => setError(err instanceof Error ? err.message : 'Failed to load signal engine'));
   }, []);
 
   const handlePaperSimulate = async (sig: SignalItem) => {
@@ -107,6 +111,18 @@ export default function FnoLiveSignalsPage() {
           Paper Kill Switch: {killSwitch ? 'ACTIVE (BLOCKED)' : 'ARMED'}
         </button>
       </div>
+
+      {error && (
+        <div className="rounded border border-rose-500/40 bg-rose-950/20 px-3 py-2 text-xs text-rose-200">
+          {error}
+        </div>
+      )}
+
+      {!mlConnected && (
+        <div className="rounded border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+          Fail-Closed Guardrail Active: Python ML Forecasting Engine (`services/nifty-fno`) is not connected via `FNO_API_URL`. All 9 horizons default safely to `NO_TRADE` with zero fabricated signals.
+        </div>
+      )}
 
       {paperMsg && (
         <div className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-slate-200">

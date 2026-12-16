@@ -62,9 +62,13 @@ export default function FnoMarketOverviewPage() {
 
         <div className="rounded-lg border border-slate-800 bg-slate-950 p-3.5">
           <div className="text-[11px] uppercase tracking-wider text-slate-400">Futures / Basis</div>
-          <div className="mt-1 text-xl font-semibold text-white tabular-nums">{data.nifty.futures.toFixed(2)}</div>
+          <div className="mt-1 text-xl font-semibold text-white tabular-nums">
+            {data.nifty.futures !== null ? data.nifty.futures.toFixed(2) : 'UNAVAILABLE'}
+          </div>
           <div className="text-xs font-mono text-slate-400 tabular-nums">
-            Basis {data.nifty.futures_basis >= 0 ? '+' : ''}{data.nifty.futures_basis.toFixed(2)} | Lot {data.nifty.lot_size}
+            {data.nifty.futures_basis !== null
+              ? `Basis ${data.nifty.futures_basis >= 0 ? '+' : ''}${data.nifty.futures_basis.toFixed(2)} | Lot ${data.nifty.lot_size}`
+              : `Spot Feed | Lot ${data.nifty.lot_size}`}
           </div>
         </div>
 
@@ -100,7 +104,7 @@ export default function FnoMarketOverviewPage() {
           <div className="text-[11px] uppercase tracking-wider text-slate-400">Market Regime</div>
           <div className="mt-1 text-sm font-semibold text-sky-300">{data.regime.label}</div>
           <div className="text-xs font-mono text-slate-400 tabular-nums">
-            Conf {(data.regime.confidence * 100).toFixed(0)}% | PCR {data.options_summary.pcr_oi ?? 'N/A'}
+            {data.regime.confidence !== null ? `Conf ${(data.regime.confidence * 100).toFixed(0)}%` : 'Spot Technical Regime'} | PCR {data.options_summary.pcr_oi ?? 'N/A'}
           </div>
         </div>
       </div>
