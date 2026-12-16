@@ -590,49 +590,88 @@ async function fetchLiveOptionChainBundle(
     }
   }
 
-  // Fallback: Official NSE Public Option Chain API (with browser cookie handshake)
+  // Fallback: Official NSE Public Option Chain v3 API (with /option-chain cookie handshake)
   try {
-    const nseHeaders = {
+    const nsePageHeaders = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+    const nseApiHeaders = {
+      'User-Agent': nsePageHeaders['User-Agent'],
       Accept: 'application/json, text/plain, */*',
       'Accept-Language': 'en-US,en;q=0.9',
       Referer: 'https://www.nseindia.com/option-chain',
     };
-    const homeRes = await fetch('https://www.nseindia.com', {
-      headers: nseHeaders,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(4000),
-    });
-    const setCookies = typeof homeRes.headers.getSetCookie === 'function' ? homeRes.headers.getSetCookie() : [];
-    const cookieHeader = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
-    const ocRes = await fetch('https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY', {
-      headers: cookieHeader ? { ...nseHeaders, Cookie: cookieHeader } : nseHeaders,
+    const cookieJar = new Map<string, string>();
+    const absorbCookies = (res: Response) => {
+      const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+      for (const rawCookie of list) {
+        const kv = rawCookie.split(';')[0]?.trim();
+        const eqIdx = kv?.indexOf('=') ?? -1;
+        if (kv && eqIdx > 0) cookieJar.set(kv.slice(0, eqIdx), kv);
+      }
+    };
+    const cookieString = () => Array.from(cookieJar.values()).join('; ');
+
+    const seedRes = await fetch('https://www.nseindia.com/option-chain', {
+      headers: nsePageHeaders,
       cache: 'no-store',
       signal: AbortSignal.timeout(4500),
     });
+    absorbCookies(seedRes);
+
+    const preferredNseTag = formatNseExpiryTag(expiryDate);
+    let selectedTag = preferredNseTag;
+    try {
+      const infoRes = await fetch('https://www.nseindia.com/api/option-chain-contract-info?symbol=NIFTY', {
+        headers: cookieString() ? { ...nseApiHeaders, Cookie: cookieString() } : nseApiHeaders,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(4000),
+      });
+      absorbCookies(infoRes);
+      if (infoRes.ok) {
+        const infoJson = await infoRes.json();
+        const expList: string[] = Array.isArray(infoJson?.expiryDates) ? infoJson.expiryDates : [];
+        if (expList.length > 0 && !expList.includes(preferredNseTag)) {
+          selectedTag = expList[0];
+        }
+      }
+    } catch {
+      // keep preferredNseTag if contract-info probe fails
+    }
+
+    const v3Url = `https://www.nseindia.com/api/option-chain-v3?type=Indices&symbol=NIFTY&expiry=${encodeURIComponent(selectedTag)}`;
+    const ocRes = await fetch(v3Url, {
+      headers: cookieString() ? { ...nseApiHeaders, Cookie: cookieString() } : nseApiHeaders,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
     if (!ocRes.ok) {
-      diagnostics.push(`NSE public Option Chain blocked/unavailable (HTTP ${ocRes.status})`);
+      diagnostics.push(`NSE Option Chain v3 blocked/unavailable (HTTP ${ocRes.status})`);
     } else {
       const ocJson = await ocRes.json();
       const records = ocJson?.records;
       const expiryList: string[] = Array.isArray(records?.expiryDates) ? records.expiryDates : [];
-      const preferredNseTag = formatNseExpiryTag(expiryDate);
-      const selectedTag = expiryList.includes(preferredNseTag) ? preferredNseTag : expiryList[0] || preferredNseTag;
+      if (expiryList.length > 0 && !expiryList.includes(selectedTag)) {
+        selectedTag = expiryList[0];
+      }
       const effectiveSpot = toOptNum(records?.underlyingValue) ?? spotPx;
       const effectiveAtm = effectiveSpot > 0 ? Math.round(effectiveSpot / 50) * 50 : atmStrike;
       const rawData: Array<Record<string, unknown>> = Array.isArray(records?.data) ? records.data : [];
       const rows: NormalizedOptionRow[] = [];
 
       for (const item of rawData) {
-        if (item.expiryDate && item.expiryDate !== selectedTag) continue;
+        const itemExp = typeof item.expiryDates === 'string' ? item.expiryDates : (typeof item.expiryDate === 'string' ? item.expiryDate : null);
+        if (itemExp && itemExp !== selectedTag) continue;
         const s = Number(item.strikePrice);
-        if (!Number.isFinite(s) || (effectiveSpot > 0 && Math.abs(s - effectiveSpot) > 800)) continue;
+        if (!Number.isFinite(s) || (effectiveSpot > 0 && Math.abs(s - effectiveSpot) > 850)) continue;
         const parseNseLeg = (leg: Record<string, unknown> | undefined, optType: 'CE' | 'PE'): NormalizedOptionLeg | null => {
           if (!leg) return null;
           const rawLeg: NormalizedOptionLeg = {
             ltp: toOptNum(leg.lastPrice),
-            bid: toOptNum(leg.bidprice),
-            ask: toOptNum(leg.askPrice),
+            bid: toOptNum(leg.buyPrice1 ?? leg.bidprice),
+            ask: toOptNum(leg.sellPrice1 ?? leg.askPrice),
             oi: toOptNum(leg.openInterest),
             oi_change: toOptNum(leg.changeinOpenInterest),
             volume: toOptNum(leg.totalTradedVolume),
@@ -653,9 +692,9 @@ async function fetchLiveOptionChainBundle(
       }
       rows.sort((a, b) => a.strike - b.strike);
       if (rows.length > 0) {
-        return { source: 'LIVE_NSE_PUBLIC_CHAIN', expiryUsed: selectedTag, rows, spotOverride: effectiveSpot, diagnostics };
+        return { source: 'LIVE_NSE_OPTION_CHAIN_V3', expiryUsed: selectedTag, rows, spotOverride: effectiveSpot, diagnostics };
       }
-      diagnostics.push('NSE Option Chain returned empty records array');
+      diagnostics.push('NSE Option Chain v3 returned empty records array');
     }
   } catch (err) {
     diagnostics.push(`NSE Option Chain error: ${err instanceof Error ? err.message : 'fetch blocked'}`);
