@@ -1,0 +1,121 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { ReactNode, useEffect, useState } from 'react';
+import { FNO_WS_URL } from '@/lib/fno-api';
+
+const FNO_TABS = [
+  { href: '/fno', label: 'Market Overview' },
+  { href: '/fno/chain', label: 'Options Chain' },
+  { href: '/fno/predictions', label: 'AI Predictions' },
+  { href: '/fno/signals', label: 'Live Signals' },
+  { href: '/fno/technicals', label: 'Technical Analysis' },
+  { href: '/fno/volatility', label: 'Volatility & OI' },
+  { href: '/fno/backtesting', label: 'Backtesting' },
+  { href: '/fno/models', label: 'Model Performance' },
+  { href: '/fno/data-health', label: 'Data Health' },
+];
+
+export function FnoShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const [wsState, setWsState] = useState<'CONNECTING' | 'CONNECTED' | 'DISCONNECTED'>('CONNECTING');
+  const [liveBadge, setLiveBadge] = useState<{ mode?: string; spot?: number; time?: string }>({});
+
+  useEffect(() => {
+    let active = true;
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(FNO_WS_URL);
+      ws.onopen = () => {
+        if (active) setWsState('CONNECTED');
+      };
+      ws.onmessage = (evt) => {
+        if (!active) return;
+        try {
+          const msg = JSON.parse(evt.data);
+          setLiveBadge({
+            mode: msg.data_mode,
+            spot: msg.nifty?.spot,
+            time: msg.timestamp_ist,
+          });
+        } catch {
+          // ignore malformed frames
+        }
+      };
+      ws.onerror = () => {
+        if (active) setWsState('DISCONNECTED');
+      };
+      ws.onclose = () => {
+        if (active) setWsState('DISCONNECTED');
+      };
+    } catch {
+      setWsState('DISCONNECTED');
+    }
+    return () => {
+      active = false;
+      ws?.close();
+    };
+  }, []);
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-4">
+      <div className="rounded-lg border border-slate-800 bg-slate-950/90 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base font-semibold tracking-tight text-slate-100">
+              NIFTY 50 Options &amp; F&amp;O Analytics Terminal
+            </h1>
+            <p className="text-xs text-slate-400">
+              Research, probabilistic forecasting &amp; paper-simulation only — zero automatic order execution.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            {liveBadge.spot !== undefined && (
+              <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 tabular-nums">
+                NIFTY {liveBadge.spot.toFixed(2)}
+              </span>
+            )}
+            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-300">
+              MODE: {liveBadge.mode || 'API_SYNC'}
+            </span>
+            <span
+              className={`rounded border px-2 py-1 ${
+                wsState === 'CONNECTED'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-slate-700 bg-slate-900 text-slate-400'
+              }`}
+            >
+              WS: {wsState}
+            </span>
+          </div>
+        </div>
+
+        <nav className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-800 pt-3">
+          {FNO_TABS.map((tab) => {
+            const active = pathname === tab.href;
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-slate-800 text-white border border-slate-600'
+                    : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {children}
+
+      <footer className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-4 py-2.5 text-[11px] text-slate-500">
+        Risk Disclaimer: Outputs reflect calibrated statistical models and point-in-time historical archives. Past or simulated backtest results do not guarantee future returns. No real broker orders are placed by this platform.
+      </footer>
+    </div>
+  );
+}

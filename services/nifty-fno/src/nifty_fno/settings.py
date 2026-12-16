@@ -20,17 +20,26 @@ class AppSettings(BaseSettings):
 
     service_root: Path = Field(default=DEFAULT_SERVICE_ROOT)
     rules_dir: Path = Field(default=DEFAULT_SERVICE_ROOT / "config" / "rules")
-    data_provider: Literal["replay", "groww"] = Field(default="replay")
+    data_provider: Literal["replay", "demo", "groww", "upstox", "dhanhq", "kite", "licensed_nse"] = Field(
+        default="replay"
+    )
+    demo_mode: bool = Field(default=False)
     replay_data_dir: Path = Field(
         default=DEFAULT_SERVICE_ROOT / "tests" / "fixtures" / "synthetic_replay"
+    )
+    parquet_data_dir: Path = Field(default=DEFAULT_SERVICE_ROOT / "data" / "parquet")
+    model_artifacts_dir: Path = Field(default=DEFAULT_SERVICE_ROOT / "data" / "models")
+    mlflow_tracking_uri: str = Field(
+        default=f"sqlite:///{(DEFAULT_SERVICE_ROOT / 'data' / 'mlflow.db').as_posix()}"
     )
 
     database_url: str = Field(
         default=f"sqlite:///{(DEFAULT_SERVICE_ROOT / 'data' / 'nifty_fno.db').as_posix()}"
     )
     timescale_database_url: Optional[SecretStr] = Field(default=None)
+    redis_url: Optional[str] = Field(default=None)
 
-    # Read-only broker credentials (never printed, logged, or committed)
+    # Read-only broker & data-feed credentials (never printed, logged, or committed)
     groww_api_key: Optional[SecretStr] = Field(default=None)
     groww_api_secret: Optional[SecretStr] = Field(default=None)
     groww_access_token: Optional[SecretStr] = Field(default=None)
@@ -40,19 +49,59 @@ class AppSettings(BaseSettings):
     )
     groww_max_req_per_min: int = Field(default=240, ge=1, le=300)
 
+    upstox_api_key: Optional[SecretStr] = Field(default=None)
+    upstox_api_secret: Optional[SecretStr] = Field(default=None)
+    upstox_access_token: Optional[SecretStr] = Field(default=None)
+    upstox_api_base_url: str = Field(default="https://api.upstox.com/v2")
+
+    dhan_client_id: Optional[SecretStr] = Field(default=None)
+    dhan_access_token: Optional[SecretStr] = Field(default=None)
+    dhan_api_base_url: str = Field(default="https://api.dhan.co/v2")
+    dhan_chain_min_interval_sec: float = Field(default=3.0, ge=3.0)
+
+    kite_api_key: Optional[SecretStr] = Field(default=None)
+    kite_access_token: Optional[SecretStr] = Field(default=None)
+    kite_api_base_url: str = Field(default="https://api.kite.trade")
+
+    nse_licensed_feed_url: Optional[str] = Field(default=None)
+    nse_licensed_api_key: Optional[SecretStr] = Field(default=None)
+
     twelve_data_api_key: Optional[SecretStr] = Field(default=None)
+    huggingface_finbert_model: str = Field(default="ProsusAI/finbert")
 
     def safe_summary(self) -> dict[str, object]:
-        """Return non-sensitive diagnostic summary (credentials masked)."""
+        """Return non-sensitive diagnostic summary (credentials strictly masked)."""
         return {
             "data_provider": self.data_provider,
+            "demo_mode": self.demo_mode,
             "rules_dir": str(self.rules_dir),
-            "replay_data_dir": str(self.replay_data_dir),
+            "parquet_data_dir": str(self.parquet_data_dir),
             "database_backend": "sqlite" if self.database_url.startswith("sqlite") else "postgresql",
-            "groww_configured": bool(
-                (self.groww_access_token and self.groww_access_token.get_secret_value())
-                or (self.groww_api_key and self.groww_api_key.get_secret_value())
-            ),
+            "redis_configured": bool(self.redis_url),
+            "providers_configured": {
+                "groww": bool(
+                    (self.groww_access_token and self.groww_access_token.get_secret_value())
+                    or (self.groww_api_key and self.groww_api_key.get_secret_value())
+                ),
+                "upstox": bool(self.upstox_access_token and self.upstox_access_token.get_secret_value()),
+                "dhanhq": bool(
+                    self.dhan_client_id
+                    and self.dhan_client_id.get_secret_value()
+                    and self.dhan_access_token
+                    and self.dhan_access_token.get_secret_value()
+                ),
+                "kite": bool(
+                    self.kite_api_key
+                    and self.kite_api_key.get_secret_value()
+                    and self.kite_access_token
+                    and self.kite_access_token.get_secret_value()
+                ),
+                "licensed_nse": bool(
+                    self.nse_licensed_feed_url
+                    and self.nse_licensed_api_key
+                    and self.nse_licensed_api_key.get_secret_value()
+                ),
+            },
         }
 
 

@@ -14,11 +14,13 @@ import {
   Star,
   Activity,
   Cpu,
-  Search
+  Search,
+  Layers
 } from 'lucide-react';
 
 export const routes = [
   { label: 'Dashboard', icon: LayoutDashboard, href: '/' },
+  { label: 'NIFTY F&O', icon: Layers, href: '/fno' },
   { label: 'Discover', icon: Compass, href: '/discover' },
   { label: 'Deep Audit', icon: Search, href: '/audit' },
   { label: 'Markets', icon: LineChart, href: '/markets' },

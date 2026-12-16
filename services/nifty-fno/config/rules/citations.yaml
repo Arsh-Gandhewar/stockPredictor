@@ -42,6 +42,21 @@ citations:
     url: "https://groww.in/trade-api/docs"
     verified_on: "2026-12-16"
     summary: "Paid Data/API tier (Rs 499 + taxes/mo) required for live quotes, option chains with Greeks, and historical candles; expired option 1m data unavailable."
+  upstox_api_v2:
+    domain: "upstox.com"
+    url: "https://upstox.com/developer/api-documentation/"
+    verified_on: "2026-12-16"
+    summary: "GET /v2/option/chain & /v2/historical-candle/{instrument_key}/{interval}/{to_date}/{from_date}; 50 req/s, 500 req/min, 2000 req/30min standard cap."
+  dhanhq_api_v2:
+    domain: "dhanhq.co"
+    url: "https://dhanhq.co/docs/v2/"
+    verified_on: "2026-12-16"
+    summary: "POST /v2/optionchain (1 req per 3s per underlying/expiry, max 10 scrips/8s), POST /v2/charts/rollingoption (ATM+-10 5yr expired options on Rs 499/mo data plan)."
+  zerodha_kite_connect_v3:
+    domain: "kite.trade"
+    url: "https://kite.trade/docs/connect/v3/"
+    verified_on: "2026-12-16"
+    summary: "GET /instruments, /instruments/historical/{token}/{interval}, wss://ws.kite.trade (Rs 500/mo Connect plan; expired strike historical data restricted)."
   nse_udiff_bhavcopy_and_oi:
     domain: "nsearchives.nseindia.com / archives.nseindia.com"
     url: "https://www.nseindia.com/all-reports-derivatives"

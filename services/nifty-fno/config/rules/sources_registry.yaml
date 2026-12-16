@@ -5,6 +5,26 @@ sources:
     terms: "Paid Data/API subscription (Rs 499 + taxes/mo); personal trading/research; rate cap ~300 req/min / 10 req/s market data."
     available: ["live_quotes", "live_option_chain_with_greeks", "active_futures_and_equity_1m_candles_approx_3mo", "daily_candles_approx_3yr", "instrument_master_csv"]
     unavailable: ["historical_expired_option_1m_bars", "multi_year_historical_option_chain"]
+  upstox_api_v2:
+    url: "https://api.upstox.com/v2"
+    terms: "OAuth2 bearer token; standard API cap 50 req/s, 500 req/min, 2000 req/30min; read-only market data/option chain."
+    available: ["live_option_chain_with_greeks", "historical_candles_1m_30m_1d", "intraday_candles", "market_quotes_v3"]
+    unavailable: ["free_unauthenticated_access", "multi_year_expired_option_strikes_without_add_on"]
+  dhanhq_api_v2:
+    url: "https://api.dhan.co/v2"
+    terms: "Paid Data plan Rs 499/mo (basic) / Rs 999/mo (pro); 1 option-chain request per 3s per underlying/expiry; 5 req/s data cap."
+    available: ["live_option_chain_with_greeks", "historical_rolling_expired_options_atm_plus_minus_10_5yr", "futures_quotes"]
+    unavailable: ["unlimited_sub_3s_option_chain_polling", "strikes_beyond_atm_plus_minus_10_in_rolling_history"]
+  zerodha_kite_connect_v3:
+    url: "https://api.kite.trade"
+    terms: "Connect plan Rs 500/mo required for live WebSocket & historical candles (Personal free plan excludes market data); 1-3 req/s quotes/history."
+    available: ["instrument_master_csv", "active_futures_and_options_historical_candles", "websocket_full_ticks"]
+    unavailable: ["native_rest_option_chain_matrix_endpoint", "expired_individual_option_strike_candles"]
+  licensed_nse_feed:
+    url: "https://www.nseindia.com/products-services/data-services"
+    terms: "Commercial NSE Data & Analytics Ltd. vendor subscription / exchange colocation feed license."
+    available: ["tick_by_tick_cash_and_fo", "full_historical_tick_and_constituent_weights"]
+    unavailable: ["requires_paid_commercial_license"]
   nse_archives:
     url: "https://nsearchives.nseindia.com"
     terms: "Free for personal/internal research; commercial redistribution requires NSE Data & Analytics license; session cookies/rate-limits apply."

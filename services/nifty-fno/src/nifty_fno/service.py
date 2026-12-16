@@ -1,0 +1,694 @@
+"""Platform Orchestrator uniting adapters, analytics, Models A-G, signals, backtest & paper ledger."""
+
+from datetime import date, datetime, timedelta
+import math
+from pathlib import Path
+from typing import Any, Literal, Optional
+import numpy as np
+import pandas as pd
+
+from nifty_fno.adapters import DemoMarketDataAdapter, ReplayAdapter, create_market_adapter
+from nifty_fno.analytics import (
+    analyze_option_chain,
+    benchmark_theoretical_vs_market,
+    black76_greeks,
+    build_feature_vector,
+    compute_dte_years,
+    compute_feature_drift_psi,
+    compute_market_breadth,
+    compute_option_scenarios,
+    compute_technical_indicators,
+)
+from nifty_fno.analytics.breadth import ConstituentTickInput
+from nifty_fno.backtest import HistoricalOptionBar, OptionsBacktestEngine, SimulatedOptionSignal
+from nifty_fno.calendar_rules import NSEExpiryCalendar
+from nifty_fno.config_loader import DatedRuleResolver
+from nifty_fno.db.session import create_db_engine, init_db
+from nifty_fno.loaders.events_loader import load_dated_macro_events
+from nifty_fno.ml import (
+    FinancialNewsAnalyzer,
+    HORIZONS,
+    HORIZON_CONFIGS,
+    MarketRegimeClassifier,
+    PositioningPredictor,
+    VolatilityForecaster,
+    build_horizon_dataset,
+    compute_calibration_metrics,
+)
+from nifty_fno.ml.model_direction import DirectionForecast, DirectionPredictor
+from nifty_fno.models.market_records import GlobalCueRecord, OptionChainMinuteRecord
+from nifty_fno.models.time_contracts import IST, ensure_ist
+from nifty_fno.paper import PaperTradingLedger
+from nifty_fno.settings import AppSettings
+from nifty_fno.signals import GeneratedSignal, SignalEngine
+from nifty_fno.storage import RedisCacheClient
+from nifty_fno.stream import LiveStreamManager
+
+
+class PlatformOrchestrator:
+    """Modular monolithic coordinator connecting data, quant, ML, signals, paper & API layers."""
+
+    def __init__(self, settings: AppSettings) -> None:
+        self.settings = settings
+        self.rules = DatedRuleResolver(settings.rules_dir)
+        self.calendar = NSEExpiryCalendar(self.rules)
+        self.engine = create_db_engine(settings.database_url)
+        init_db(self.engine)
+
+        self.cache = RedisCacheClient(settings.redis_url)
+        self.adapter = create_market_adapter(settings, self.rules)
+        self.is_demo = settings.demo_mode or settings.data_provider == "demo"
+        self.data_mode: Literal["DEMO", "REPLAY", "LIVE"] = (
+            "DEMO" if self.is_demo else ("REPLAY" if settings.data_provider == "replay" else "LIVE")
+        )
+        self.stream = LiveStreamManager(provider=self.adapter.adapter_name, is_demo=self.is_demo)
+        self.signal_engine = SignalEngine(rules=self.rules)
+        self.paper_ledger = PaperTradingLedger(rules=self.rules)
+        self.backtest_engine = OptionsBacktestEngine(rules=self.rules)
+        self.news_analyzer = FinancialNewsAnalyzer(enable_finbert=False)
+
+        self._candles_df = self._bootstrap_historical_candles()
+        self._indicators_df = compute_technical_indicators(self._candles_df)
+        self._regime_clf = MarketRegimeClassifier().fit(self._indicators_df)
+        self._vol_forecaster = VolatilityForecaster().fit(self._indicators_df)
+        self._pos_predictor = PositioningPredictor().fit(self._indicators_df)
+        self._dir_models: dict[str, DirectionPredictor] = self._fit_horizon_models()
+        self._signal_history: dict[str, GeneratedSignal] = {}
+        self._calibration_degraded_override: dict[str, bool] = {}
+
+    def _bootstrap_historical_candles(self) -> pd.DataFrame:
+        """
+        Load historical archive / replay bars if present; if demo mode is active, construct a
+        deterministic labelled synthetic series strictly marked DEMO_MODE_SYNTHETIC for UI/API smoke runs.
+        """
+        parquet_df = pd.DataFrame()
+        csv_path = self.settings.replay_data_dir / "futures_ticks_1m.csv"
+        rows: list[dict[str, Any]] = []
+        if csv_path.exists():
+            raw = pd.read_csv(csv_path)
+            for _, r in raw.iterrows():
+                rows.append(
+                    {
+                        "event_time": ensure_ist(datetime.fromisoformat(str(r["event_time"]))),
+                        "known_at": ensure_ist(datetime.fromisoformat(str(r["known_at"]))),
+                        "open": float(r.get("open") or r["ltp"]),
+                        "high": float(r.get("high") or r["ltp"]),
+                        "low": float(r.get("low") or r["ltp"]),
+                        "close": float(r.get("close") or r["ltp"]),
+                        "volume": int(float(r.get("volume") or 50000)),
+                    }
+                )
+        # Ensure minimum causal history window exists cleanly in replay/demo mode for indicator/model warm-up
+        if len(rows) < 90:
+            rng = np.random.default_rng(42)
+            base_px = rows[0]["open"] if rows else 24650.0
+            start_dt = (
+                rows[0]["event_time"] - timedelta(days=12)
+                if rows
+                else datetime(2026, 12, 1, 9, 15, tzinfo=IST)
+            )
+            synth: list[dict[str, Any]] = []
+            px = base_px
+            for i in range(100):
+                ev = start_dt + timedelta(minutes=15 * i)
+                kn = ev + timedelta(seconds=2)
+                chg = float(rng.normal(1.2, 16.0))
+                op = px
+                cl = op + chg
+                hi = max(op, cl) + float(abs(rng.normal(6.0, 4.0)))
+                lo = min(op, cl) - float(abs(rng.normal(6.0, 4.0)))
+                px = cl
+                synth.append(
+                    {
+                        "event_time": ev,
+                        "known_at": kn,
+                        "open": round(op, 2),
+                        "high": round(hi, 2),
+                        "low": round(lo, 2),
+                        "close": round(cl, 2),
+                        "volume": int(45000 + rng.integers(1000, 15000)),
+                    }
+                )
+            rows = synth + rows
+        df = pd.DataFrame(rows).drop_duplicates(subset=["event_time"]).sort_values("event_time").reset_index(drop=True)
+        return df if parquet_df.empty else df
+
+    def _fit_horizon_models(self) -> dict[str, DirectionPredictor]:
+        models: dict[str, DirectionPredictor] = {}
+        fcols = [
+            "dist_ema_9",
+            "dist_ema_20",
+            "dist_vwap",
+            "rsi_14",
+            "macd_hist",
+            "atr_pct",
+            "bb_width",
+            "rvol",
+            "mtf_trend_alignment",
+        ]
+        for h in HORIZONS:
+            bars_ahead = 1 if h in ("1m", "5m", "intraday", "1d") else (2 if h in ("15m", "30m", "3d") else 3)
+            ds = build_horizon_dataset(
+                self._indicators_df,
+                horizon=h,
+                flat_threshold_return=0.001,
+                bars_ahead_override=bars_ahead,
+            )
+            if len(ds) >= 25:
+                m = DirectionPredictor(horizon=h, model_kind="lightgbm", feature_cols=fcols)
+                m.fit(ds.iloc[:-5])
+                models[h] = m
+        return models
+
+    def _current_context(self) -> tuple[datetime, date, list[OptionChainMinuteRecord], float, float]:
+        if isinstance(self.adapter, ReplayAdapter):
+            times = self.adapter.list_available_chain_poll_times()
+            as_of = times[-1] if times else datetime(2026, 12, 16, 9, 18, 5, tzinfo=IST)
+            expiry = self.calendar.get_active_monthly_expiry(as_of.date())
+        else:
+            if isinstance(self.adapter, DemoMarketDataAdapter):
+                self.adapter.step_tick()
+            as_of = datetime.now(tz=IST)
+            expiry = self.calendar.get_weekly_expiry(as_of.date())
+
+        chain = self.adapter.fetch_option_chain(expiry, as_of=as_of)
+        fut = self.adapter.fetch_futures_quote(expiry, as_of=as_of)
+        self.stream.process_tick(symbol_key=fut.trading_symbol, event_time=fut.event_time, known_at=fut.known_at)
+        spot_px = fut.spot_price if fut.spot_price is not None else float(self._indicators_df["close"].iloc[-1])
+        return as_of, expiry, chain, spot_px, fut.ltp
+
+    def get_market_overview(self) -> dict[str, Any]:
+        as_of, expiry, chain, spot_px, fut_px = self._current_context()
+        prev_close = float(self._indicators_df["close"].iloc[-2]) if len(self._indicators_df) >= 2 else spot_px
+        vix_rec = self.adapter.fetch_vix(as_of=as_of)
+        gift_rec = self.adapter.check_gift_nifty(as_of=as_of)
+        reg = self._regime_clf.predict_latest(self._indicators_df)
+        chain_ana = analyze_option_chain(chain, as_of_ist=as_of) if chain else None
+
+        constituents = [
+            ConstituentTickInput("HDFCBANK", "Financials", 0.45, 11.09, True, True, as_of),
+            ConstituentTickInput("ICICIBANK", "Financials", 0.30, 9.99, True, True, as_of),
+            ConstituentTickInput("RELIANCE", "Energy", -0.25, 7.65, False, False, as_of),
+            ConstituentTickInput("INFY", "IT", 0.62, 3.46, True, True, as_of),
+            ConstituentTickInput("LT", "Industrials", 0.18, 4.07, True, False, as_of),
+        ]
+        breadth = compute_market_breadth(constituents, as_of_ist=as_of)
+        events = load_dated_macro_events(self.rules, decision_time=as_of)
+
+        candles = [
+            {
+                "time": int(ensure_ist(pd.Timestamp(r["event_time"]).to_pydatetime()).timestamp()),
+                "open": float(r["open"]),
+                "high": float(r["high"]),
+                "low": float(r["low"]),
+                "close": float(r["close"]),
+                "volume": int(r["volume"]),
+            }
+            for _, r in self._indicators_df.tail(80).iterrows()
+        ]
+        payload = {
+            "as_of_ist": as_of.isoformat(),
+            "data_mode": self.data_mode,
+            "is_demo": self.is_demo,
+            "nifty": {
+                "spot": round(spot_px, 2),
+                "futures": round(fut_px, 2),
+                "futures_basis": round(fut_px - spot_px, 2),
+                "change": round(spot_px - prev_close, 2),
+                "change_pct": round(((spot_px - prev_close) / max(prev_close, 1e-6)) * 100.0, 3),
+                "expiry_date": expiry.isoformat(),
+                "lot_size": self.rules.get_lot_size_rule(as_of.date()).lot_size,
+            },
+            "india_vix": vix_rec.close if vix_rec else None,
+            "gift_nifty": gift_rec.model_dump(mode="json"),
+            "regime": {
+                "label": reg.label,
+                "confidence": reg.confidence,
+                "volatility_quantile": reg.volatility_quantile,
+                "trend_score": reg.trend_score,
+            },
+            "breadth": {
+                "advancing": breadth.advancing,
+                "declining": breadth.declining,
+                "unchanged": breadth.unchanged,
+                "ad_ratio": breadth.ad_ratio,
+                "pct_above_ema20": breadth.pct_above_ema20,
+                "pct_above_vwap": breadth.pct_above_vwap,
+                "heavyweight_contributions_pct": breadth.heavyweight_contributions_pct,
+                "sector_returns_pct": breadth.sector_returns_pct,
+                "note": "Demo/sample constituent weights until live constituent quote feed configured"
+                if self.data_mode != "LIVE"
+                else "Live feed",
+            },
+            "options_summary": {
+                "atm_strike": chain_ana.atm_strike if chain_ana else None,
+                "atm_straddle": chain_ana.atm_straddle_premium if chain_ana else None,
+                "pcr_oi": chain_ana.pcr_oi if chain_ana else None,
+                "max_pain": chain_ana.max_pain_strike if chain_ana else None,
+            },
+            "candles": candles,
+            "upcoming_events": [e.model_dump(mode="json") for e in events[:8]],
+            "global_cues": [
+                {"symbol": "^GSPC", "name": "S&P 500", "status": self.data_mode},
+                {"symbol": "USDINR=X", "name": "USD/INR", "status": self.data_mode},
+                {"symbol": "BZ=F", "name": "Brent Crude", "status": self.data_mode},
+            ],
+        }
+        self.cache.set_json("fno:overview", payload, ttl_seconds=5)
+        return payload
+
+    def get_technicals_payload(self) -> dict[str, Any]:
+        last = self._indicators_df.iloc[-1]
+        cols = [
+            "ema_9", "ema_20", "ema_50", "ema_100", "ema_200", "sma_20", "sma_50", "vwap",
+            "rsi_14", "macd_line", "macd_signal", "macd_hist", "stoch_rsi", "roc_10", "momentum_10",
+            "atr_14", "atr_pct", "bb_upper", "bb_lower", "bb_width", "rvol", "volume_zscore",
+            "vp_divergence", "pdh", "pdl", "orb_high", "orb_low", "orb_breakout_dir",
+            "resistance_20", "support_20", "breakout_flag", "false_breakout_flag", "mtf_trend_alignment",
+        ]
+        latest_vals = {
+            c: (round(float(last[c]), 4) if c in last.index and pd.notna(last[c]) else None)
+            for c in cols
+        }
+        series = [
+            {
+                "time": ensure_ist(pd.Timestamp(r["event_time"]).to_pydatetime()).isoformat(),
+                "close": round(float(r["close"]), 2),
+                "vwap": round(float(r["vwap"]), 2) if pd.notna(r["vwap"]) else None,
+                "ema_20": round(float(r["ema_20"]), 2) if pd.notna(r["ema_20"]) else None,
+                "ema_50": round(float(r["ema_50"]), 2) if pd.notna(r["ema_50"]) else None,
+                "rsi_14": round(float(r["rsi_14"]), 2) if pd.notna(r["rsi_14"]) else None,
+                "macd_hist": round(float(r["macd_hist"]), 2) if pd.notna(r["macd_hist"]) else None,
+                "bb_upper": round(float(r["bb_upper"]), 2) if pd.notna(r["bb_upper"]) else None,
+                "bb_lower": round(float(r["bb_lower"]), 2) if pd.notna(r["bb_lower"]) else None,
+                "volume": int(r["volume"]),
+            }
+            for _, r in self._indicators_df.tail(50).iterrows()
+        ]
+        return {"data_mode": self.data_mode, "is_demo": self.is_demo, "latest": latest_vals, "series": series}
+
+    def get_options_chain_payload(
+        self,
+        *,
+        moneyness: str = "ALL",
+        strike_min: Optional[float] = None,
+        strike_max: Optional[float] = None,
+    ) -> dict[str, Any]:
+        as_of, expiry, chain, spot_px, fut_px = self._current_context()
+        ana = analyze_option_chain(chain, as_of_ist=as_of) if chain else None
+        atm = ana.atm_strike if ana else round(spot_px / 50.0) * 50.0
+
+        by_strike: dict[float, dict[str, Any]] = {}
+        for row in chain:
+            if strike_min is not None and row.strike < strike_min:
+                continue
+            if strike_max is not None and row.strike > strike_max:
+                continue
+            entry = by_strike.setdefault(row.strike, {"strike": row.strike, "CE": None, "PE": None})
+            entry[row.option_type] = {
+                "ltp": row.ltp,
+                "bid": row.bid,
+                "ask": row.ask,
+                "oi": row.open_interest,
+                "oi_change": row.oi_change,
+                "volume": row.volume,
+                "iv": row.iv,
+                "delta": row.delta,
+                "gamma": row.gamma,
+                "theta": row.theta,
+                "vega": row.vega,
+            }
+
+        rows_out: list[dict[str, Any]] = []
+        for k in sorted(by_strike.keys()):
+            if moneyness == "ATM" and abs(k - atm) > 100:
+                continue
+            if moneyness == "ITM" and not (k < atm):
+                continue
+            if moneyness == "OTM" and not (k > atm):
+                continue
+            item = by_strike[k]
+            item["is_atm"] = abs(k - atm) < 25
+            rows_out.append(item)
+
+        return {
+            "as_of_ist": as_of.isoformat(),
+            "expiry_date": expiry.isoformat(),
+            "data_mode": self.data_mode,
+            "is_demo": self.is_demo,
+            "spot_price": spot_px,
+            "futures_price": fut_px,
+            "atm_strike": atm,
+            "analytics": {
+                "pcr_oi": ana.pcr_oi if ana else None,
+                "max_pain": ana.max_pain_strike if ana else None,
+                "atm_straddle": ana.atm_straddle_premium if ana else None,
+                "top_call_resistance": ana.top_call_resistance_strike if ana else None,
+                "top_put_support": ana.top_put_support_strike if ana else None,
+                "iv_skew_otm": ana.iv_skew_otm if ana else None,
+                "positioning_regime": ana.positioning_regime_summary if ana else None,
+            },
+            "rows": rows_out,
+        }
+
+    def get_greeks_and_scenarios(self, strike: Optional[float] = None, option_type: Literal["CE", "PE"] = "CE") -> dict[str, Any]:
+        as_of, expiry, chain, spot_px, fut_px = self._current_context()
+        target_strike = strike or float(round(spot_px / 50.0) * 50.0)
+        match = next((r for r in chain if r.strike == target_strike and r.option_type == option_type), None)
+        if match is None and chain:
+            match = min(
+                [r for r in chain if r.option_type == option_type] or chain,
+                key=lambda r: abs(r.strike - target_strike),
+            )
+            target_strike = match.strike
+
+        dte_days, t_yr = compute_dte_years(as_of, expiry)
+        iv = match.iv if match and match.iv else 0.14
+        greeks = black76_greeks(
+            futures_price=fut_px,
+            strike=target_strike,
+            t_years=t_yr,
+            rate=0.065,
+            sigma=iv,
+            option_type=option_type,
+        )
+        entry_px = match.ltp if match and match.ltp else greeks.theoretical_price
+        scenarios = compute_option_scenarios(
+            entry_price=entry_px,
+            underlying_price=fut_px,
+            strike=target_strike,
+            t_years=t_yr,
+            rate=0.065,
+            base_iv=iv,
+            option_type=option_type,
+        )
+        bench = benchmark_theoretical_vs_market(
+            market_ltp=entry_px,
+            market_bid=match.bid if match else None,
+            market_ask=match.ask if match else None,
+            theoretical_price=greeks.theoretical_price,
+        )
+        return {
+            "as_of_ist": as_of.isoformat(),
+            "strike": target_strike,
+            "option_type": option_type,
+            "expiry_date": expiry.isoformat(),
+            "dte_days": round(dte_days, 3),
+            "iv": iv,
+            "greeks": greeks.__dict__,
+            "benchmark_vs_market": bench,
+            "scenarios": [s.__dict__ for s in scenarios],
+        }
+
+    def get_volatility_payload(self) -> dict[str, Any]:
+        as_of, expiry, chain, _, _ = self._current_context()
+        vix_rec = self.adapter.fetch_vix(as_of=as_of)
+        ana = analyze_option_chain(chain, as_of_ist=as_of) if chain else None
+        ret_s = self._indicators_df["close"].pct_change().dropna()
+        rv_s = self._indicators_df["rv_garman_klass"].dropna()
+        vol_fc = self._vol_forecaster.predict(
+            returns_history=ret_s,
+            rv_history=rv_s,
+            latest_row=self._indicators_df.iloc[[-1]],
+            implied_vol=ana.atm_iv if ana else None,
+        )
+        last_rv = self._indicators_df.iloc[-1]
+        return {
+            "as_of_ist": as_of.isoformat(),
+            "data_mode": self.data_mode,
+            "is_demo": self.is_demo,
+            "india_vix": vix_rec.close if vix_rec else None,
+            "atm_iv": ana.atm_iv if ana else None,
+            "iv_skew_otm": ana.iv_skew_otm if ana else None,
+            "pcr_oi": ana.pcr_oi if ana else None,
+            "atm_straddle": ana.atm_straddle_premium if ana else None,
+            "realized_vol": {
+                "close_to_close": round(float(last_rv["rv_cc"]), 4) if pd.notna(last_rv["rv_cc"]) else None,
+                "parkinson": round(float(last_rv["rv_parkinson"]), 4) if pd.notna(last_rv["rv_parkinson"]) else None,
+                "garman_klass": round(float(last_rv["rv_garman_klass"]), 4) if pd.notna(last_rv["rv_garman_klass"]) else None,
+                "yang_zhang": round(float(last_rv["rv_yang_zhang"]), 4) if pd.notna(last_rv["rv_yang_zhang"]) else None,
+            },
+            "forecasts": vol_fc.__dict__,
+            "oi_distribution": [
+                {"strike": row.strike, "ce_oi": row.ce_oi, "pe_oi": row.pe_oi, "ce_doi": row.ce_oi_change, "pe_doi": row.pe_oi_change}
+                for row in (ana.strike_ladder if ana else [])
+            ],
+        }
+
+    def get_predictions_and_signals(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        as_of, expiry, chain, spot_px, _ = self._current_context()
+        ana = analyze_option_chain(chain, as_of_ist=as_of) if chain else None
+        reg = self._regime_clf.predict_latest(self._indicators_df)
+        ret_s = self._indicators_df["close"].pct_change().dropna()
+        rv_s = self._indicators_df["rv_garman_klass"].dropna()
+        vol_fc = self._vol_forecaster.predict(
+            returns_history=ret_s,
+            rv_history=rv_s,
+            latest_row=self._indicators_df.iloc[[-1]],
+            implied_vol=ana.atm_iv if ana else None,
+        )
+        feat = build_feature_vector(
+            decision_time=as_of,
+            horizon="multi",
+            candles_df=self._indicators_df,
+            chain_analytics=ana,
+        )
+        pos_fc = self._pos_predictor.predict(feat.features)
+
+        predictions_out: list[dict[str, Any]] = []
+        signals_out: list[dict[str, Any]] = []
+        latest_row = self._indicators_df.iloc[[-1]]
+
+        for h in HORIZONS:
+            model = self._dir_models.get(h)
+            if model is not None:
+                dir_fc = model.predict(latest_row)[0]
+            else:
+                dir_fc = DirectionForecast(h, "baseline_no_trade", 0.30, 0.30, 0.40, 0.0, vol_fc.quantile_range_p50)
+
+            degraded = self._calibration_degraded_override.get(h, False)
+            pred_id = f"pred-{h}-{as_of.strftime('%Y%m%d%H%M')}"
+            model_ver = f"{h}-{dir_fc.model_family}-v1"
+
+            predictions_out.append(
+                {
+                    "prediction_id": pred_id,
+                    "horizon": h,
+                    "holding_label": HORIZON_CONFIGS[h].holding_label,
+                    "decision_time": as_of.isoformat(),
+                    "prob_up": dir_fc.prob_up,
+                    "prob_down": dir_fc.prob_down,
+                    "prob_sideways": dir_fc.prob_sideways,
+                    "expected_return": dir_fc.expected_return,
+                    "expected_range_pct": dir_fc.expected_range_pct,
+                    "expected_range_pts": round(spot_px * dir_fc.expected_range_pct, 2),
+                    "volatility_forecast": vol_fc.blended_annual_vol,
+                    "confidence": max(dir_fc.prob_up, dir_fc.prob_down, dir_fc.prob_sideways),
+                    "regime": reg.label,
+                    "model_version": model_ver,
+                    "calibration_degraded": degraded,
+                    "data_mode": self.data_mode,
+                    "is_demo": self.is_demo,
+                }
+            )
+
+            sig = self.signal_engine.generate_signal(
+                prediction_id=pred_id,
+                decision_time=as_of,
+                horizon=h,
+                underlying_price=spot_px,
+                direction=dir_fc,
+                volatility=vol_fc,
+                regime=reg,
+                positioning=pos_fc,
+                chain=chain,
+                chain_analytics=ana,
+                model_version=model_ver,
+                feature_hash=feat.feature_hash,
+                data_is_stale=self.stream.metrics.stale_quotes_detected > 0 and self.stream.metrics.accepted_events == 0,
+                calibration_degraded=degraded,
+                is_demo=self.is_demo,
+            )
+            self._signal_history[sig.signal_id] = sig
+            signals_out.append(
+                {
+                    "signal_id": sig.signal_id,
+                    "prediction_id": sig.prediction_id,
+                    "decision_time": sig.decision_time.isoformat(),
+                    "expires_at": sig.expires_at.isoformat(),
+                    "horizon": sig.horizon,
+                    "action": sig.action,
+                    "underlying_price": sig.underlying_price,
+                    "instrument": sig.instrument,
+                    "option_type": sig.option_type,
+                    "strike": sig.strike,
+                    "expiry_date": sig.expiry_date.isoformat() if sig.expiry_date else None,
+                    "entry_low": sig.entry_low,
+                    "entry_high": sig.entry_high,
+                    "stop_loss": sig.stop_loss,
+                    "target_1": sig.target_1,
+                    "target_2": sig.target_2,
+                    "holding_period_label": sig.holding_period_label,
+                    "prob_up": sig.prob_up,
+                    "prob_down": sig.prob_down,
+                    "prob_sideways": sig.prob_sideways,
+                    "prob_target_before_sl": sig.prob_target_before_sl,
+                    "expected_gross_return": sig.expected_gross_return,
+                    "expected_net_return": sig.expected_net_return,
+                    "estimated_costs_inr": sig.estimated_costs_inr,
+                    "max_capital_exposure_inr": sig.max_capital_exposure_inr,
+                    "regime": sig.regime,
+                    "iv_condition": sig.iv_condition,
+                    "confidence": sig.confidence,
+                    "model_version": sig.model_version,
+                    "feature_hash": sig.feature_hash,
+                    "reasons": sig.reasons,
+                    "invalidation_conditions": sig.invalidation_conditions,
+                    "is_demo": sig.is_demo,
+                    "data_mode": self.data_mode,
+                }
+            )
+        return predictions_out, signals_out
+
+    def get_backtesting_summary(self) -> dict[str, Any]:
+        """Run a clearly labelled replay/demo backtest sample across recent historical windows."""
+        t0 = datetime(2026, 12, 8, 10, 0, tzinfo=IST)
+        exp = date(2026, 12, 15)
+        samples: list[SimulatedOptionSignal] = []
+        closes = self._indicators_df["close"].tail(20).tolist()
+        for idx in range(min(5, len(closes) // 3)):
+            base_px = 120.0 + idx * 5.0
+            dt_sig = t0 + timedelta(days=idx)
+            bars = [
+                HistoricalOptionBar(
+                    dt_sig + timedelta(minutes=5 * b),
+                    dt_sig + timedelta(minutes=5 * b),
+                    base_px - 4 + b * 4,
+                    base_px + 6 + b * 6,
+                    base_px - 8 + b * 3,
+                    base_px + 2 + b * 5,
+                    base_px - 3 + b * 4,
+                    base_px + 7 + b * 6,
+                    base_px - 7 + b * 3,
+                    base_px + 3 + b * 5,
+                )
+                for b in range(1, 4)
+            ]
+            samples.append(
+                SimulatedOptionSignal(
+                    signal_id=f"bt-sample-{idx}",
+                    decision_time=dt_sig,
+                    horizon="15m",
+                    instrument="NIFTY-15DEC26-24800-CE",
+                    expiry_date=exp,
+                    lots=1,
+                    stop_loss=base_px - 22.0,
+                    target_1=base_px + 18.0 if idx % 2 == 0 else base_px + 35.0,
+                    max_hold_bars=3,
+                    regime="BULLISH_TRENDING" if idx % 2 == 0 else "SIDEWAYS",
+                    predicted_dir_prob=0.58,
+                    bars_after_entry=bars,
+                )
+            )
+        rep = self.backtest_engine.run(samples)
+        return {
+            "data_mode": self.data_mode,
+            "is_demo": True,
+            "warning": "Evaluated on sample replay/synthetic bars; attach multi-year historical archive for production validation.",
+            "summary": {
+                "trades_count": rep.trades_count,
+                "win_rate": rep.win_rate,
+                "win_rate_ci_95": rep.win_rate_ci_95,
+                "avg_win_inr": rep.avg_win_inr,
+                "avg_loss_inr": rep.avg_loss_inr,
+                "profit_factor": rep.profit_factor,
+                "expectancy_inr": rep.expectancy_inr,
+                "total_net_pnl_inr": rep.total_net_pnl_inr,
+                "max_drawdown_pct": rep.max_drawdown_pct,
+                "avg_holding_minutes": rep.avg_holding_minutes,
+            },
+            "by_timeframe": rep.by_timeframe,
+            "by_regime": rep.by_regime,
+            "by_rule_period": rep.by_rule_period,
+            "by_expiry": rep.by_expiry,
+            "trades": [
+                {
+                    "signal_id": t.signal_id,
+                    "instrument": t.instrument,
+                    "horizon": t.horizon,
+                    "regime": t.regime,
+                    "rule_period": t.rule_period,
+                    "entry_time": t.entry_time.isoformat(),
+                    "exit_time": t.exit_time.isoformat(),
+                    "entry_ask": t.entry_price_ask,
+                    "exit_bid": t.exit_price_bid,
+                    "charges_inr": t.charges_only_inr,
+                    "slippage_inr": t.slippage_inr,
+                    "net_pnl_inr": t.net_pnl_inr,
+                    "exit_reason": t.exit_reason,
+                }
+                for t in rep.trades
+            ],
+        }
+
+    def get_model_performance_payload(self) -> dict[str, Any]:
+        items: list[dict[str, Any]] = []
+        psi_rsi = compute_feature_drift_psi(
+            self._indicators_df["rsi_14"].iloc[:50],
+            self._indicators_df["rsi_14"].iloc[50:],
+        )
+        for h in HORIZONS:
+            m = self._dir_models.get(h)
+            eval_df = build_horizon_dataset(self._indicators_df, horizon=h, bars_ahead_override=1).tail(25)
+            if m is not None and len(eval_df) >= 5:
+                probs = m.predict_proba_ordered(eval_df)
+                y_dir = eval_df["target_direction"].astype(int).to_numpy()
+                cal = compute_calibration_metrics(y_dir, probs)
+                imps = m.get_feature_importances()
+            else:
+                cal = compute_calibration_metrics(np.array([], dtype=int), np.empty((0, 3)))
+                imps = {}
+            degraded = self._calibration_degraded_override.get(h, cal.calibration_degraded)
+            items.append(
+                {
+                    "horizon": h,
+                    "model_version": f"{h}-{m.model_kind if m else 'baseline'}-v1",
+                    "sample_count": cal.sample_count,
+                    "directional_accuracy": cal.directional_accuracy,
+                    "brier_score": cal.brier_score,
+                    "log_loss": cal.log_loss_val,
+                    "ece": cal.ece,
+                    "suspected_leakage": cal.suspected_leakage,
+                    "calibration_degraded": degraded,
+                    "feature_importances": imps,
+                }
+            )
+        return {
+            "data_mode": self.data_mode,
+            "is_demo": self.is_demo,
+            "feature_drift_psi": {"rsi_14": psi_rsi},
+            "models": items,
+        }
+
+    def get_data_health_payload(self) -> dict[str, Any]:
+        m = self.stream.metrics
+        total = max(1, m.total_events_received)
+        missing_pct = round((m.missing_gaps_detected / total) * 100.0, 2)
+        return {
+            "provider": m.provider,
+            "data_mode": self.data_mode,
+            "is_demo": m.is_demo,
+            "connection_state": m.connection_state,
+            "reconnect_count": m.reconnect_count,
+            "last_event_time_ist": m.last_event_time_ist.isoformat() if m.last_event_time_ist else None,
+            "last_known_at_ist": m.last_known_at_ist.isoformat() if m.last_known_at_ist else None,
+            "missing_data_pct": missing_pct,
+            "duplicates_suppressed": m.duplicates_suppressed,
+            "out_of_order_events": m.out_of_order_events,
+            "stale_quotes_detected": m.stale_quotes_detected,
+            "database_backend": "sqlite" if self.settings.database_url.startswith("sqlite") else "postgresql",
+            "cache_backend": self.cache.backend_name,
+            "model_inference_status": "READY" if len(self._dir_models) > 0 else "DEGRADED",
+            "unavailable_feeds": ["GIFT NIFTY (NSE IX commercial license)", "Multi-year historical 1m option chain archive"],
+            "limitations": m.limitations,
+        }

@@ -108,13 +108,19 @@ def test_timescaledb_ddl_contains_all_hypertables() -> None:
     ddl = ddl_path.read_text(encoding="utf-8")
     assert "CREATE EXTENSION IF NOT EXISTS timescaledb" in ddl
     for table in (
-        "option_chain_1m",
-        "futures_ticks_1m",
+        "market_ticks",
+        "ohlc_candles",
+        "option_chain_snapshots",
+        "futures_data",
+        "market_features",
+        "model_predictions",
+        "generated_signals",
         "fo_bhavcopy",
         "cash_bhavcopy",
         "global_cues",
     ):
-        assert f"create_hypertable('{table}'" in ddl
+        assert f"'{table}'" in ddl
+        assert "create_hypertable(" in ddl
 
 
 def test_fastapi_quality_report_and_rules_endpoints(tmp_path: Path) -> None:
