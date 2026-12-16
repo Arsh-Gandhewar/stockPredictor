@@ -1,0 +1,3 @@
+event_time,known_at,trade_date,open,high,low,close,prev_close,source
+2026-12-15T15:30:00+05:30,2026-12-15T18:00:00+05:30,2026-12-15,13.20,13.85,12.95,13.38,13.10,synthetic_test_fixture
+2026-12-16T15:30:00+05:30,2026-12-16T18:00:00+05:30,2026-12-16,13.40,13.90,13.10,13.55,13.38,synthetic_test_fixture

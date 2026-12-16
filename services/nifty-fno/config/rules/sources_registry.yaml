@@ -1,0 +1,32 @@
+verified_date: "2026-12-16"
+sources:
+  groww_trade_api:
+    url: "https://api.groww.in/v1"
+    terms: "Paid Data/API subscription (Rs 499 + taxes/mo); personal trading/research; rate cap ~300 req/min / 10 req/s market data."
+    available: ["live_quotes", "live_option_chain_with_greeks", "active_futures_and_equity_1m_candles_approx_3mo", "daily_candles_approx_3yr", "instrument_master_csv"]
+    unavailable: ["historical_expired_option_1m_bars", "multi_year_historical_option_chain"]
+  nse_archives:
+    url: "https://nsearchives.nseindia.com"
+    terms: "Free for personal/internal research; commercial redistribution requires NSE Data & Analytics license; session cookies/rate-limits apply."
+    available: ["daily_cash_udiff_bhavcopy", "daily_fo_udiff_bhavcopy", "daily_participant_wise_oi", "daily_fii_dii_flows", "daily_india_vix"]
+    unavailable: ["intraday_1m_option_chain_history", "historical_daily_constituent_weight_timeseries_free"]
+  nifty_indices:
+    url: "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
+    terms: "NSE Indices IP; free personal reference for current constituent list and monthly factsheets."
+    available: ["current_constituents_csv", "monthly_factsheet_top_weights"]
+    unavailable: ["free_bulk_daily_point_in_time_historical_weights"]
+  gift_nifty_nse_ix:
+    url: "https://www.nseix.com"
+    terms: "Commercial/paid NSE IX data license; unavailable via free public REST API."
+    available: ["via_enabled_broker_segment_only_if_subscribed"]
+    unavailable: ["free_official_api_and_free_multiyear_intraday_history"]
+  global_cues_yfinance:
+    url: "https://finance.yahoo.com"
+    terms: "yfinance / Yahoo Finance: personal non-commercial research only; delayed/subject to throttling."
+    available: ["us_indices_eod_close_pre_0845_ist", "intraday_1h_or_5m_brent_and_usdinr_truncated_to_0845_ist"]
+    unavailable: ["commercial_redistribution_sla"]
+  official_macro_calendars:
+    url: "https://www.rbi.org.in"
+    terms: "Public official central-bank / government release schedules (RBI MPC, Union Budget, FOMC, BLS CPI)."
+    available: ["advance_scheduled_meeting_and_release_dates", "nse_corporate_board_meeting_rss_forward"]
+    unavailable: ["free_multiyear_corporate_earnings_surprise_consensus_history"]

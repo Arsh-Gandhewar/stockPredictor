@@ -1,0 +1,37 @@
+schema_version: "2026-12-16.1"
+# Official pre-scheduled macro event dates.
+# `known_at` MUST reflect when the meeting/release date became publicly known on the calendar,
+# never post-event outcome values.
+events:
+  # Union Budget of India
+  - { event_id: "IN-BUDGET-2026", title: "Union Budget 2026-27", category: "BUDGET", country: "IN", event_time: "2026-02-01T11:00:00+05:30", known_at: "2026-01-15T18:00:00+05:30", source: "indiabudget.gov.in" }
+  # RBI Monetary Policy Committee (2026-27 verified rbi.org.in schedule)
+  - { event_id: "RBI-MPC-2026-04", title: "RBI MPC Rate Decision", category: "RBI_MPC", country: "IN", event_time: "2026-04-08T10:00:00+05:30", known_at: "2026-03-31T18:00:00+05:30", source: "rbi.org.in" }
+  - { event_id: "RBI-MPC-2026-06", title: "RBI MPC Rate Decision", category: "RBI_MPC", country: "IN", event_time: "2026-06-05T10:00:00+05:30", known_at: "2026-04-08T18:00:00+05:30", source: "rbi.org.in" }
+  - { event_id: "RBI-MPC-2026-08", title: "RBI MPC Rate Decision", category: "RBI_MPC", country: "IN", event_time: "2026-08-05T10:00:00+05:30", known_at: "2026-04-08T18:00:00+05:30", source: "rbi.org.in" }
+  - { event_id: "RBI-MPC-2026-10", title: "RBI MPC Rate Decision", category: "RBI_MPC", country: "IN", event_time: "2026-10-07T10:00:00+05:30", known_at: "2026-04-08T18:00:00+05:30", source: "rbi.org.in" }
+  - { event_id: "RBI-MPC-2026-12", title: "RBI MPC Rate Decision", category: "RBI_MPC", country: "IN", event_time: "2026-12-04T10:00:00+05:30", known_at: "2026-04-08T18:00:00+05:30", source: "rbi.org.in" }
+  - { event_id: "RBI-MPC-2027-02", title: "RBI MPC Rate Decision", category: "RBI_MPC", country: "IN", event_time: "2027-02-05T10:00:00+05:30", known_at: "2026-04-08T18:00:00+05:30", source: "rbi.org.in" }
+  # US Federal Reserve FOMC 2026 (decisions at 14:00 US/Eastern -> next morning IST impact <= 08:45 IST)
+  - { event_id: "FED-FOMC-2026-01", title: "US FOMC Rate Decision", category: "FED_FOMC", country: "US", event_time: "2026-01-29T00:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-03", title: "US FOMC Rate Decision + SEP", category: "FED_FOMC", country: "US", event_time: "2026-03-18T23:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-04", title: "US FOMC Rate Decision", category: "FED_FOMC", country: "US", event_time: "2026-04-29T23:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-06", title: "US FOMC Rate Decision + SEP", category: "FED_FOMC", country: "US", event_time: "2026-06-17T23:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-07", title: "US FOMC Rate Decision", category: "FED_FOMC", country: "US", event_time: "2026-07-29T23:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-09", title: "US FOMC Rate Decision + SEP", category: "FED_FOMC", country: "US", event_time: "2026-09-16T23:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-10", title: "US FOMC Rate Decision", category: "FED_FOMC", country: "US", event_time: "2026-10-28T23:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  - { event_id: "FED-FOMC-2026-12", title: "US FOMC Rate Decision + SEP", category: "FED_FOMC", country: "US", event_time: "2026-12-10T00:30:00+05:30", known_at: "2025-12-01T00:00:00+05:30", source: "federalreserve.gov" }
+  # US BLS CPI 2026-2027 (08:30 ET -> 18:00/19:00 IST)
+  - { event_id: "US-CPI-2026-01", title: "US CPI Release (Dec 2025)", category: "US_CPI", country: "US", event_time: "2026-01-13T19:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-02", title: "US CPI Release (Jan 2026)", category: "US_CPI", country: "US", event_time: "2026-02-11T19:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-03", title: "US CPI Release (Feb 2026)", category: "US_CPI", country: "US", event_time: "2026-03-11T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-04", title: "US CPI Release (Mar 2026)", category: "US_CPI", country: "US", event_time: "2026-04-10T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-05", title: "US CPI Release (Apr 2026)", category: "US_CPI", country: "US", event_time: "2026-05-12T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-06", title: "US CPI Release (May 2026)", category: "US_CPI", country: "US", event_time: "2026-06-10T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-07", title: "US CPI Release (Jun 2026)", category: "US_CPI", country: "US", event_time: "2026-07-14T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-08", title: "US CPI Release (Jul 2026)", category: "US_CPI", country: "US", event_time: "2026-08-12T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-09", title: "US CPI Release (Aug 2026)", category: "US_CPI", country: "US", event_time: "2026-09-11T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-10", title: "US CPI Release (Sep 2026)", category: "US_CPI", country: "US", event_time: "2026-10-14T18:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-11", title: "US CPI Release (Oct 2026)", category: "US_CPI", country: "US", event_time: "2026-11-10T19:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2026-12", title: "US CPI Release (Nov 2026)", category: "US_CPI", country: "US", event_time: "2026-12-10T19:00:00+05:30", known_at: "2025-12-15T00:00:00+05:30", source: "bls.gov" }
+  - { event_id: "US-CPI-2027-01", title: "US CPI Release (Dec 2026)", category: "US_CPI", country: "US", event_time: "2027-01-13T19:00:00+05:30", known_at: "2026-11-01T00:00:00+05:30", source: "bls.gov" }

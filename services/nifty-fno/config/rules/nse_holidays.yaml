@@ -1,0 +1,65 @@
+schema_version: "2026-12-16.1"
+exchange: "NSE"
+segment: "FO"
+citations:
+  - "NSE/FAOP/71777 (2026 Trading Holidays)"
+  - "NSE/CMTR/71775"
+holidays:
+  # 2024
+  - { date: "2024-01-22", name: "Special Holiday", trading_closed: true }
+  - { date: "2024-01-26", name: "Republic Day", trading_closed: true }
+  - { date: "2024-03-08", name: "Mahashivratri", trading_closed: true }
+  - { date: "2024-03-25", name: "Holi", trading_closed: true }
+  - { date: "2024-03-29", name: "Good Friday", trading_closed: true }
+  - { date: "2024-04-11", name: "Id-Ul-Fitr", trading_closed: true }
+  - { date: "2024-04-17", name: "Ram Navami", trading_closed: true }
+  - { date: "2024-05-01", name: "Maharashtra Day", trading_closed: true }
+  - { date: "2024-05-20", name: "General Elections (Mumbai)", trading_closed: true }
+  - { date: "2024-06-17", name: "Bakri Id", trading_closed: true }
+  - { date: "2024-07-17", name: "Muharram", trading_closed: true }
+  - { date: "2024-08-15", name: "Independence Day", trading_closed: true }
+  - { date: "2024-10-02", name: "Mahatma Gandhi Jayanti", trading_closed: true }
+  - { date: "2024-11-01", name: "Diwali Laxmi Pujan", trading_closed: true, has_muhurat: true }
+  - { date: "2024-11-15", name: "Gurunanak Jayanti", trading_closed: true }
+  - { date: "2024-11-20", name: "Maharashtra Assembly Elections", trading_closed: true }
+  - { date: "2024-12-25", name: "Christmas", trading_closed: true }
+  # 2025
+  - { date: "2025-01-26", name: "Republic Day (Sunday)", trading_closed: true }
+  - { date: "2025-02-26", name: "Mahashivratri", trading_closed: true }
+  - { date: "2025-03-14", name: "Holi", trading_closed: true }
+  - { date: "2025-03-31", name: "Id-Ul-Fitr", trading_closed: true }
+  - { date: "2025-04-10", name: "Mahavir Jayanti", trading_closed: true }
+  - { date: "2025-04-14", name: "Dr. Baba Saheb Ambedkar Jayanti", trading_closed: true }
+  - { date: "2025-04-18", name: "Good Friday", trading_closed: true }
+  - { date: "2025-05-01", name: "Maharashtra Day", trading_closed: true }
+  - { date: "2025-08-15", name: "Independence Day", trading_closed: true }
+  - { date: "2025-08-27", name: "Ganesh Chaturthi", trading_closed: true }
+  - { date: "2025-10-02", name: "Mahatma Gandhi Jayanti", trading_closed: true }
+  - { date: "2025-10-21", name: "Diwali Laxmi Pujan", trading_closed: true, has_muhurat: true }
+  - { date: "2025-10-22", name: "Diwali Balipratipada", trading_closed: true }
+  - { date: "2025-11-05", name: "Gurunanak Jayanti", trading_closed: true }
+  - { date: "2025-12-25", name: "Christmas", trading_closed: true }
+  # 2026 (Official NSE/FAOP/71777 + Jan 15 Election Amendment)
+  - { date: "2026-01-15", name: "Municipal Corporation Election - Maharashtra", trading_closed: true }
+  - { date: "2026-01-26", name: "Republic Day", trading_closed: true }
+  - { date: "2026-02-15", name: "Mahashivratri (Sunday)", trading_closed: true }
+  - { date: "2026-03-03", name: "Holi", trading_closed: true }
+  - { date: "2026-03-21", name: "Id-Ul-Fitr (Saturday)", trading_closed: true }
+  - { date: "2026-03-26", name: "Shri Ram Navami", trading_closed: true }
+  - { date: "2026-03-31", name: "Shri Mahavir Jayanti", trading_closed: true }
+  - { date: "2026-04-03", name: "Good Friday", trading_closed: true }
+  - { date: "2026-04-14", name: "Dr. Baba Saheb Ambedkar Jayanti", trading_closed: true }
+  - { date: "2026-05-01", name: "Maharashtra Day", trading_closed: true }
+  - { date: "2026-05-28", name: "Bakri Id", trading_closed: true }
+  - { date: "2026-06-26", name: "Muharram", trading_closed: true }
+  - { date: "2026-08-15", name: "Independence Day (Saturday)", trading_closed: true }
+  - { date: "2026-09-14", name: "Ganesh Chaturthi", trading_closed: true }
+  - { date: "2026-10-02", name: "Mahatma Gandhi Jayanti", trading_closed: true }
+  - { date: "2026-10-20", name: "Dussehra", trading_closed: true }
+  - { date: "2026-11-08", name: "Diwali Laxmi Pujan (Sunday)", trading_closed: true, has_muhurat: true }
+  - { date: "2026-11-10", name: "Diwali-Balipratipada", trading_closed: true }
+  - { date: "2026-11-24", name: "Prakash Gurpurb Sri Guru Nanak Dev", trading_closed: true }
+  - { date: "2026-12-25", name: "Christmas", trading_closed: true }
+  # 2027 (provisional pending NSE 2027 circular update)
+  - { date: "2027-01-26", name: "Republic Day", trading_closed: true }
+  - { date: "2027-12-25", name: "Christmas", trading_closed: true }

@@ -1,0 +1,47 @@
+schema_version: "2026-12-16.1"
+currency: "INR"
+schedules:
+  - effective_from: "2020-01-01"
+    effective_to: "2024-09-30"
+    futures_stt_sell_rate: 0.000125        # 0.0125%
+    options_stt_sell_premium_rate: 0.000625 # 0.0625%
+    options_stt_exercise_rate: 0.00125     # 0.125%
+    futures_exchange_tx_rate: 0.0000183    # ~0.00183%
+    options_exchange_tx_rate: 0.0003553    # ~0.03553%
+    sebi_turnover_rate: 0.000001           # 0.0001% (Rs 10/Cr)
+    futures_stamp_duty_buy_rate: 0.00002   # 0.002%
+    options_stamp_duty_buy_rate: 0.00003   # 0.003%
+    gst_rate: 0.18
+    brokerage_flat_per_order_inr: 20.0
+    default_slippage_bps_per_side: 2.0
+    note: "Pre-Oct 2024 statutory F&O charge schedule"
+
+  - effective_from: "2024-10-01"
+    effective_to: "2026-03-31"
+    futures_stt_sell_rate: 0.0002          # 0.02%
+    options_stt_sell_premium_rate: 0.0010  # 0.10%
+    options_stt_exercise_rate: 0.00125     # 0.125%
+    futures_exchange_tx_rate: 0.0000183
+    options_exchange_tx_rate: 0.0003553
+    sebi_turnover_rate: 0.000001
+    futures_stamp_duty_buy_rate: 0.00002
+    options_stamp_duty_buy_rate: 0.00003
+    gst_rate: 0.18
+    brokerage_flat_per_order_inr: 20.0
+    default_slippage_bps_per_side: 2.0
+    note: "Finance Act 2024 F&O STT hike (Oct 1, 2024 - Mar 31, 2026)"
+
+  - effective_from: "2026-04-01"
+    effective_to: null
+    futures_stt_sell_rate: 0.0005          # 0.05% (Verified Budget 2026)
+    options_stt_sell_premium_rate: 0.0015  # 0.15% (Verified Budget 2026)
+    options_stt_exercise_rate: 0.0015      # 0.15% (Verified Budget 2026)
+    futures_exchange_tx_rate: 0.0000183
+    options_exchange_tx_rate: 0.0003553
+    sebi_turnover_rate: 0.000001
+    futures_stamp_duty_buy_rate: 0.00002
+    options_stamp_duty_buy_rate: 0.00003
+    gst_rate: 0.18
+    brokerage_flat_per_order_inr: 20.0
+    default_slippage_bps_per_side: 2.0
+    note: "Union Budget / Finance Act 2026 F&O STT revision effective 2026-04-01"

@@ -1,0 +1,42 @@
+schema_version: "2026-12-16.1"
+timezone: "Asia/Kolkata"
+forecast_decision_time_ist: "08:45:00"
+simulated_entry_time_ist: "09:15:00"
+expiry_schedules:
+  - effective_from: "2020-01-01"
+    effective_to: "2025-08-31"
+    weekly_expiry_weekday: 3 # Thursday
+    monthly_expiry_weekday: 3 # Last Thursday
+    holiday_shift: "earlier"
+    note: "Legacy NSE Thursday expiry rule prior to September 2025"
+  - effective_from: "2025-09-01"
+    effective_to: null
+    weekly_expiry_weekday: 1 # Tuesday
+    monthly_expiry_weekday: 1 # Last Tuesday
+    holiday_shift: "earlier"
+    circular: "NSE/FAOP/68747"
+    note: "Tuesday expiry rule; NSE trading holidays shift expiry to preceding trading day"
+session_schedules:
+  - effective_from: "2020-01-01"
+    effective_to: "2026-12-06"
+    market_open_ist: "09:15:00"
+    cash_close_ist: "15:30:00"
+    expiring_index_close_ist: "15:30:00"
+    non_expiring_fno_close_ist: "15:30:00"
+    expiry_settlement_method: "closing_index_30m_weighted_average"
+    expiry_vwap_start_ist: "15:00:00"
+    expiry_vwap_end_ist: "15:30:00"
+    note: "Standard 09:15-15:30 IST derivatives continuous session"
+  - effective_from: "2026-12-07"
+    effective_to: null
+    market_open_ist: "09:15:00"
+    cash_close_ist: "15:30:00"
+    cash_cas_start_ist: "15:30:00"
+    cash_cas_end_ist: "15:40:00"
+    expiring_index_close_ist: "15:30:00"
+    non_expiring_fno_close_ist: "15:45:00"
+    expiry_settlement_method: "constituents_30m_vwap"
+    expiry_vwap_start_ist: "15:00:00"
+    expiry_vwap_end_ist: "15:30:00"
+    circular: "SEBI/HO/47/11/11(3)2025-MRD-POD2/I/23843/2026"
+    note: "Expiring index contracts stop 15:30 IST (settle on 15:00-15:30 constituent VWAP); others trade to 15:45 IST"
