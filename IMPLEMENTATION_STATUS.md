@@ -22,11 +22,12 @@
   - `signals/engine.py`: Produces `BUY_CE`, `BUY_PE`, or fail-closed `NO_TRADE` with Entry, SL, T1, T2, `P(T1<SL)`, dated charges, invalidation rules, and liquidity/spread/stale/calibration gates.
   - `backtest/engine.py`: Executable Ask entry / Bid exit, conservative SL-first intrabar conflict handling, dated NSE/SEBI charges, 95% Wilson CI, and `horizon`/`regime`/`rule_period`/`expiry` breakdowns.
   - `paper/ledger.py`: Stop-loss + `3%`/`5%` gap stress lot sizing, daily loss limits, and kill switch.
-- **FastAPI REST + WebSocket (`src/nifty_fno/api/main.py`):** Section 15 endpoints + `/ws/live` + explicit `data_mode` (`LIVE` / `REPLAY` / `DEMO`) + Render Docker packaging (`Dockerfile` + `render.yaml` service `quantx-nifty-fno` + Vercel CORS regex).
+- **FastAPI REST + WebSocket (`src/nifty_fno/api/main.py`):** Section 15 endpoints + `POST /api/chat` (strict prediction-only AI assistant via `chat/assistant.py`) + `/ws/live` + explicit `data_mode` (`LIVE` / `REPLAY` / `DEMO`) + Render Docker packaging (`Dockerfile` + `render.yaml` service `quantx-nifty-fno` + Vercel CORS regex).
 
 ### Frontend Terminal & Vercel Bridge (`apps/web/`)
-- **Next.js API Bridge (`src/app/api/fno/[...path]/route.ts`, `src/lib/fno-vercel-engine.ts`):** Proxies to `FNO_API_URL` / `NEXT_PUBLIC_FNO_API_URL` when configured, and otherwise runs live Vercel-compatible NIFTY spot, India VIX, heavyweight constituent breadth, global cues, Black-76 Greeks/scenarios, Groww option chain (when `GROWW_API_KEY` is set), and live technical indicators while failing closed (`NO_TRADE` / unavailable notices) for Python ML & backtesting routes.
-- All 9 routes built under `FnoShell`:
+- **Next.js API Bridge (`src/app/api/fno/[...path]/route.ts`, `src/lib/fno-vercel-engine.ts`, `src/lib/fno-chat-engine.ts`):** Proxies to `FNO_API_URL` / `NEXT_PUBLIC_FNO_API_URL` when configured, and otherwise runs live Vercel-compatible NIFTY spot, India VIX, heavyweight constituent breadth, global cues, Black-76 Greeks/scenarios, Groww/NSE `option-chain-v3` live option chains, live technical indicators, and grounded `/api/chat` replies while failing closed (`NO_TRADE` / `UNAVAILABLE_NO_PREDICTIONS`) when Python ML predictions are unattached.
+- **All 10 F&O routes built under `FnoShell` (plus floating Prediction Bot drawer):**
+  1–9 core analytics tabs + `/fno/chat` (`Prediction Bot`, [ModelPredictionChat.tsx](file:///c:/Users/arshg/OneDrive/Desktop/stockPredictor/apps/web/src/components/fno/ModelPredictionChat.tsx)).
 1. `/fno` — Market Overview
 2. `/fno/chain` — Options Chain
 3. `/fno/predictions` — 9-Horizon AI Predictions
@@ -68,9 +69,11 @@ Read-only adapters are implemented and verified with mocked HTTP responses, awai
 ## 5. Verification Ledger & How to Run
 
 ### Verified Checks (Observed Results)
-1. **Backend Test Suite:** `cd services\nifty-fno; python -m pytest -v` → **36 passed** (`0 failed`, `54.41s`), covering dated NSE/SEBI rules, holidays, read-only broker adapters, 20 SQLAlchemy tables, TimescaleDB DDL, Parquet/Redis/stream quality, Black-76/BSM parity, zero-lookahead feature deletion invariance, 9-horizon purged walk-forward ML models, hand-calculated charges, fail-closed signal gates, paper gap-stress limits, Ask/Bid backtester, and all FastAPI REST + WebSocket routes.
-2. **Frontend Production Build & Strict Type Check:** `cd apps\web; npm run build` → **Exited with code 0** (`49s`, compiled cleanly, all 26 routes including `/api/fno/[...path]` and all 9 `/fno/*` pages built under strict TypeScript checking).
-3. **Local Next.js Live Fallback Browser Verification:** Verified all 9 routes (`/fno`, `/fno/chain`, `/fno/predictions`, `/fno/signals`, `/fno/technicals`, `/fno/volatility`, `/fno/backtesting`, `/fno/models`, `/fno/data-health`) via headless browser at `http://127.0.0.1:3000/fno*` without Python `:8000` running, confirming live NIFTY/VIX/breadth/technicals/Black-76 rendering and fail-closed ML banners prior to final CSS overflow-wrap adjustment (followed by passing `npm run build`).
+1. **Backend Test Suite:** `cd services\nifty-fno; python -m pytest -v` → **39 passed** (`0 failed`, `26.80s`), including grounded prediction-only chatbot tests (`test_phase8_prediction_chatbot.py`: horizon grounding, prompt-injection/out-of-scope refusal, and fail-closed `UNAVAILABLE_NO_PREDICTIONS`).
+2. **Frontend Production Build & Strict Type Check:** `cd apps\web; npm run build` → **Exited with code 0** (`42s`, compiled cleanly, all 27 routes including `/api/fno/[...path]` and `/fno/chat` built under strict TypeScript checking).
+3. **Live Browser Verification:**
+   - Verified `https://stock-predictor-quantx.vercel.app/fno/chain` & `/fno/volatility` rendering live NIFTY spot (`25675.70`), India VIX (`14.54`), and **34 strikes** from `LIVE_NSE_OPTION_CHAIN_V3`.
+   - Verified local `/fno/chat` & floating `Prediction Bot` drawer on `/fno/chain` against FastAPI + Next.js (`127.0.0.1:3000`), confirming `DETERMINISTIC_GROUNDED` responses with citation chips and `REFUSED_OUT_OF_SCOPE` blocking (prior to final compact drawer `max-height` clamp verified by `npm run build`).
 
 ### Local Run Commands
 ```powershell

@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ReactNode, useEffect, useState } from 'react';
+import { Bot, X } from 'lucide-react';
 import { fetchFnoJson, FnoOverviewResponse, getFnoWsUrl } from '@/lib/fno-api';
+import { ModelPredictionChat } from '@/components/fno/ModelPredictionChat';
 
 const FNO_TABS = [
   { href: '/fno', label: 'Market Overview' },
@@ -15,12 +17,14 @@ const FNO_TABS = [
   { href: '/fno/backtesting', label: 'Backtesting' },
   { href: '/fno/models', label: 'Model Performance' },
   { href: '/fno/data-health', label: 'Data Health' },
+  { href: '/fno/chat', label: 'Prediction Bot' },
 ];
 
 export function FnoShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [wsState, setWsState] = useState<'CONNECTING' | 'CONNECTED' | 'HTTP_POLLING'>('CONNECTING');
   const [liveBadge, setLiveBadge] = useState<{ mode?: string; spot?: number; time?: string }>({});
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -143,6 +147,37 @@ export function FnoShell({ children }: { children: ReactNode }) {
       <footer className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-4 py-2.5 text-[11px] text-slate-500">
         Risk Disclaimer: Outputs reflect calibrated statistical models and point-in-time historical archives. Past or simulated backtest results do not guarantee future returns. No real broker orders are placed by this platform.
       </footer>
+
+      {pathname !== '/fno/chat' && (
+        <div className="fixed bottom-5 right-5 z-40">
+          {chatOpen ? (
+            <div className="flex max-h-[calc(100vh-2.5rem)] w-[26rem] max-w-[calc(100vw-2.5rem)] flex-col shadow-2xl">
+              <div className="mb-1 flex shrink-0 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(false)}
+                  aria-label="Close prediction assistant"
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" /> Close
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <ModelPredictionChat compact />
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-sky-500/40 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-sky-200 shadow-lg hover:bg-slate-900"
+            >
+              <Bot className="h-4 w-4 text-sky-400" />
+              Prediction Bot
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

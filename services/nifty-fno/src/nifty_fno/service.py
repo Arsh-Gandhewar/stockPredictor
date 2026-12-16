@@ -22,6 +22,7 @@ from nifty_fno.analytics import (
 from nifty_fno.analytics.breadth import ConstituentTickInput
 from nifty_fno.backtest import HistoricalOptionBar, OptionsBacktestEngine, SimulatedOptionSignal
 from nifty_fno.calendar_rules import NSEExpiryCalendar
+from nifty_fno.chat import ModelPredictionChatbot
 from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.db.session import create_db_engine, init_db
 from nifty_fno.loaders.events_loader import load_dated_macro_events
@@ -66,6 +67,10 @@ class PlatformOrchestrator:
         self.paper_ledger = PaperTradingLedger(rules=self.rules)
         self.backtest_engine = OptionsBacktestEngine(rules=self.rules)
         self.news_analyzer = FinancialNewsAnalyzer(enable_finbert=False)
+        self.chatbot = ModelPredictionChatbot(
+            gemini_api_key=settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None,
+            gemini_model=settings.gemini_model,
+        )
 
         self._candles_df = self._bootstrap_historical_candles()
         self._indicators_df = compute_technical_indicators(self._candles_df)
@@ -692,3 +697,17 @@ class PlatformOrchestrator:
             "unavailable_feeds": ["GIFT NIFTY (NSE IX commercial license)", "Multi-year historical 1m option chain archive"],
             "limitations": m.limitations,
         }
+
+    def answer_prediction_question(self, *, question: str, horizon_hint: Optional[str] = None) -> dict[str, Any]:
+        """Answer user questions strictly grounded in live QuantX NIFTY 50 model outputs."""
+        preds, sigs = self.get_predictions_and_signals()
+        context = {
+            "overview": self.get_market_overview(),
+            "chain": self.get_options_chain_payload(),
+            "volatility": self.get_volatility_payload(),
+            "predictions": preds,
+            "signals": sigs,
+            "performance": self.get_model_performance_payload(),
+            "backtest": self.get_backtesting_summary(),
+        }
+        return self.chatbot.answer(question=question, context=context, horizon_hint=horizon_hint).to_dict()

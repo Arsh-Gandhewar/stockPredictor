@@ -37,6 +37,11 @@ class KillSwitchRequest(BaseModel):
     reason: str = "Manual operator toggle"
 
 
+class ChatQueryRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=1000)
+    horizon: Optional[str] = Field(default=None)
+
+
 def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
     settings = custom_settings or get_settings()
     orch = PlatformOrchestrator(settings)
@@ -291,6 +296,12 @@ def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
             "kill_switch_active": orch.paper_ledger.kill_switch_active,
             "reason": orch.paper_ledger.kill_switch_reason,
         }
+
+    # ── Grounded Model-Only Prediction Chatbot ───────────────────────────────
+    @app.post("/api/chat")
+    def api_prediction_chat(req: ChatQueryRequest) -> dict[str, object]:
+        rate_limiter.acquire()
+        return orch.answer_prediction_question(question=req.question, horizon_hint=req.horizon)
 
     # ── WebSocket Live Updates Hub ───────────────────────────────────────────
     @app.websocket("/ws/live")

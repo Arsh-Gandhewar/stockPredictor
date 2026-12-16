@@ -68,6 +68,8 @@ class AppSettings(BaseSettings):
 
     twelve_data_api_key: Optional[SecretStr] = Field(default=None)
     huggingface_finbert_model: str = Field(default="ProsusAI/finbert")
+    gemini_api_key: Optional[SecretStr] = Field(default=None)
+    gemini_model: str = Field(default="gemini-2.5-flash")
 
     def safe_summary(self) -> dict[str, object]:
         """Return non-sensitive diagnostic summary (credentials strictly masked)."""

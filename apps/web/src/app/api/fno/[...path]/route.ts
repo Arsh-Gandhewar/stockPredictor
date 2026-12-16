@@ -15,17 +15,18 @@ async function dispatch(request: NextRequest, paramsPromise: Promise<{ path: str
   const subPath = '/' + (path || []).join('/');
   const upstreamBase = getConfiguredBackendUrl();
 
+  const rawBody = request.method === 'POST' ? await request.text() : undefined;
+
   if (upstreamBase) {
     try {
       const targetUrl = `${upstreamBase}${subPath}${request.nextUrl.search}`;
-      const body = request.method === 'POST' ? await request.text() : undefined;
       const upstreamRes = await fetch(targetUrl, {
         method: request.method,
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        body,
+        body: rawBody,
         cache: 'no-store',
         signal: AbortSignal.timeout(18000),
       });
@@ -48,7 +49,16 @@ async function dispatch(request: NextRequest, paramsPromise: Promise<{ path: str
     }
   }
 
-  const result = await handleVercelFnoRequest(subPath, request.nextUrl.searchParams, request.method);
+  let parsedBody: Record<string, unknown> | undefined;
+  if (rawBody) {
+    try {
+      parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+    }
+  }
+
+  const result = await handleVercelFnoRequest(subPath, request.nextUrl.searchParams, request.method, parsedBody);
   return NextResponse.json(result.body, {
     status: result.status,
     headers: {

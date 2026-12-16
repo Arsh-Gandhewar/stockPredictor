@@ -1,4 +1,5 @@
 import { fetchGrowwQuote } from '@/lib/groww';
+import { answerFromModelContextOnly } from '@/lib/fno-chat-engine';
 
 export interface OhlcBar {
   time: number;
@@ -807,10 +808,41 @@ const VERIFIED_SOURCES_MATRIX = {
   },
 };
 
-export async function handleVercelFnoRequest(apiPath: string, searchParams: URLSearchParams, method: string) {
+export async function handleVercelFnoRequest(
+  apiPath: string,
+  searchParams: URLSearchParams,
+  method: string,
+  body?: Record<string, unknown>
+): Promise<{ status: number; body: Record<string, unknown> }> {
   const todayIst = getIstDateString();
   const expiryDate = resolveUpcomingTuesdayExpiry(todayIst);
   const asOfIst = getIstIsoTimestamp();
+
+  if (apiPath === '/api/chat' && method === 'POST') {
+    const question = typeof body?.question === 'string' ? body.question.trim() : '';
+    const horizonHint = typeof body?.horizon === 'string' ? body.horizon : null;
+    if (!question) {
+      return { status: 400, body: { error: 'Question must be a non-empty string.' } };
+    }
+    const [ovRes, chRes, volRes, sigRes] = await Promise.all([
+      handleVercelFnoRequest('/api/market/overview', new URLSearchParams(), 'GET'),
+      handleVercelFnoRequest('/api/options/chain', new URLSearchParams(), 'GET'),
+      handleVercelFnoRequest('/api/options/volatility', new URLSearchParams(), 'GET'),
+      handleVercelFnoRequest('/api/signals', new URLSearchParams(), 'GET'),
+    ]);
+    const sigBody = sigRes.body as { signals?: Array<Record<string, unknown>> };
+    const chatRes = await answerFromModelContextOnly({
+      question,
+      horizonHint,
+      overview: ovRes.body,
+      chain: chRes.body,
+      volatility: volRes.body,
+      predictions: [],
+      signals: Array.isArray(sigBody.signals) ? sigBody.signals : [],
+      mlServiceConnected: false,
+    });
+    return { status: 200, body: chatRes as unknown as Record<string, unknown> };
+  }
 
   if (apiPath === '/api/v1/sources') {
     return { status: 200, body: VERIFIED_SOURCES_MATRIX };
