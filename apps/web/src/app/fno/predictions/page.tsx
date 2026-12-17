@@ -56,8 +56,14 @@ export default function FnoAiPredictionsPage() {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-      {preds.map((p) => (
+    <div className="space-y-4">
+      {notice && (
+        <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 px-4 py-2 text-xs text-sky-200">
+          {notice}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {preds.map((p) => (
         <div key={p.prediction_id} className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
@@ -109,6 +115,7 @@ export default function FnoAiPredictionsPage() {
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }
