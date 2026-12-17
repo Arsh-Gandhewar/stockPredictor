@@ -46,7 +46,7 @@ export default function FnoAiPredictionsPage() {
   }, []);
 
   if (error) return <div className="rounded border border-rose-500/40 p-4 text-sm text-rose-200">{error}</div>;
-  if (!loaded) return <div className="rounded-lg border border-slate-800 bg-slate-950 p-6 text-sm text-slate-400">Loading 9-horizon AI predictions...</div>;
+  if (!loaded) return <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">Loading 9-horizon AI predictions...</div>;
   if (preds.length === 0) {
     return (
       <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-5 text-xs text-amber-200">
@@ -58,19 +58,19 @@ export default function FnoAiPredictionsPage() {
   return (
     <div className="space-y-4">
       {notice && (
-        <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 px-4 py-2 text-xs text-sky-200">
+        <p className="text-xs text-muted-foreground">
           {notice}
-        </div>
+        </p>
       )}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {preds.map((p) => (
-        <div key={p.prediction_id} className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-3">
+        <div key={p.prediction_id} className="rounded-lg border border-border bg-card p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
               <div className="text-sm font-semibold text-white">Horizon: {p.horizon.toUpperCase()}</div>
-              <div className="text-[11px] text-slate-400">{p.holding_label}</div>
+              <div className="text-[11px] text-muted-foreground">{p.holding_label}</div>
             </div>
-            <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-mono text-slate-300">
+            <span className="rounded border border-border bg-secondary px-2 py-0.5 text-[11px] font-mono text-foreground/85">
               {p.regime}
             </span>
           </div>
@@ -80,9 +80,9 @@ export default function FnoAiPredictionsPage() {
               <div className="text-[10px] text-emerald-400">BULLISH</div>
               <div className="mt-0.5 font-semibold text-white">{(p.prob_up * 100).toFixed(1)}%</div>
             </div>
-            <div className="rounded bg-slate-900 border border-slate-800 p-2">
-              <div className="text-[10px] text-slate-400">SIDEWAYS</div>
-              <div className="mt-0.5 font-semibold text-slate-200">{(p.prob_sideways * 100).toFixed(1)}%</div>
+            <div className="rounded bg-secondary border border-border p-2">
+              <div className="text-[10px] text-muted-foreground">SIDEWAYS</div>
+              <div className="mt-0.5 font-semibold text-foreground">{(p.prob_sideways * 100).toFixed(1)}%</div>
             </div>
             <div className="rounded bg-rose-950/30 border border-rose-900/50 p-2">
               <div className="text-[10px] text-rose-400">BEARISH</div>
@@ -90,26 +90,26 @@ export default function FnoAiPredictionsPage() {
             </div>
           </div>
 
-          <div className="space-y-1 text-xs font-mono tabular-nums text-slate-300">
+          <div className="space-y-1 text-xs font-mono tabular-nums text-foreground/85">
             <div className="flex justify-between">
-              <span className="text-slate-400">Expected Move:</span>
+              <span className="text-muted-foreground">Expected Move:</span>
               <span>{(p.expected_return * 100).toFixed(2)}%</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Expected Range:</span>
+              <span className="text-muted-foreground">Expected Range:</span>
               <span>±{p.expected_range_pts.toFixed(1)} pts ({(p.expected_range_pct * 100).toFixed(2)}%)</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Vol Forecast:</span>
+              <span className="text-muted-foreground">Vol Forecast:</span>
               <span>{(p.volatility_forecast * 100).toFixed(1)}% ann.</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Calibrated Confidence:</span>
+              <span className="text-muted-foreground">Calibrated Confidence:</span>
               <span>{(p.confidence * 100).toFixed(1)}%</span>
             </div>
           </div>
 
-          <div className="border-t border-slate-800 pt-2 text-[10px] font-mono text-slate-500">
+          <div className="border-t border-border pt-2 text-[10px] font-mono text-muted-foreground">
             <div>Model: {p.model_version}</div>
             <div>Timestamp: {p.decision_time}</div>
           </div>

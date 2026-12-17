@@ -61,7 +61,7 @@ export default function FnoModelPerformancePage() {
     return <div className="rounded-lg border border-rose-500/40 bg-rose-950/20 p-4 text-sm text-rose-200">{error}</div>;
   }
   if (!data) {
-    return <div className="rounded-lg border border-slate-800 bg-slate-950 p-6 text-sm text-slate-400">Loading MLflow model versions, calibration scores &amp; PSI drift...</div>;
+    return <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">Loading MLflow model versions, calibration scores &amp; PSI drift...</div>;
   }
 
   const activeModel = data.models.find((m) => m.horizon === selectedHorizon) ?? data.models[0];
@@ -89,8 +89,8 @@ export default function FnoModelPerformancePage() {
       {/* Drift & Status Header */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3 font-mono tabular-nums">
         {Object.entries(data.feature_drift_psi).map(([feat, psi]) => (
-          <div key={feat} className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-            <div className="text-[11px] uppercase text-slate-400">Feature Drift PSI ({feat})</div>
+          <div key={feat} className="rounded-lg border border-border bg-card p-3">
+            <div className="text-[11px] uppercase text-muted-foreground">Feature Drift PSI ({feat})</div>
             <div className="mt-1 flex items-baseline justify-between">
               <span className="text-lg font-semibold text-white">{psi.toFixed(4)}</span>
               <span
@@ -107,29 +107,29 @@ export default function FnoModelPerformancePage() {
             </div>
           </div>
         ))}
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Horizon Pipelines Active</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Horizon Pipelines Active</div>
           <div className="mt-1 text-lg font-semibold text-white">{data.models.length} / 9</div>
-          <div className="text-[10px] text-slate-400">Purged walk-forward + Isotonic calibration</div>
+          <div className="text-[10px] text-muted-foreground">Purged walk-forward + Isotonic calibration</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Guardrail Rejections</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Guardrail Rejections</div>
           <div className="mt-1 text-lg font-semibold text-white">
             {data.models.filter((m) => m.calibration_degraded || m.suspected_leakage).length} degraded
           </div>
-          <div className="text-[10px] text-slate-400">Fail-closed NO TRADE if ECE/Brier fails</div>
+          <div className="text-[10px] text-muted-foreground">Fail-closed NO TRADE if ECE/Brier fails</div>
         </div>
       </div>
 
       {/* Multi-Horizon Performance Matrix */}
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
+      <div className="rounded-lg border border-border bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-100">Independent Multi-Horizon Model Registry</h2>
-          <span className="text-xs text-slate-400">Click any row to inspect top feature importances</span>
+          <h2 className="text-sm font-semibold text-foreground">Independent Multi-Horizon Model Registry</h2>
+          <span className="text-xs text-muted-foreground">Click any row to inspect top feature importances</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left font-mono text-xs tabular-nums">
-            <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+            <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
               <tr>
                 <th className="py-2 pr-3">Horizon</th>
                 <th className="py-2 pr-3">Model Version</th>
@@ -142,7 +142,7 @@ export default function FnoModelPerformancePage() {
                 <th className="py-2">Calibration Gate</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-border">
               {data.models.map((m) => {
                 const isSelected = m.horizon === activeModel?.horizon;
                 return (
@@ -150,11 +150,11 @@ export default function FnoModelPerformancePage() {
                     key={m.horizon}
                     onClick={() => setSelectedHorizon(m.horizon)}
                     className={`cursor-pointer transition-colors ${
-                      isSelected ? 'bg-slate-900/90' : 'hover:bg-slate-900/40'
+                      isSelected ? 'bg-accent' : 'hover:bg-muted/30'
                     }`}
                   >
                     <td className="py-2 pr-3 font-semibold text-white">{m.horizon.toUpperCase()}</td>
-                    <td className="py-2 pr-3 text-slate-300">{m.model_version}</td>
+                    <td className="py-2 pr-3 text-foreground/85">{m.model_version}</td>
                     <td className="py-2 pr-3">{m.sample_count}</td>
                     <td className="py-2 pr-3">{(m.directional_accuracy * 100).toFixed(1)}%</td>
                     <td className="py-2 pr-3">{m.brier_score.toFixed(4)}</td>
@@ -191,15 +191,15 @@ export default function FnoModelPerformancePage() {
       </div>
 
       {/* Feature Importance Bar Chart for Selected Horizon */}
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
+      <div className="rounded-lg border border-border bg-card p-4">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-100">
+          <h2 className="text-sm font-semibold text-foreground">
             Top Feature Importances — Horizon {activeModel?.horizon.toUpperCase()} ({activeModel?.model_version})
           </h2>
-          <span className="text-xs font-mono text-slate-400">Strictly causal features (known_at &lt;= decision_time)</span>
+          <span className="text-xs font-mono text-muted-foreground">Strictly causal features (known_at &lt;= decision_time)</span>
         </div>
         {importanceData.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-500">
+          <div className="py-8 text-center text-xs text-muted-foreground">
             No tree-split feature importances exported for {activeModel?.model_version}.
           </div>
         ) : (

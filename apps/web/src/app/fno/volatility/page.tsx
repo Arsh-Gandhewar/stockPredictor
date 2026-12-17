@@ -149,7 +149,7 @@ export default function FnoVolatilityPage() {
 
   if (!vol) {
     return (
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-6 text-sm text-slate-400">
+      <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
         Loading volatility surface, OI distribution &amp; Black-76 scenario matrix...
       </div>
     );
@@ -167,32 +167,32 @@ export default function FnoVolatilityPage() {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6 font-mono tabular-nums">
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">India VIX</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">India VIX</div>
           <div className="mt-1 text-lg font-semibold text-white">{fmtNum(vol.india_vix, 2)}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">ATM Implied Vol</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">ATM Implied Vol</div>
           <div className="mt-1 text-lg font-semibold text-white">{fmtPct(vol.atm_iv, 2)}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">OTM IV Skew</div>
-          <div className="mt-1 text-lg font-semibold text-slate-200">{fmtPct(vol.iv_skew_otm, 2)}</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">OTM IV Skew</div>
+          <div className="mt-1 text-lg font-semibold text-foreground">{fmtPct(vol.iv_skew_otm, 2)}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">PCR (OI)</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">PCR (OI)</div>
           <div className="mt-1 text-lg font-semibold text-white">{fmtNum(vol.pcr_oi, 3)}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">ATM Straddle</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">ATM Straddle</div>
           <div className="mt-1 text-lg font-semibold text-white">
             {vol.atm_straddle !== null ? `Rs ${vol.atm_straddle.toFixed(2)}` : 'UNAVAILABLE'}
           </div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Vol Regime</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Vol Regime</div>
           <div className="mt-1 break-all text-xs font-semibold text-cyan-300">{vol.forecasts.vol_regime_signal}</div>
-          <div className="text-[10px] text-slate-400">
+          <div className="text-[10px] text-muted-foreground">
             Tail prob: {fmtPct(vol.forecasts.tail_move_probability, 1)}
           </div>
         </div>
@@ -200,14 +200,14 @@ export default function FnoVolatilityPage() {
 
       {/* OI Distribution Chart + Volatility Model Comparison */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 lg:col-span-2">
+        <div className="rounded-lg border border-border bg-card p-4 lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-100">Strike-Wise Call vs Put Open Interest</h2>
-            <span className="text-[11px] font-mono text-slate-400">As of {vol.as_of_ist}</span>
+            <h2 className="text-sm font-semibold text-foreground">Strike-Wise Call vs Put Open Interest</h2>
+            <span className="text-[11px] font-mono text-muted-foreground">As of {vol.as_of_ist}</span>
           </div>
           <div className="h-72 w-full">
             {vol.oi_distribution.length === 0 ? (
-              <div className="flex h-full items-center justify-center rounded border border-slate-800/80 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
+              <div className="flex h-full items-center justify-center rounded border border-border bg-muted/30 p-6 text-center text-xs text-muted-foreground">
                 Option-chain strike OI unavailable without active F&amp;O broker key (`GROWW_API_KEY`) or connected Python engine (`FNO_API_URL`). Range-based Realized Volatility &amp; Black-76 Scenario Stress Matrices below reflect live spot &amp; India VIX.
               </div>
             ) : (
@@ -229,51 +229,51 @@ export default function FnoVolatilityPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-3 font-mono text-xs tabular-nums">
-          <h2 className="font-sans text-sm font-semibold text-slate-100">
+        <div className="rounded-lg border border-border bg-card p-4 space-y-3 font-mono text-xs tabular-nums">
+          <h2 className="font-sans text-sm font-semibold text-foreground">
             Realized vs Forecasted Volatility
           </h2>
-          <div className="space-y-1.5 border-b border-slate-800 pb-3">
-            <div className="text-[11px] uppercase text-slate-400">Range-Based Realized (Annualized)</div>
+          <div className="space-y-1.5 border-b border-border pb-3">
+            <div className="text-[11px] uppercase text-muted-foreground">Range-Based Realized (Annualized)</div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Close-to-Close</span>
-              <span className="text-slate-200">{fmtPct(vol.realized_vol.close_to_close)}</span>
+              <span className="text-muted-foreground">Close-to-Close</span>
+              <span className="text-foreground">{fmtPct(vol.realized_vol.close_to_close)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Parkinson</span>
-              <span className="text-slate-200">{fmtPct(vol.realized_vol.parkinson)}</span>
+              <span className="text-muted-foreground">Parkinson</span>
+              <span className="text-foreground">{fmtPct(vol.realized_vol.parkinson)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Garman-Klass</span>
-              <span className="text-slate-200">{fmtPct(vol.realized_vol.garman_klass)}</span>
+              <span className="text-muted-foreground">Garman-Klass</span>
+              <span className="text-foreground">{fmtPct(vol.realized_vol.garman_klass)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Yang-Zhang</span>
-              <span className="text-slate-200">{fmtPct(vol.realized_vol.yang_zhang)}</span>
+              <span className="text-muted-foreground">Yang-Zhang</span>
+              <span className="text-foreground">{fmtPct(vol.realized_vol.yang_zhang)}</span>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[11px] uppercase text-slate-400">Model C Forecasts</div>
+            <div className="text-[11px] uppercase text-muted-foreground">Model C Forecasts</div>
             <div className="flex justify-between">
-              <span className="text-slate-400">GARCH(1,1)</span>
-              <span className="text-slate-200">{fmtPct(vol.forecasts.garch_annual_vol)}</span>
+              <span className="text-muted-foreground">GARCH(1,1)</span>
+              <span className="text-foreground">{fmtPct(vol.forecasts.garch_annual_vol)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">EGARCH(1,1)</span>
-              <span className="text-slate-200">{fmtPct(vol.forecasts.egarch_annual_vol)}</span>
+              <span className="text-muted-foreground">EGARCH(1,1)</span>
+              <span className="text-foreground">{fmtPct(vol.forecasts.egarch_annual_vol)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">HAR-RV (OLS)</span>
-              <span className="text-slate-200">{fmtPct(vol.forecasts.har_rv_annual_vol)}</span>
+              <span className="text-muted-foreground">HAR-RV (OLS)</span>
+              <span className="text-foreground">{fmtPct(vol.forecasts.har_rv_annual_vol)}</span>
             </div>
             <div className="flex justify-between font-semibold text-cyan-300">
               <span>Blended Vol Forecast</span>
               <span>{fmtPct(vol.forecasts.blended_annual_vol)}</span>
             </div>
-            <div className="flex justify-between pt-1 border-t border-slate-800 text-[11px]">
-              <span className="text-slate-400">LGBM Quantile Range</span>
-              <span className="text-slate-200">
+            <div className="flex justify-between pt-1 border-t border-border text-[11px]">
+              <span className="text-muted-foreground">LGBM Quantile Range</span>
+              <span className="text-foreground">
                 P10 {fmtPct(vol.forecasts.quantile_range_p10, 2)} / P50 {fmtPct(vol.forecasts.quantile_range_p50, 2)} / P90 {fmtPct(vol.forecasts.quantile_range_p90, 2)}
               </span>
             </div>
@@ -282,13 +282,13 @@ export default function FnoVolatilityPage() {
       </div>
 
       {/* Black-76 Greeks & Stress Scenario Matrix */}
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-4">
+      <div className="rounded-lg border border-border bg-card p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">
+            <h2 className="text-sm font-semibold text-foreground">
               Black-76 Greeks Benchmark &amp; Premium Scenario Matrix
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               Evaluates model price against quoted bid/ask midpoint and recomputes future premium under spot, IV &amp; time shifts.
             </p>
           </div>
@@ -296,7 +296,7 @@ export default function FnoVolatilityPage() {
             <select
               value={optType}
               onChange={(e) => setOptType(e.target.value as 'CE' | 'PE')}
-              className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
+              className="rounded border border-border bg-secondary px-2.5 py-1.5 text-foreground"
             >
               <option value="CE">CE (Call)</option>
               <option value="PE">PE (Put)</option>
@@ -304,7 +304,7 @@ export default function FnoVolatilityPage() {
             <select
               value={selectedStrike}
               onChange={(e) => setSelectedStrike(e.target.value ? Number(e.target.value) : '')}
-              className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
+              className="rounded border border-border bg-secondary px-2.5 py-1.5 text-foreground"
             >
               {strikes.map((s) => (
                 <option key={s} value={s}>
@@ -318,39 +318,39 @@ export default function FnoVolatilityPage() {
         {greeks && (
           <>
             <div className="grid grid-cols-2 gap-2 md:grid-cols-6 font-mono text-xs tabular-nums">
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] text-slate-400">Contract ({greeks.greeks.moneyness_label})</div>
+              <div className="rounded border border-border bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Contract ({greeks.greeks.moneyness_label})</div>
                 <div className="mt-0.5 font-semibold text-white">
                   {greeks.strike} {greeks.option_type} ({greeks.dte_days.toFixed(1)}d)
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] text-slate-400">Delta / Gamma</div>
+              <div className="rounded border border-border bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Delta / Gamma</div>
                 <div className="mt-0.5 font-semibold text-white">
                   {greeks.greeks.delta.toFixed(3)} / {greeks.greeks.gamma.toFixed(5)}
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] text-slate-400">Theta /day &amp; Vega 1%</div>
+              <div className="rounded border border-border bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Theta /day &amp; Vega 1%</div>
                 <div className="mt-0.5 font-semibold text-white">
                   {greeks.greeks.theta_daily.toFixed(2)} / {greeks.greeks.vega_1pct.toFixed(2)}
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] text-slate-400">Theo vs Market Mid</div>
+              <div className="rounded border border-border bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Theo vs Market Mid</div>
                 <div className="mt-0.5 font-semibold text-white">
                   {fmtNum(greeks.benchmark_vs_market.theoretical_price)} vs {fmtNum(greeks.benchmark_vs_market.market_mid)}
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] text-slate-400">Bid/Ask Spread</div>
-                <div className="mt-0.5 font-semibold text-slate-200">
+              <div className="rounded border border-border bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Bid/Ask Spread</div>
+                <div className="mt-0.5 font-semibold text-foreground">
                   {fmtNum(greeks.benchmark_vs_market.bid_ask_spread)}
                 </div>
               </div>
-              <div className="rounded border border-slate-800 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] text-slate-400">Model Mispricing</div>
-                <div className="mt-0.5 font-semibold text-slate-200">
+              <div className="rounded border border-border bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Model Mispricing</div>
+                <div className="mt-0.5 font-semibold text-foreground">
                   {fmtPct(greeks.benchmark_vs_market.rel_mispricing_pct, 2)}
                 </div>
               </div>
@@ -358,7 +358,7 @@ export default function FnoVolatilityPage() {
 
             <div className="overflow-x-auto">
               <table className="w-full text-left font-mono text-xs tabular-nums">
-                <thead className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
+                <thead className="border-b border-border text-[11px] uppercase text-muted-foreground">
                   <tr>
                     <th className="py-2 pr-3">Spot Shift</th>
                     <th className="py-2 pr-3">IV Shift</th>
@@ -370,9 +370,9 @@ export default function FnoVolatilityPage() {
                     <th className="py-2">Return %</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-border">
                   {greeks.scenarios.slice(0, 12).map((sc, i) => (
-                    <tr key={i} className="hover:bg-slate-900/50">
+                    <tr key={i} className="hover:bg-muted/30">
                       <td className="py-1.5 pr-3">{(sc.spot_shift_pct * 100).toFixed(2)}%</td>
                       <td className="py-1.5 pr-3">{(sc.iv_shift_abs * 100).toFixed(1)} vol pts</td>
                       <td className="py-1.5 pr-3">{sc.hours_elapsed}h</td>

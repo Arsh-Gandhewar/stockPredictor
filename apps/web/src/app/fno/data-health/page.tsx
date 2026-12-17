@@ -62,7 +62,7 @@ export default function FnoDataHealthPage() {
     return <div className="rounded-lg border border-rose-500/40 bg-rose-950/20 p-4 text-sm text-rose-200">{error}</div>;
   }
   if (!health) {
-    return <div className="rounded-lg border border-slate-800 bg-slate-950 p-6 text-sm text-slate-400">Probing feed health, TimescaleDB/SQLite store &amp; Redis cache...</div>;
+    return <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">Probing feed health, TimescaleDB/SQLite store &amp; Redis cache...</div>;
   }
 
   return (
@@ -83,49 +83,49 @@ export default function FnoDataHealthPage() {
 
       {/* Infrastructure Health Grid */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 font-mono tabular-nums">
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Stream Connection</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Stream Connection</div>
           <div className="mt-1 break-all text-sm font-semibold text-white">{health.connection_state}</div>
-          <div className="text-[10px] text-slate-400">Reconnects: {health.reconnect_count}</div>
+          <div className="text-[10px] text-muted-foreground">Reconnects: {health.reconnect_count}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Database &amp; Cache</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Database &amp; Cache</div>
           <div className="mt-1 break-words text-sm font-semibold text-white uppercase">
             {health.database_backend} / {health.cache_backend}
           </div>
-          <div className="text-[10px] text-slate-400">20 schema tables active</div>
+          <div className="text-[10px] text-muted-foreground">20 schema tables active</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Model Inference</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Model Inference</div>
           <div className="mt-1 break-all text-sm font-semibold text-emerald-300">{health.model_inference_status}</div>
-          <div className="text-[10px] text-slate-400">Missing data: {health.missing_data_pct}%</div>
+          <div className="text-[10px] text-muted-foreground">Missing data: {health.missing_data_pct}%</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Quality Counters</div>
-          <div className="mt-1 text-xs text-slate-200">
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Quality Counters</div>
+          <div className="mt-1 text-xs text-foreground">
             Dupes: {health.duplicates_suppressed} · Out-of-order: {health.out_of_order_events}
           </div>
-          <div className="text-[10px] text-slate-400">Stale quotes: {health.stale_quotes_detected}</div>
+          <div className="text-[10px] text-muted-foreground">Stale quotes: {health.stale_quotes_detected}</div>
         </div>
       </div>
 
       {/* Timestamps & Limitations */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-slate-100">Timestamp Provenance &amp; Missing Feeds</h2>
+        <div className="rounded-lg border border-border bg-card p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Timestamp Provenance &amp; Missing Feeds</h2>
           <div className="space-y-1 font-mono text-xs tabular-nums">
-            <div className="flex justify-between border-b border-slate-800/80 py-1">
-              <span className="text-slate-400">Last Exchange Event (IST)</span>
-              <span className="text-slate-200">{health.last_event_time_ist ?? 'NONE'}</span>
+            <div className="flex justify-between border-b border-border py-1">
+              <span className="text-muted-foreground">Last Exchange Event (IST)</span>
+              <span className="text-foreground">{health.last_event_time_ist ?? 'NONE'}</span>
             </div>
-            <div className="flex justify-between border-b border-slate-800/80 py-1">
-              <span className="text-slate-400">Last Ingestion known_at (IST)</span>
-              <span className="text-slate-200">{health.last_known_at_ist ?? 'NONE'}</span>
+            <div className="flex justify-between border-b border-border py-1">
+              <span className="text-muted-foreground">Last Ingestion known_at (IST)</span>
+              <span className="text-foreground">{health.last_known_at_ist ?? 'NONE'}</span>
             </div>
           </div>
           <div className="pt-2">
             <div className="text-[11px] font-semibold uppercase text-rose-300">Unavailable Feeds</div>
-            <ul className="mt-1 list-disc pl-4 text-xs text-slate-300 space-y-0.5">
+            <ul className="mt-1 list-disc pl-4 text-xs text-foreground/85 space-y-0.5">
               {health.unavailable_feeds.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -133,12 +133,12 @@ export default function FnoDataHealthPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-slate-100">Declared Operational Limitations</h2>
+        <div className="rounded-lg border border-border bg-card p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Declared Operational Limitations</h2>
           {health.limitations.length === 0 ? (
-            <div className="text-xs text-slate-400">No feed limitations reported beyond data-mode flag.</div>
+            <div className="text-xs text-muted-foreground">No feed limitations reported beyond data-mode flag.</div>
           ) : (
-            <ul className="list-disc pl-4 text-xs text-slate-300 space-y-1">
+            <ul className="list-disc pl-4 text-xs text-foreground/85 space-y-1">
               {health.limitations.map((lim) => (
                 <li key={lim}>{lim}</li>
               ))}
@@ -149,14 +149,14 @@ export default function FnoDataHealthPage() {
 
       {/* Verified Data Source Terms Matrix */}
       {sources && (
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
+        <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-100">Official Provider Terms &amp; Coverage Matrix</h2>
-            <span className="text-[11px] font-mono text-slate-400">Verified: {sources.verified_date}</span>
+            <h2 className="text-sm font-semibold text-foreground">Official Provider Terms &amp; Coverage Matrix</h2>
+            <span className="text-[11px] font-mono text-muted-foreground">Verified: {sources.verified_date}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-400 font-mono">
+              <thead className="border-b border-border text-[10px] uppercase text-muted-foreground font-mono">
                 <tr>
                   <th className="py-2 pr-3">Source</th>
                   <th className="py-2 pr-3">Terms &amp; Rate Caps</th>
@@ -164,14 +164,14 @@ export default function FnoDataHealthPage() {
                   <th className="py-2">Unavailable / Gated</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-border">
                 {Object.entries(sources.sources).map(([key, src]) => (
                   <tr key={key} className="align-top">
-                    <td className="py-2 pr-3 font-mono text-slate-200">
+                    <td className="py-2 pr-3 font-mono text-foreground">
                       <div>{key}</div>
-                      <div className="text-[10px] text-slate-500 break-all">{src.url}</div>
+                      <div className="text-[10px] text-muted-foreground break-all">{src.url}</div>
                     </td>
-                    <td className="py-2 pr-3 text-slate-300 max-w-xs">{src.terms}</td>
+                    <td className="py-2 pr-3 text-foreground/85 max-w-xs">{src.terms}</td>
                     <td className="py-2 pr-3 font-mono text-[11px] text-emerald-300">
                       {src.available.join(', ')}
                     </td>

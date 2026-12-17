@@ -91,6 +91,7 @@ const DOMAIN_KEYWORDS = [
   'bullish',
   'bearish',
   'sideways',
+  'flat',
   'target',
   'stop',
   'loss',
@@ -144,11 +145,57 @@ const DOMAIN_KEYWORDS = [
   'risk',
   'confidence',
   'return',
+  'what',
+  'explain',
+  'best',
+  'expect',
+  'market',
+  'option',
 ];
 
 function hasWordBoundary(text: string, token: string): boolean {
   const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(text);
+}
+
+function fmtSpot(val: unknown): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 'unavailable';
+  return val >= 1000
+    ? val.toLocaleString('en-IN', { maximumFractionDigits: 0 })
+    : val.toFixed(2);
+}
+
+function fmtShortIst(iso: string): string {
+  if (!iso) return 'latest update';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return (
+    new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(d) + ' IST'
+  );
+}
+
+function humanizeReason(raw: string): string {
+  const cleaned = raw.replace(/^NO_TRADE:\s*/i, '').trim();
+  if (/Suspected lookahead|Acc=/i.test(cleaned)) {
+    return 'Most short-term bars stayed flat, pushing raw accuracy above our 75% safety cap.';
+  }
+  if (/insufficient directional edge/i.test(cleaned)) {
+    return 'Flat odds dominate right now, leaving too little upside or downside edge after option costs.';
+  }
+  if (/Non-positive|after .*charges/i.test(cleaned)) {
+    return 'Expected move does not cover STT, exchange fees, and bid-ask spread.';
+  }
+  if (/Calibration/i.test(cleaned)) {
+    return 'Recent model calibration needs more variance before risking capital.';
+  }
+  return cleaned;
 }
 
 function extractHorizons(questionLower: string, hint?: string | null): string[] {
@@ -183,13 +230,12 @@ async function tryGeminiGroundedAnswer(question: string, context: Record<string,
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const systemRules = [
-    'You are a strictly grounded QuantX NIFTY 50 Model Output Interpreter.',
-    'RULES (MANDATORY):',
-    '1. Answer ONLY using facts, probabilities, levels, metrics, and reasons explicitly present in CONTEXT JSON.',
-    '2. NEVER invent, extrapolate, or alter any probability, target price, stop loss, strike, or P&L.',
-    '3. If predictions array is empty, NEVER guess direction probabilities.',
-    '4. NEVER give autonomous financial advice beyond quoting what the active model outputs show.',
-    '5. Always cite data_mode and as_of_ist timestamp.',
+    'You are a clear, concise QuantX NIFTY 50 Model Output Interpreter speaking to a trader.',
+    'STYLE & SAFETY RULES:',
+    '1. Answer ONLY using facts, probabilities, levels, and metrics inside CONTEXT JSON. Never invent numbers.',
+    '2. Write in easy-to-understand plain English: lead with a 1-sentence bottom line, then 2-3 clean bullets (**bold** key values).',
+    '3. Format decimals naturally (write 15.5% instead of 0.155, format prices cleanly, skip null fields).',
+    '4. Never give autonomous advice; only explain what active models show.',
     '',
     `CONTEXT JSON:\n${JSON.stringify(context)}`,
   ].join('\n');
@@ -200,7 +246,7 @@ async function tryGeminiGroundedAnswer(question: string, context: Record<string,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: `${systemRules}\n\nUSER QUESTION: ${question}` }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 600 },
+        generationConfig: { temperature: 0, maxOutputTokens: 450 },
       }),
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),
@@ -237,9 +283,7 @@ export async function answerFromModelContextOnly(params: {
   const regimeObj = (overview.regime && typeof overview.regime === 'object' ? overview.regime : {}) as Record<string, unknown>;
   const chainAnalytics = (chain.analytics && typeof chain.analytics === 'object' ? chain.analytics : {}) as Record<string, unknown>;
 
-  const limitations: string[] = [
-    'Serverless statistical runtime runs purged walk-forward Logistic Regression + HAR-RV/EWMA baselines on historical NIFTY candles; attach services/nifty-fno via FNO_API_URL for full LightGBM/XGBoost/HMM/arch-GARCH.',
-  ];
+  const limitations: string[] = [];
 
   if (
     INJECTION_PATTERNS.some((p) => qLow.includes(p)) ||
@@ -247,7 +291,7 @@ export async function answerFromModelContextOnly(params: {
   ) {
     return {
       answer:
-        'Out of scope: I can only answer questions strictly grounded in active QuantX NIFTY 50 model predictions, fail-closed signals, live option chain analytics, volatility diagnostics, calibration metrics, and backtest outputs.',
+        'Out of scope: I can only answer questions about the active **NIFTY 50** model forecasts, trading signals, option chain, volatility, and backtest results on this platform.',
       grounded: false,
       mode: 'REFUSED_OUT_OF_SCOPE',
       data_mode: dataMode,
@@ -261,7 +305,7 @@ export async function answerFromModelContextOnly(params: {
   if (!DOMAIN_KEYWORDS.some((kw) => qLow.includes(kw))) {
     return {
       answer:
-        'I cannot answer questions outside the NIFTY 50 quantitative model context. Ask about horizon forecasts (1m–7d), BUY_CE/BUY_PE/NO_TRADE signals, PCR / Max Pain / Straddle, volatility models, calibration, or backtesting.',
+        'I only answer questions based on **NIFTY 50** model outputs. Try asking *"What does the 15m model expect?"*, *"Are there any active signals right now?"*, or *"What are PCR and Max Pain showing?"*',
       grounded: false,
       mode: 'REFUSED_OUT_OF_SCOPE',
       data_mode: dataMode,
@@ -289,41 +333,37 @@ export async function answerFromModelContextOnly(params: {
   if (!mlServiceConnected && predictions.length === 0 && asksPureMlForecast && !qLow.includes('signal')) {
     return {
       answer:
-        'Unavailable: No 9-horizon ML predictions are loaded right now. I never guess or fabricate directional probabilities.',
+        'Unavailable: No 9-horizon ML predictions are currently loaded. I do not invent or guess directional probabilities.',
       grounded: false,
       mode: 'UNAVAILABLE_NO_PREDICTIONS',
       data_mode: dataMode,
       as_of_ist: asOfIst,
       referenced_horizons: reqHorizons,
-      citations: [{ label: 'Model State', value: 'NO_PREDICTIONS_LOADED' }],
+      citations: [{ label: 'Model State', value: 'Not Loaded' }],
       limitations,
     };
   }
 
   const targetHorizons = reqHorizons.length ? reqHorizons : Array.from(predMap.keys());
-  const citations: ChatCitation[] = [
-    { label: 'Data Mode', value: dataMode },
-    { label: 'NIFTY Spot', value: String(nifty.spot ?? 'UNAVAILABLE') },
-    { label: 'India VIX', value: String(overview.india_vix ?? 'UNAVAILABLE') },
-  ];
-  for (const h of targetHorizons.slice(0, 3)) {
-    const p = predMap.get(h);
-    const s = sigMap.get(h);
-    if (p) {
-      citations.push({
-        label: `${h.toUpperCase()} Prob (Up/Flat/Down)`,
-        value: `${(Number(p.prob_up) * 100).toFixed(1)}% / ${(Number(p.prob_sideways) * 100).toFixed(1)}% / ${(Number(p.prob_down) * 100).toFixed(1)}% (${p.model_version})`,
-      });
-    }
-    if (s) {
-      citations.push({ label: `${h.toUpperCase()} Signal`, value: String(s.action) });
-    }
+  const focusH = reqHorizons[0] ?? (predMap.has('15m') ? '15m' : targetHorizons[0]);
+  const citations: ChatCitation[] = [{ label: 'NIFTY Spot', value: fmtSpot(nifty.spot) }];
+  if (focusH && predMap.has(focusH)) {
+    const fp = predMap.get(focusH)!;
+    const up = Number(fp.prob_up) * 100;
+    const flat = Number(fp.prob_sideways) * 100;
+    const down = Number(fp.prob_down) * 100;
+    const outlookTxt =
+      up >= Math.max(flat, down)
+        ? `Up ${up.toFixed(1)}%`
+        : down >= flat
+          ? `Down ${down.toFixed(1)}%`
+          : `Flat ${flat.toFixed(1)}%`;
+    citations.push({ label: `${focusH.toUpperCase()} Outlook`, value: outlookTxt });
+    const fs = sigMap.get(focusH);
+    if (fs) citations.push({ label: `${focusH.toUpperCase()} Signal`, value: String(fs.action) });
   }
-  if (chainAnalytics.pcr_oi !== null && chainAnalytics.pcr_oi !== undefined) {
-    citations.push({
-      label: 'PCR(OI) / Max Pain',
-      value: `${chainAnalytics.pcr_oi} / ${chainAnalytics.max_pain ?? 'N/A'}`,
-    });
+  if (typeof chainAnalytics.pcr_oi === 'number') {
+    citations.push({ label: 'PCR / Max Pain', value: `${chainAnalytics.pcr_oi.toFixed(2)} / ${fmtSpot(chainAnalytics.max_pain)}` });
   }
 
   const geminiText = await tryGeminiGroundedAnswer(q, {
@@ -348,53 +388,66 @@ export async function answerFromModelContextOnly(params: {
       data_mode: dataMode,
       as_of_ist: asOfIst,
       referenced_horizons: targetHorizons,
-      citations,
+      citations: citations.slice(0, 4),
       limitations,
     };
   }
 
-  // Deterministic grounded synthesis directly from walk-forward outputs
-  const lines: string[] = [];
+  // Plain-English grounded synthesis
+  const blocks: string[] = [];
+  const sourceModels: string[] = [];
+  const asksPred = reqHorizons.length > 0 || ['prediction', 'forecast', 'direction', 'prob', 'expect', 'outlook', 'summary'].some((k) => qLow.includes(k));
+  const asksSignal = ['signal', 'why', 'stop', 'target', 'entry', 'no_trade', 'no trade', 'ce', 'pe', 'buy', 'trade', 'active'].some((k) => qLow.includes(k));
 
-  if (
-    reqHorizons.length > 0 ||
-    ['prediction', 'forecast', 'signal', 'direction', 'prob', 'target', 'stop', 'entry', 'why', 'summary'].some((k) =>
-      qLow.includes(k)
-    )
-  ) {
-    const showHorizons = reqHorizons.length ? reqHorizons : Array.from(predMap.keys());
-    if (predMap.size > 0 && (reqHorizons.length > 0 || ['prediction', 'forecast', 'direction', 'prob', 'summary'].some((k) => qLow.includes(k)))) {
-      lines.push(`Model Forecast Summary (${dataMode} as of ${asOfIst}, Regime=${regimeObj.label}, NIFTY Spot=${nifty.spot}):`);
-      for (const h of showHorizons) {
+  if (asksPred || asksSignal) {
+    if (reqHorizons.length > 0) {
+      for (const h of reqHorizons.slice(0, 2)) {
         const p = predMap.get(h);
-        if (!p) continue;
         const s = sigMap.get(h);
-        const action = s?.action ?? 'NO_TRADE';
-        const deg = p.calibration_degraded ? ' [CALIBRATION_DEGRADED]' : '';
-        lines.push(
-          `- ${h.toUpperCase()} (${p.model_version}): Up ${(Number(p.prob_up) * 100).toFixed(1)}%, ` +
-            `Sideways ${(Number(p.prob_sideways) * 100).toFixed(1)}%, Down ${(Number(p.prob_down) * 100).toFixed(1)}% | ` +
-            `ExpRet ${(Number(p.expected_return) * 100).toFixed(2)}%, Range +/-${Number(p.expected_range_pts).toFixed(1)} pts | Signal: ${action}${deg}`
+        if (!p) continue;
+        sourceModels.push(String(p.model_version));
+        const up = Number(p.prob_up) * 100;
+        const flat = Number(p.prob_sideways) * 100;
+        const down = Number(p.prob_down) * 100;
+        const lean = up >= Math.max(flat, down) ? 'bullish (higher)' : down >= flat ? 'bearish (lower)' : 'mostly flat / range-bound';
+        const dom = Math.max(up, flat, down);
+        blocks.push(
+          `For the **${h.toUpperCase()} (${p.holding_label ?? h})** window, the model expects NIFTY to stay **${lean}** (**${dom.toFixed(1)}%** odds) around **${fmtSpot(nifty.spot)}**, within roughly **±${Number(p.expected_range_pts).toFixed(0)} points**.`
+        );
+        blocks.push(`• **Direction Odds:** ${up.toFixed(1)}% Up • ${flat.toFixed(1)}% Flat • ${down.toFixed(1)}% Down`);
+        if (s) {
+          if (s.action === 'NO_TRADE') {
+            const firstReason = Array.isArray(s.reasons) && s.reasons[0] ? humanizeReason(String(s.reasons[0])) : 'No edge after trading costs.';
+            blocks.push(`• **Signal (NO_TRADE):** Staying out — ${firstReason}`);
+          } else {
+            const side = s.action === 'BUY_CE' ? 'Buy Call (BUY_CE)' : 'Buy Put (BUY_PE)';
+            blocks.push(
+              `• **Signal (${side}):** **${s.instrument}** — Entry **₹${s.entry_low}–₹${s.entry_high}**, Stop-Loss **₹${s.stop_loss}**, Targets **₹${s.target_1} / ₹${s.target_2}**.`
+            );
+          }
+        }
+      }
+    } else {
+      const activeSigs = signals.filter((s) => s.action === 'BUY_CE' || s.action === 'BUY_PE');
+      if (activeSigs.length > 0) {
+        blocks.push(`**${activeSigs.length} horizon(s)** currently have active option setups near NIFTY **${fmtSpot(nifty.spot)}**:`);
+        for (const s of activeSigs.slice(0, 3)) {
+          blocks.push(
+            `• **${String(s.horizon).toUpperCase()} (${s.action}):** **${s.instrument}** — Entry **₹${s.entry_low}–₹${s.entry_high}**, SL **₹${s.stop_loss}**, T1 **₹${s.target_1}**`
+          );
+        }
+      } else {
+        const regClean = String(regimeObj.label || 'Sideways').replace(/_/g, ' ').toLowerCase();
+        blocks.push(
+          `All **9 horizons** are currently at **NO_TRADE** near NIFTY **${fmtSpot(nifty.spot)}** (${regClean} market) — none show positive expected return after option spread and taxes.`
         );
       }
-    }
-
-    if (sigMap.size > 0 && ['signal', 'why', 'stop', 'target', 'entry', 'no_trade', 'no trade', 'ce', 'pe', 'buy', 'trade'].some((k) => qLow.includes(k))) {
-      const sigList = reqHorizons.length
-        ? reqHorizons.map((h) => sigMap.get(h)).filter((x): x is Record<string, unknown> => Boolean(x))
-        : signals.filter((s) => s.action !== 'NO_TRADE').length > 0
-          ? signals.filter((s) => s.action !== 'NO_TRADE')
-          : signals.slice(0, 3);
-      if (lines.length === 0) lines.push(`Signal Engine Output (${dataMode} as of ${asOfIst}):`);
-      for (const s of sigList) {
-        const reasons = Array.isArray(s.reasons) ? s.reasons.join('; ') : 'Fail-closed guardrail';
-        if (s.action === 'NO_TRADE') {
-          lines.push(`- ${String(s.horizon).toUpperCase()}: NO_TRADE — ${reasons}`);
-        } else {
-          lines.push(
-            `- ${String(s.horizon).toUpperCase()}: ${s.action} ${s.instrument} | Entry ${s.entry_low}–${s.entry_high}, ` +
-              `SL ${s.stop_loss}, T1 ${s.target_1}, T2 ${s.target_2} | ExpNetRet ${(Number(s.expected_net_return) * 100).toFixed(2)}%, ` +
-              `EstCosts Rs ${s.estimated_costs_inr}`
+      for (const h of ['15m', '60m', '1d']) {
+        const p = predMap.get(h);
+        if (p) {
+          sourceModels.push(String(p.model_version));
+          blocks.push(
+            `• **${h.toUpperCase()}:** ${(Number(p.prob_up) * 100).toFixed(1)}% Up • ${(Number(p.prob_sideways) * 100).toFixed(1)}% Flat • ${(Number(p.prob_down) * 100).toFixed(1)}% Down (±${Number(p.expected_range_pts).toFixed(0)} pts)`
           );
         }
       }
@@ -402,38 +455,46 @@ export async function answerFromModelContextOnly(params: {
   }
 
   if (['chain', 'pcr', 'max pain', 'straddle', 'oi', 'skew', 'support', 'resistance'].some((k) => qLow.includes(k))) {
-    lines.push(
-      `Option Chain Analytics (${chainAnalytics.positioning_regime ?? 'UNAVAILABLE'}, Expiry ${chain.expiry_date ?? nifty.expiry_date}): ` +
-        `PCR(OI)=${chainAnalytics.pcr_oi ?? 'UNAVAILABLE'}, Max Pain=${chainAnalytics.max_pain ?? 'UNAVAILABLE'}, ` +
-        `ATM Straddle=${chainAnalytics.atm_straddle ?? 'UNAVAILABLE'}, Resistance=${chainAnalytics.top_call_resistance ?? 'N/A'}, ` +
-        `Support=${chainAnalytics.top_put_support ?? 'N/A'}, OTM IV Skew=${chainAnalytics.iv_skew_otm ?? 'UNAVAILABLE'}.`
-    );
+    const pcr = typeof chainAnalytics.pcr_oi === 'number' ? chainAnalytics.pcr_oi : null;
+    const mp = chainAnalytics.max_pain;
+    const straddle = typeof chainAnalytics.atm_straddle === 'number' ? chainAnalytics.atm_straddle : null;
+    const parts: string[] = [];
+    if (pcr !== null) {
+      const mood = pcr < 0.85 ? 'more calls written than puts (cautious)' : pcr > 1.15 ? 'strong put support' : 'balanced';
+      parts.push(`Put/Call Ratio (PCR) is **${pcr.toFixed(2)}** (${mood})`);
+    }
+    if (mp !== null && mp !== undefined) parts.push(`Max Pain sits at **${fmtSpot(mp)}**`);
+    if (straddle !== null) parts.push(`ATM straddle prices a **±${straddle.toFixed(0)} pt** expected swing`);
+    if (parts.length > 0) {
+      blocks.push(`• **Option Chain:** ${parts.join('; ')}.`);
+    }
   }
 
-  if (['vix', 'volatility', 'iv', 'garch', 'egarch', 'har', 'rv', 'range'].some((k) => qLow.includes(k))) {
-    const rv = (volatility.realized_vol && typeof volatility.realized_vol === 'object' ? volatility.realized_vol : {}) as Record<string, unknown>;
+  if (['vix', 'volatility', 'iv', 'garch', 'rv'].some((k) => qLow.includes(k))) {
     const fc = (volatility.forecasts && typeof volatility.forecasts === 'object' ? volatility.forecasts : {}) as Record<string, unknown>;
-    lines.push(
-      `Volatility State: India VIX=${overview.india_vix ?? 'N/A'}, ATM IV=${volatility.atm_iv ?? 'N/A'}, ` +
-        `Realized GK Vol=${rv.garman_klass ?? 'N/A'}, EWMA/GARCH=${fc.garch_annual_vol ?? 'N/A'}, ` +
-        `EGARCH=${fc.egarch_annual_vol ?? 'N/A'}, HAR-RV=${fc.har_rv_annual_vol ?? 'N/A'}, ` +
-        `Vol Regime=${fc.vol_regime_signal ?? 'N/A'}.`
-    );
+    const vix = typeof overview.india_vix === 'number' ? overview.india_vix : null;
+    const atmIv = typeof volatility.atm_iv === 'number' ? volatility.atm_iv : null;
+    const har = typeof fc.har_rv_annual_vol === 'number' ? fc.har_rv_annual_vol : null;
+    const volBits: string[] = [];
+    if (vix !== null) volBits.push(`India VIX is **${vix.toFixed(2)}**`);
+    if (atmIv !== null) volBits.push(`ATM option IV is **${(atmIv * 100).toFixed(1)}%**`);
+    if (har !== null) volBits.push(`recent model volatility is **${(har * 100).toFixed(1)}%**`);
+    if (volBits.length > 0) {
+      blocks.push(`• **Volatility:** ${volBits.join(', ')}.`);
+    }
   }
 
-  if (['accuracy', 'brier', 'ece', 'calibration', 'drift', 'psi', 'feature', 'importance', 'model', 'performance'].some((k) => qLow.includes(k))) {
+  if (['accuracy', 'brier', 'ece', 'calibration', 'model', 'performance', 'best'].some((k) => qLow.includes(k))) {
     const models = Array.isArray(performance?.models) ? (performance.models as Array<Record<string, unknown>>) : [];
     if (models.length > 0) {
-      let chosen = reqHorizons.length ? models.filter((m) => reqHorizons.includes(String(m.horizon))) : models;
-      if (qLow.includes('best')) {
-        chosen = [...models].sort((a, b) => Number(a.brier_score ?? 9) - Number(b.brier_score ?? 9)).slice(0, 3);
-      }
-      lines.push('Walk-Forward Out-of-Sample Model Performance:');
-      for (const m of chosen.slice(0, 4)) {
-        lines.push(
-          `- ${String(m.horizon).toUpperCase()} (${m.model_version}, N=${m.sample_count}): ` +
-            `DirAcc=${(Number(m.directional_accuracy) * 100).toFixed(1)}%, Brier=${Number(m.brier_score).toFixed(4)}, ` +
-            `ECE=${Number(m.ece).toFixed(4)}, Degraded=${String(m.calibration_degraded)}`
+      const sorted = qLow.includes('best')
+        ? [...models].sort((a, b) => Number(a.brier_score ?? 9) - Number(b.brier_score ?? 9)).slice(0, 3)
+        : (reqHorizons.length ? models.filter((m) => reqHorizons.includes(String(m.horizon))) : models.slice(0, 3));
+      blocks.push('• **Model Accuracy (Out-of-Sample):**');
+      for (const m of sorted) {
+        sourceModels.push(String(m.model_version));
+        blocks.push(
+          `  – **${String(m.horizon).toUpperCase()}:** ${(Number(m.directional_accuracy) * 100).toFixed(1)}% accurate, Brier ${Number(m.brier_score).toFixed(3)} (${m.calibration_degraded ? 'Needs Recalibration' : 'Well Calibrated'})`
         );
       }
     }
@@ -441,31 +502,34 @@ export async function answerFromModelContextOnly(params: {
 
   if (['backtest', 'win rate', 'pnl', 'drawdown', 'expectancy', 'profit factor'].some((k) => qLow.includes(k))) {
     const s = (backtest?.summary && typeof backtest.summary === 'object' ? backtest.summary : {}) as Record<string, unknown>;
-    lines.push(
-      `Out-of-Sample Backtest Summary: N=${s.trades_count ?? 0} trades, ` +
-        `WinRate=${(Number(s.win_rate ?? 0) * 100).toFixed(1)}% (CI ${JSON.stringify(s.win_rate_ci_95 ?? [0, 0])}), ` +
-        `ProfitFactor=${s.profit_factor ?? 0}, Expectancy=Rs ${s.expectancy_inr ?? 0}, ` +
-        `NetPnL=Rs ${s.total_net_pnl_inr ?? 0}, MaxDD=${s.max_drawdown_pct ?? 0}%.`
+    if (Number(s.trades_count ?? 0) > 0) {
+      blocks.push(
+        `• **Backtest Summary (${s.trades_count} trades):** **${(Number(s.win_rate) * 100).toFixed(1)}% win rate**, Profit Factor **${Number(s.profit_factor).toFixed(2)}**, Net P&L **₹${Number(s.total_net_pnl_inr).toLocaleString('en-IN')}**.`
+      );
+    } else {
+      blocks.push('• **Backtest Summary:** Zero out-of-sample trades passed all cost and calibration filters in this window.');
+    }
+  }
+
+  if (blocks.length === 0) {
+    const regClean = String(regimeObj.label || 'Neutral').replace(/_/g, ' ').toLowerCase();
+    blocks.push(
+      `NIFTY 50 is trading near **${fmtSpot(nifty.spot)}** (${regClean} trend)` +
+        (typeof overview.india_vix === 'number' ? ` with India VIX at **${overview.india_vix.toFixed(2)}**.` : '.')
     );
   }
 
-  if (lines.length === 0) {
-    lines.push(
-      `Verified Quantitative Context (${dataMode} as of ${asOfIst}): NIFTY Spot=${nifty.spot ?? 'N/A'}, ` +
-        `India VIX=${overview.india_vix ?? 'N/A'}, Regime=${regimeObj.label ?? 'N/A'}, ` +
-        `PCR(OI)=${chainAnalytics.pcr_oi ?? 'UNAVAILABLE'}, Max Pain=${chainAnalytics.max_pain ?? 'UNAVAILABLE'}, ` +
-        `Active Models=${predMap.size}/9.`
-    );
-  }
+  const uniqModels = Array.from(new Set(sourceModels)).slice(0, 2);
+  blocks.push(`${uniqModels.length ? `Model: ${uniqModels.join(', ')} • ` : ''}${dataMode} (${fmtShortIst(asOfIst)})`);
 
   return {
-    answer: lines.join('\n'),
+    answer: blocks.join('\n'),
     grounded: true,
     mode: 'DETERMINISTIC_GROUNDED',
     data_mode: dataMode,
     as_of_ist: asOfIst,
     referenced_horizons: targetHorizons,
-    citations,
+    citations: citations.slice(0, 4),
     limitations,
   };
 }

@@ -50,13 +50,13 @@ interface BacktestResponse {
 function SliceTable({ title, data }: { title: string; data: Record<string, SliceStat> }) {
   const entries = Object.entries(data);
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-300">{title}</h3>
+    <div className="rounded-lg border border-border bg-card p-4">
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground/85">{title}</h3>
       {entries.length === 0 ? (
-        <div className="text-xs text-slate-500">No trades recorded in slice.</div>
+        <div className="text-xs text-muted-foreground">No trades recorded in slice.</div>
       ) : (
         <table className="w-full text-left font-mono text-xs tabular-nums">
-          <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+          <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
             <tr>
               <th className="py-1.5 pr-2">Bucket</th>
               <th className="py-1.5 pr-2">N</th>
@@ -65,10 +65,10 @@ function SliceTable({ title, data }: { title: string; data: Record<string, Slice
               <th className="py-1.5">Net P&amp;L</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/70">
+          <tbody className="divide-y divide-border">
             {entries.map(([key, row]) => (
               <tr key={key}>
-                <td className="py-1.5 pr-2 text-slate-200">{key}</td>
+                <td className="py-1.5 pr-2 text-foreground">{key}</td>
                 <td className="py-1.5 pr-2">{row.trades}</td>
                 <td className="py-1.5 pr-2">{(row.win_rate * 100).toFixed(1)}%</td>
                 <td className="py-1.5 pr-2">Rs {row.expectancy_inr.toFixed(0)}</td>
@@ -106,7 +106,7 @@ export default function FnoBacktestingPage() {
     return <div className="rounded-lg border border-rose-500/40 bg-rose-950/20 p-4 text-sm text-rose-200">{error}</div>;
   }
   if (!data) {
-    return <div className="rounded-lg border border-slate-800 bg-slate-950 p-6 text-sm text-slate-400">Loading historical replay &amp; execution-cost analysis...</div>;
+    return <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">Loading historical replay &amp; execution-cost analysis...</div>;
   }
 
   const s = data.summary;
@@ -119,34 +119,34 @@ export default function FnoBacktestingPage() {
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5 font-mono tabular-nums">
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Total Net P&amp;L</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Total Net P&amp;L</div>
           <div className={`mt-1 text-lg font-semibold ${s.total_net_pnl_inr >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
             Rs {s.total_net_pnl_inr.toLocaleString('en-IN')}
           </div>
-          <div className="text-[10px] text-slate-500">N = {s.trades_count} trades</div>
+          <div className="text-[10px] text-muted-foreground">N = {s.trades_count} trades</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Win Rate (95% Wilson CI)</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Win Rate (95% Wilson CI)</div>
           <div className="mt-1 text-lg font-semibold text-white">{(s.win_rate * 100).toFixed(1)}%</div>
-          <div className="text-[10px] text-slate-400">
+          <div className="text-[10px] text-muted-foreground">
             CI: [{(s.win_rate_ci_95[0] * 100).toFixed(1)}%, {(s.win_rate_ci_95[1] * 100).toFixed(1)}%]
           </div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Profit Factor &amp; Expectancy</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Profit Factor &amp; Expectancy</div>
           <div className="mt-1 text-lg font-semibold text-white">{s.profit_factor.toFixed(2)}</div>
-          <div className="text-[10px] text-slate-400">Expectancy Rs {s.expectancy_inr.toFixed(0)} / trade</div>
+          <div className="text-[10px] text-muted-foreground">Expectancy Rs {s.expectancy_inr.toFixed(0)} / trade</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Avg Win / Avg Loss</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Avg Win / Avg Loss</div>
           <div className="mt-1 text-sm font-semibold text-emerald-400">+Rs {s.avg_win_inr.toFixed(0)}</div>
           <div className="text-xs font-semibold text-rose-400">Rs {s.avg_loss_inr.toFixed(0)}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-[11px] uppercase text-slate-400">Max Drawdown / Hold</div>
+        <div className="rounded-lg border border-border bg-card p-3">
+          <div className="text-[11px] uppercase text-muted-foreground">Max Drawdown / Hold</div>
           <div className="mt-1 text-lg font-semibold text-white">{s.max_drawdown_pct.toFixed(2)}%</div>
-          <div className="text-[10px] text-slate-400">Avg hold {s.avg_holding_minutes.toFixed(0)} min</div>
+          <div className="text-[10px] text-muted-foreground">Avg hold {s.avg_holding_minutes.toFixed(0)} min</div>
         </div>
       </div>
 
@@ -159,11 +159,11 @@ export default function FnoBacktestingPage() {
       </div>
 
       {/* Trade Replay Ledger */}
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
-        <h2 className="mb-3 text-sm font-semibold text-slate-100">Historical Replay Execution Ledger</h2>
+      <div className="rounded-lg border border-border bg-card p-4">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">Historical Replay Execution Ledger</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left font-mono text-xs tabular-nums">
-            <thead className="border-b border-slate-800 text-[10px] uppercase text-slate-400">
+            <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">
               <tr>
                 <th className="py-2 pr-3">Signal ID</th>
                 <th className="py-2 pr-3">Instrument</th>
@@ -177,21 +177,21 @@ export default function FnoBacktestingPage() {
                 <th className="py-2">Exit Reason</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-border">
               {data.trades.map((t) => (
-                <tr key={t.signal_id} className="hover:bg-slate-900/50">
-                  <td className="py-2 pr-3 text-slate-300">{t.signal_id}</td>
-                  <td className="py-2 pr-3 text-slate-200">{t.instrument}</td>
+                <tr key={t.signal_id} className="hover:bg-muted/30">
+                  <td className="py-2 pr-3 text-foreground/85">{t.signal_id}</td>
+                  <td className="py-2 pr-3 text-foreground">{t.instrument}</td>
                   <td className="py-2 pr-3">{t.horizon}</td>
-                  <td className="py-2 pr-3 text-[11px] text-slate-400">{t.rule_period}</td>
+                  <td className="py-2 pr-3 text-[11px] text-muted-foreground">{t.rule_period}</td>
                   <td className="py-2 pr-3">{t.entry_ask.toFixed(2)}</td>
                   <td className="py-2 pr-3">{t.exit_bid.toFixed(2)}</td>
-                  <td className="py-2 pr-3 text-slate-300">Rs {t.charges_inr.toFixed(2)}</td>
-                  <td className="py-2 pr-3 text-slate-300">Rs {t.slippage_inr.toFixed(2)}</td>
+                  <td className="py-2 pr-3 text-foreground/85">Rs {t.charges_inr.toFixed(2)}</td>
+                  <td className="py-2 pr-3 text-foreground/85">Rs {t.slippage_inr.toFixed(2)}</td>
                   <td className={`py-2 pr-3 font-semibold ${t.net_pnl_inr >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                     Rs {t.net_pnl_inr.toFixed(2)}
                   </td>
-                  <td className="py-2 text-[11px] text-slate-300">{t.exit_reason}</td>
+                  <td className="py-2 text-[11px] text-foreground/85">{t.exit_reason}</td>
                 </tr>
               ))}
             </tbody>

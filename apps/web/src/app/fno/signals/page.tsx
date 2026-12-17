@@ -85,14 +85,14 @@ export default function FnoLiveSignalsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 p-3.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3.5 text-xs">
         <div className="flex gap-1.5">
           {(['ALL', 'BUY_CE', 'BUY_PE', 'NO_TRADE'] as const).map((a) => (
             <button
               key={a}
               onClick={() => setActionFilter(a)}
               className={`rounded px-2.5 py-1 font-mono ${
-                actionFilter === a ? 'bg-slate-700 text-white' : 'bg-slate-900 text-slate-400'
+                actionFilter === a ? 'bg-slate-700 text-white' : 'bg-secondary text-muted-foreground'
               }`}
             >
               {a}
@@ -105,7 +105,7 @@ export default function FnoLiveSignalsPage() {
           className={`rounded border px-3 py-1 font-mono text-xs ${
             killSwitch
               ? 'border-rose-500 bg-rose-950/60 text-rose-200'
-              : 'border-slate-700 bg-slate-900 text-slate-300'
+              : 'border-border bg-secondary text-foreground/85'
           }`}
         >
           Paper Kill Switch: {killSwitch ? 'ACTIVE (BLOCKED)' : 'ARMED'}
@@ -125,14 +125,14 @@ export default function FnoLiveSignalsPage() {
       )}
 
       {paperMsg && (
-        <div className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-slate-200">
+        <div className="rounded border border-border bg-secondary px-3 py-2 text-xs font-mono text-foreground">
           {paperMsg}
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {filtered.map((sig) => (
-          <div key={sig.signal_id} className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-3">
+          <div key={sig.signal_id} className="rounded-lg border border-border bg-card p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span
@@ -141,21 +141,21 @@ export default function FnoLiveSignalsPage() {
                       ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
                       : sig.action === 'BUY_PE'
                         ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                        : 'bg-slate-900 text-slate-300 border border-slate-700'
+                        : 'bg-secondary text-foreground/85 border border-border'
                   }`}
                 >
                   {sig.action}
                 </span>
                 <span className="text-sm font-semibold text-white">{sig.horizon.toUpperCase()}</span>
-                {sig.instrument && <span className="text-xs font-mono text-slate-300">{sig.instrument}</span>}
+                {sig.instrument && <span className="text-xs font-mono text-foreground/85">{sig.instrument}</span>}
               </div>
-              <span className="text-xs font-mono text-slate-400">Conf {(sig.confidence * 100).toFixed(1)}%</span>
+              <span className="text-xs font-mono text-muted-foreground">Conf {(sig.confidence * 100).toFixed(1)}%</span>
             </div>
 
             {sig.action !== 'NO_TRADE' && (
-              <div className="grid grid-cols-4 gap-2 rounded border border-slate-800 bg-slate-900/50 p-2.5 text-xs font-mono tabular-nums">
+              <div className="grid grid-cols-4 gap-2 rounded border border-border bg-muted/30 p-2.5 text-xs font-mono tabular-nums">
                 <div>
-                  <div className="text-[10px] text-slate-400">ENTRY</div>
+                  <div className="text-[10px] text-muted-foreground">ENTRY</div>
                   <div className="text-white">{sig.entry_low}–{sig.entry_high}</div>
                 </div>
                 <div>
@@ -167,21 +167,21 @@ export default function FnoLiveSignalsPage() {
                   <div className="text-emerald-300">{sig.target_1} / {sig.target_2}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">P(T1 &lt; SL)</div>
+                  <div className="text-[10px] text-muted-foreground">P(T1 &lt; SL)</div>
                   <div className="text-white">{sig.prob_target_before_sl !== null ? `${(sig.prob_target_before_sl * 100).toFixed(1)}%` : 'N/A'}</div>
                 </div>
               </div>
             )}
 
-            <div className="space-y-1 text-xs text-slate-300">
-              <div className="font-medium text-slate-400">Decision Rationale:</div>
+            <div className="space-y-1 text-xs text-foreground/85">
+              <div className="font-medium text-muted-foreground">Decision Rationale:</div>
               <ul className="list-disc space-y-0.5 pl-4">
                 {sig.reasons.map((r, i) => (
                   <li key={i}>{r}</li>
                 ))}
               </ul>
-              <div className="pt-1 font-medium text-slate-400">Invalidation Criteria:</div>
-              <ul className="list-disc space-y-0.5 pl-4 text-slate-400">
+              <div className="pt-1 font-medium text-muted-foreground">Invalidation Criteria:</div>
+              <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {sig.invalidation_conditions.map((inv, i) => (
                   <li key={i}>{inv}</li>
                 ))}
@@ -191,7 +191,7 @@ export default function FnoLiveSignalsPage() {
             {sig.action !== 'NO_TRADE' && (
               <button
                 onClick={() => handlePaperSimulate(sig)}
-                className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-200 hover:bg-slate-800"
+                className="rounded border border-border bg-secondary px-3 py-1.5 text-xs font-mono text-foreground hover:bg-slate-800"
               >
                 Log Paper Trade Simulation ({sig.holding_period_label})
               </button>

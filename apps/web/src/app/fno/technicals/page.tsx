@@ -41,7 +41,7 @@ export default function FnoTechnicalsPage() {
   }, []);
 
   if (error) return <div className="rounded border border-rose-500/40 p-4 text-sm text-rose-200">{error}</div>;
-  if (!data) return <div className="p-6 text-sm text-slate-400">Loading technical analysis...</div>;
+  if (!data) return <div className="p-6 text-sm text-muted-foreground">Loading technical analysis...</div>;
   const l = data.technicals.latest;
 
   return (
@@ -61,15 +61,15 @@ export default function FnoTechnicalsPage() {
           ['MTF Align', `${l.mtf_trend_alignment ?? '-'}`],
           ['False Brk', `${l.false_breakout_flag ?? 0}`],
         ].map(([k, v]) => (
-          <div key={k} className="rounded border border-slate-800 bg-slate-950 p-3">
-            <div className="text-[10px] text-slate-400">{k}</div>
+          <div key={k} className="rounded border border-border bg-card p-3">
+            <div className="text-[10px] text-muted-foreground">{k}</div>
             <div className="mt-1 font-semibold text-white">{v}</div>
           </div>
         ))}
       </div>
 
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
-        <h2 className="mb-3 text-sm font-semibold text-slate-100">Price, VWAP, EMA 20 &amp; Bollinger Bands</h2>
+      <div className="rounded-lg border border-border bg-card p-4">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">Price, VWAP, EMA 20 &amp; Bollinger Bands</h2>
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data.technicals.series}>
@@ -87,8 +87,8 @@ export default function FnoTechnicalsPage() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-800 bg-slate-950 p-4">
-        <h2 className="mb-3 text-sm font-semibold text-slate-100">RSI (14) &amp; MACD Histogram</h2>
+      <div className="rounded-lg border border-border bg-card p-4">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">RSI (14) &amp; MACD Histogram</h2>
         <div className="h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data.technicals.series}>

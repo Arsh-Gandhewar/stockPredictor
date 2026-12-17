@@ -67,12 +67,12 @@ export default function FnoOptionsChainPage() {
   }, [moneyness]);
 
   if (error) return <div className="rounded border border-rose-500/40 p-4 text-sm text-rose-200">{error}</div>;
-  if (!data) return <div className="p-6 text-sm text-slate-400">Loading NIFTY option chain...</div>;
+  if (!data) return <div className="p-6 text-sm text-muted-foreground">Loading NIFTY option chain...</div>;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs">
-        <div className="flex flex-wrap gap-4 font-mono tabular-nums text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4 text-xs">
+        <div className="flex flex-wrap gap-4 font-mono tabular-nums text-foreground/85">
           <span>Expiry: <strong className="text-white">{data.expiry_date}</strong></span>
           <span>Spot: <strong className="text-white">{data.spot_price.toFixed(2)}</strong></span>
           <span>ATM: <strong className="text-sky-300">{data.atm_strike}</strong></span>
@@ -88,7 +88,7 @@ export default function FnoOptionsChainPage() {
               key={f}
               onClick={() => setMoneyness(f)}
               className={`rounded px-2.5 py-1 text-xs font-mono ${
-                moneyness === f ? 'bg-slate-700 text-white' : 'bg-slate-900 text-slate-400 hover:bg-slate-800'
+                moneyness === f ? 'bg-slate-700 text-white' : 'bg-secondary text-muted-foreground hover:bg-slate-800'
               }`}
             >
               {f}
@@ -103,10 +103,10 @@ export default function FnoOptionsChainPage() {
             'Option chain quotes unavailable for this filter. Configure GROWW_API_KEY in Vercel or connect services/nifty-fno via FNO_API_URL for live/replay option chains.'}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950">
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <table className="w-full border-collapse text-right text-xs font-mono tabular-nums">
           <thead>
-            <tr className="border-b border-slate-800 bg-slate-900/80 text-[11px] text-slate-400">
+            <tr className="border-b border-border bg-muted/70 text-[11px] text-muted-foreground">
               <th className="px-2 py-2">CE OI</th>
               <th className="px-2 py-2">ΔOI</th>
               <th className="px-2 py-2">Vol</th>
@@ -114,7 +114,7 @@ export default function FnoOptionsChainPage() {
               <th className="px-2 py-2">Delta</th>
               <th className="px-2 py-2">Bid / Ask</th>
               <th className="px-2 py-2">CE LTP</th>
-              <th className="bg-slate-800/70 px-3 py-2 text-center text-slate-200">STRIKE</th>
+              <th className="bg-slate-800/70 px-3 py-2 text-center text-foreground">STRIKE</th>
               <th className="px-2 py-2">PE LTP</th>
               <th className="px-2 py-2">Bid / Ask</th>
               <th className="px-2 py-2">Delta</th>
@@ -128,27 +128,27 @@ export default function FnoOptionsChainPage() {
             {data.rows.map((row) => (
               <tr
                 key={row.strike}
-                className={`border-b border-slate-900 hover:bg-slate-900/50 ${
+                className={`border-b border-slate-900 hover:bg-muted/30 ${
                   row.is_atm ? 'bg-sky-950/30' : ''
                 }`}
               >
-                <td className="px-2 py-1.5 text-slate-300">{row.CE?.oi?.toLocaleString() ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-400">{row.CE?.oi_change?.toLocaleString() ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-400">{row.CE?.volume?.toLocaleString() ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-300">{row.CE?.iv !== null && row.CE?.iv !== undefined ? `${(row.CE.iv * 100).toFixed(1)}%` : '-'}</td>
-                <td className="px-2 py-1.5 text-slate-300">{row.CE?.delta?.toFixed(2) ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-400">{row.CE?.bid ?? '-'}/{row.CE?.ask ?? '-'}</td>
+                <td className="px-2 py-1.5 text-foreground/85">{row.CE?.oi?.toLocaleString() ?? '-'}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{row.CE?.oi_change?.toLocaleString() ?? '-'}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{row.CE?.volume?.toLocaleString() ?? '-'}</td>
+                <td className="px-2 py-1.5 text-foreground/85">{row.CE?.iv !== null && row.CE?.iv !== undefined ? `${(row.CE.iv * 100).toFixed(1)}%` : '-'}</td>
+                <td className="px-2 py-1.5 text-foreground/85">{row.CE?.delta?.toFixed(2) ?? '-'}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{row.CE?.bid ?? '-'}/{row.CE?.ask ?? '-'}</td>
                 <td className="px-2 py-1.5 font-semibold text-emerald-300">{row.CE?.ltp?.toFixed(2) ?? '-'}</td>
-                <td className="bg-slate-900 px-3 py-1.5 text-center font-bold text-white">
+                <td className="bg-secondary px-3 py-1.5 text-center font-bold text-white">
                   {row.strike} {row.is_atm ? 'ATM' : ''}
                 </td>
                 <td className="px-2 py-1.5 font-semibold text-rose-300">{row.PE?.ltp?.toFixed(2) ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-400">{row.PE?.bid ?? '-'}/{row.PE?.ask ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-300">{row.PE?.delta?.toFixed(2) ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-300">{row.PE?.iv !== null && row.PE?.iv !== undefined ? `${(row.PE.iv * 100).toFixed(1)}%` : '-'}</td>
-                <td className="px-2 py-1.5 text-slate-400">{row.PE?.volume?.toLocaleString() ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-400">{row.PE?.oi_change?.toLocaleString() ?? '-'}</td>
-                <td className="px-2 py-1.5 text-slate-300">{row.PE?.oi?.toLocaleString() ?? '-'}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{row.PE?.bid ?? '-'}/{row.PE?.ask ?? '-'}</td>
+                <td className="px-2 py-1.5 text-foreground/85">{row.PE?.delta?.toFixed(2) ?? '-'}</td>
+                <td className="px-2 py-1.5 text-foreground/85">{row.PE?.iv !== null && row.PE?.iv !== undefined ? `${(row.PE.iv * 100).toFixed(1)}%` : '-'}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{row.PE?.volume?.toLocaleString() ?? '-'}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{row.PE?.oi_change?.toLocaleString() ?? '-'}</td>
+                <td className="px-2 py-1.5 text-foreground/85">{row.PE?.oi?.toLocaleString() ?? '-'}</td>
               </tr>
             ))}
           </tbody>
