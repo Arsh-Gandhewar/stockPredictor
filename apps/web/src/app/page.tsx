@@ -39,8 +39,8 @@ import {
 } from '@/hooks/use-stock';
 
 const TIMEFRAMES = [
-  { label: '1D', value: '1d' },
-  { label: '1W', value: '1w' },
+  { label: '5m', value: '5m' },
+  { label: '15m', value: '1w' },
   { label: '1M', value: '1mo' },
   { label: '6M', value: '6mo' },
   { label: '1Y', value: '1y' },
@@ -52,7 +52,7 @@ export default function Dashboard() {
     name: 'NIFTY 50', 
     symbol: '^NSEI' 
   });
-  const [selectedRange, setSelectedRange] = useState<string>('1mo');
+  const [selectedRange, setSelectedRange] = useState<string>('5m');
   const [activeMoverTab, setActiveMoverTab] = useState<'gainers' | 'losers' | 'mostActive'>('gainers');
 
   // Authoritative React Query Hooks
@@ -148,10 +148,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-6 pb-12 animate-in fade-in duration-500 w-full max-w-7xl 2xl:max-w-[1536px] mx-auto px-3 sm:px-6">
       {/* ── 1. Top Institutional Market Status Bar ── */}
-      <div className="relative overflow-hidden rounded-xl border border-border/50 bg-card/60 backdrop-blur-md p-4 sm:p-5 shadow-sm">
-        {/* Subtle decorative mesh gradient */}
-        <div className="absolute top-0 right-1/4 -z-10 w-96 h-32 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-10 left-10 -z-10 w-72 h-28 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="relative overflow-hidden rounded-xl border border-border bg-card p-4 sm:p-5">
 
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1.5">

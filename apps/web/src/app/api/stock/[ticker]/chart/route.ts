@@ -32,17 +32,26 @@ export async function GET(
   } catch {}
 
   // 2. Secondary Resilience: Fallback to Yahoo Finance v8 chart stream
+  const is5mIntraday = range === '5m' || range === '1d';
+  const isIntraday = is5mIntraday || range === '1w';
+  let yahooRange = range;
   let interval = '1d';
-  if (range === '1d') interval = '5m';
-  else if (range === '1w') interval = '15m';
-  else if (range === '5y') interval = '1wk';
-  else if (range === 'max') interval = '1mo';
+  if (is5mIntraday) {
+    yahooRange = '5d'; // fetch 5 trading days of 5m bars so opening minutes always show full chart
+    interval = '5m';
+  } else if (range === '1w') {
+    interval = '15m';
+  } else if (range === '5y') {
+    interval = '1wk';
+  } else if (range === 'max') {
+    interval = '1mo';
+  }
 
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetTicker)}?range=${range}&interval=${interval}`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetTicker)}?range=${yahooRange}&interval=${interval}`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-      next: { revalidate: range === '1d' ? 3 : 60 },
+      next: { revalidate: is5mIntraday ? 3 : 60 },
       signal: AbortSignal.timeout(5000),
     });
 
@@ -62,8 +71,9 @@ export async function GET(
           const v = quotes.volume?.[i];
 
           if (typeof c === 'number' && !isNaN(c)) {
-            const timeVal = range === '1d' || range === '1w'
-              ? timestamps[i] * 1000
+            // lightweight-charts requires Unix seconds (not milliseconds) for intraday series
+            const timeVal = isIntraday
+              ? Math.floor(timestamps[i])
               : new Date(timestamps[i] * 1000).toISOString().split('T')[0];
 
             candles.push({
@@ -77,9 +87,10 @@ export async function GET(
           }
         }
 
-        if (candles.length > 0) {
-          return NextResponse.json(candles, {
-            headers: { 
+        const outCandles = is5mIntraday && candles.length > 85 ? candles.slice(-85) : candles;
+        if (outCandles.length > 0) {
+          return NextResponse.json(outCandles, {
+            headers: {
               'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=5',
               'X-Data-Source': 'YAHOO_FALLBACK',
             },

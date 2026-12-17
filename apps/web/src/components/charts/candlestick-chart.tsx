@@ -54,13 +54,22 @@ export default function CandlestickChart({
   const [displayVolume, setDisplayVolume] = useState<boolean>(initialShowVolume);
   const [activeCandle, setActiveCandle] = useState<ActiveCandleInfo | null>(null);
 
-  // Sanitize, sort, and strictly deduplicate candle data by timestamp
+  // Sanitize, normalize epoch seconds, sort, and deduplicate candle data
   const sanitizedData = useMemo(() => {
     if (!data || !Array.isArray(data) || data.length === 0) return [];
-    
+
     const seenTimes = new Set<string | number>();
     return [...data]
       .filter((c) => c && c.time && c.open != null && c.close != null && c.high != null && c.low != null)
+      .map((c) => {
+        const normTime =
+          typeof c.time === 'number'
+            ? c.time > 1e11
+              ? Math.floor(c.time / 1000)
+              : Math.floor(c.time)
+            : c.time;
+        return { ...c, time: normTime };
+      })
       .sort((a, b) => {
         const timeA = typeof a.time === 'number' ? a.time : new Date(a.time).getTime();
         const timeB = typeof b.time === 'number' ? b.time : new Date(b.time).getTime();
@@ -382,15 +391,8 @@ export default function CandlestickChart({
           <span className="text-muted-foreground italic text-[11px]">Hover over chart to inspect candle metrics</span>
         )}
 
-        {/* Quick chart action buttons & Groww provenance indicator */}
+        {/* Quick chart action buttons */}
         <div className="flex items-center gap-1.5 ml-auto">
-          <div 
-            title="Market data and candlestick feed powered by Groww Trade API" 
-            className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-[#00D09C] border border-emerald-500/20 font-medium"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-[#00D09C] animate-pulse" />
-            <span>Groww Feed</span>
-          </div>
           <button
             onClick={() => setDisplayVolume((prev) => !prev)}
             title={displayVolume ? 'Hide Volume Histogram' : 'Show Volume Histogram'}

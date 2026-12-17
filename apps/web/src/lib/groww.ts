@@ -166,12 +166,13 @@ export async function fetchGrowwHistoricalCandles(
   const now = new Date();
   let startTime: Date;
   let candleInterval: string;
-  const isIntraday = range === '1d' || range === '1w';
+  const isIntraday = range === '5m' || range === '1d' || range === '1w';
 
   switch (range) {
+    case '5m':
     case '1d':
       candleInterval = '5minute';
-      startTime = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+      startTime = new Date(now.getTime() - 4 * 24 * 60 * 60 * 1000);
       break;
     case '1w':
       candleInterval = '15minute';
@@ -230,9 +231,11 @@ export async function fetchGrowwHistoricalCandles(
         const [ts, o, h, l, c, v] = item;
         if (typeof c === 'number' && !isNaN(c)) {
           const timeVal = isIntraday
-            ? (typeof ts === 'number' ? ts * 1000 : new Date(ts).getTime())
+            ? (typeof ts === 'number'
+                ? (ts > 1e11 ? Math.floor(ts / 1000) : Math.floor(ts))
+                : Math.floor(new Date(ts).getTime() / 1000))
             : (typeof ts === 'number'
-                ? new Date(ts * 1000).toISOString().split('T')[0]
+                ? new Date((ts > 1e11 ? ts : ts * 1000)).toISOString().split('T')[0]
                 : new Date(ts).toISOString().split('T')[0]);
 
           candles.push({

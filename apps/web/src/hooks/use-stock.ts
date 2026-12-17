@@ -546,9 +546,9 @@ export function useStockChart(ticker: string, range: string = '6mo') {
       }
     },
     enabled: !!ticker,
-    refetchInterval: range === '1d' || range === '1w' ? 10000 : 60000,
+    refetchInterval: range === '5m' || range === '1d' || range === '1w' ? 10000 : 60000,
     refetchIntervalInBackground: false,
-    staleTime: range === '1d' || range === '1w' ? 5000 : 30000,
+    staleTime: range === '5m' || range === '1d' || range === '1w' ? 5000 : 30000,
   });
 }
 
