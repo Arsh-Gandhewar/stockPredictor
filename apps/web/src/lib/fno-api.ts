@@ -95,14 +95,33 @@ export interface FnoOverviewResponse {
 }
 
 async function rawFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
-    cache: 'no-store',
-  });
+  const timeoutSignal =
+    !init?.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(25_000)
+      : undefined;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      signal: init?.signal ?? timeoutSignal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers || {}),
+      },
+      cache: 'no-store',
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const originHint = typeof window !== 'undefined' ? window.location.origin : 'server';
+    if (/failed to fetch|networkerror|load failed|fetch failed/i.test(rawMsg)) {
+      throw new Error(
+        `QuantX API server at ${originHint} is offline or unreachable (${rawMsg}). Restart the local app server or open the hosted Vercel URL.`
+      );
+    }
+    throw err;
+  }
+
   if (!res.ok) {
     const errText = await res.text().catch(() => res.statusText);
     throw new Error(`F&O API ${res.status}: ${errText}`);
