@@ -13,12 +13,14 @@ import {
   LayoutDashboard,
   LineChart,
   Newspaper,
+  Search,
   Wallet,
 } from 'lucide-react';
 
 export const routes = [
   { label: 'NIFTY F&O', icon: Layers, href: '/fno' },
   { label: 'Dashboard', icon: LayoutDashboard, href: '/' },
+  { label: 'Deep Audit', icon: Search, href: '/audit' },
   { label: 'Markets', icon: LineChart, href: '/markets' },
   { label: 'Portfolio', icon: Wallet, href: '/portfolio' },
   { label: 'Model Performance', icon: Cpu, href: '/model-performance' },
