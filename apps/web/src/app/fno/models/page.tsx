@@ -76,7 +76,7 @@ export default function FnoModelPerformancePage() {
     <div className="space-y-4">
       {data.is_demo && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-          DEMO / REPLAY VALIDATION ({data.data_mode}): Directional accuracy above 75% automatically raises a suspected-leakage flag; calibration degradation forces NO TRADE.
+          DEMO / REPLAY VALIDATION ({data.data_mode}): Directional accuracy above 60% automatically raises a suspected-leakage flag; calibration degradation forces NO TRADE.
         </div>
       )}
 
@@ -168,7 +168,7 @@ export default function FnoModelPerformancePage() {
                             : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                         }`}
                       >
-                        {m.suspected_leakage ? 'SUSPECT >75%' : 'PASS'}
+                        {m.suspected_leakage ? 'SUSPECT >60%' : 'PASS'}
                       </span>
                     </td>
                     <td className="py-2">

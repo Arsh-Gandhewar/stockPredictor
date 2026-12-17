@@ -72,7 +72,7 @@ Baselines first (`no trade`, `repeat yesterday`, `logistic regression`). Then **
 
 ## EVALUATION
 
-Walk-forward with purging; hold out the latest **12 months** until the end. Include all charges by date, plus slippage. Report net P&L, expectancy, drawdown, hit rate, Brier score, and calibration by **year, regime, and rule period**. Treat a hit rate above **75%** as a suspected bug (potential lookahead/leakage).
+Walk-forward with purging; hold out the latest **12 months** until the end. Include all charges by date, plus slippage. Report net P&L, expectancy, drawdown, hit rate, Brier score, and calibration by **year, regime, and rule period**. Treat a hit rate above **60%** as a suspected bug (potential lookahead/leakage).
 
 ---
 

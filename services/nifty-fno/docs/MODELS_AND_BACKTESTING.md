@@ -25,7 +25,7 @@
 - **Model D (`model_premium.py`):** Option premium & expected % return regressor combining underlying forecast, IV, Greeks, spread, liquidity, and DTE.
 - **Model E (`model_regime.py`):** Gaussian HMM (`hmmlearn`) + KMeans + LightGBM classifier labeling `BULLISH_TRENDING`, `BEARISH_TRENDING`, `SIDEWAYS`, `HIGH_VOLATILITY`, `LOW_VOLATILITY`, or `TRANSITIONING`.
 - **Model F (`model_news.py`):** Optional FinBERT classifier (`transformers`) with explicit `financial_lexicon_v1` fallback when local HuggingFace weights are unavailable; strictly excludes any text published after `decision_time` (`max_article_time` guardrail).
-- **Model G (`model_ensemble.py`):** Chronologically trained stacking meta-learner + out-of-fold Isotonic probability calibrator, tracked to MLflow (`sqlite:///./data/mlflow.db`) with champion promotion gate and automatic `suspected_leakage` alert whenever directional accuracy exceeds `75%` or `calibration_degraded` forces `NO_TRADE`.
+- **Model G (`model_ensemble.py`):** Chronologically trained stacking meta-learner + out-of-fold Isotonic probability calibrator, tracked to MLflow (`sqlite:///./data/mlflow.db`) with champion promotion gate and automatic `suspected_leakage` alert whenever directional accuracy exceeds `60%` or `calibration_degraded` forces `NO_TRADE`.
 
 ---
 

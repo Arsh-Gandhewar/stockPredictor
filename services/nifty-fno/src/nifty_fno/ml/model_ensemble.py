@@ -31,6 +31,7 @@ def compute_calibration_metrics(
     *,
     brier_degradation_limit: float = 0.30,
     ece_degradation_limit: float = 0.15,
+    leakage_accuracy_limit: float = 0.60,
 ) -> CalibrationMetrics:
     """Compute Brier score (multiclass mean), log loss, ECE, directional accuracy, and leakage alert."""
     n = len(y_true_dir)
@@ -63,7 +64,7 @@ def compute_calibration_metrics(
         if np.any(mask):
             ece += (float(np.sum(mask)) / n) * abs(float(np.mean(correct[mask])) - float(np.mean(conf[mask])))
 
-    suspected_leakage = acc > 0.75
+    suspected_leakage = acc > leakage_accuracy_limit
     degraded = brier > brier_degradation_limit or ece > ece_degradation_limit
     return CalibrationMetrics(
         brier_score=round(brier, 6),

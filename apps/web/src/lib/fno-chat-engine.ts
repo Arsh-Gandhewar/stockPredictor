@@ -184,7 +184,7 @@ function fmtShortIst(iso: string): string {
 function humanizeReason(raw: string): string {
   const cleaned = raw.replace(/^NO_TRADE:\s*/i, '').trim();
   if (/Suspected lookahead|Acc=/i.test(cleaned)) {
-    return 'Most short-term bars stayed flat, pushing raw accuracy above our 75% safety cap.';
+    return 'Most short-term bars stayed flat, pushing raw accuracy above our 60% safety cap.';
   }
   if (/insufficient directional edge/i.test(cleaned)) {
     return 'Flat odds dominate right now, leaving too little upside or downside edge after option costs.';

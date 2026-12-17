@@ -370,7 +370,7 @@ function computeClassificationMetrics(yTrue: number[], probs: Array<[number, num
   const dirAcc = correct / n;
   const brier = brierSum / n;
   const logLoss = lossSum / n;
-  const leakage = dirAcc > 0.75;
+  const leakage = dirAcc > 0.60;
   const degraded = ece > 0.16 || brier > 0.72 || n < 12;
 
   return {
@@ -725,7 +725,7 @@ export function runWalkForwardQuantBundle(params: {
       reasons.push(`NO_TRADE: Out-of-sample calibration gate failed (ECE=${metrics.ece.toFixed(3)}, Brier=${metrics.brier.toFixed(3)}).`);
       invalidations.push('Do not allocate until rolling calibration improves.');
     } else if (metrics.leakage) {
-      reasons.push(`NO_TRADE: Suspected lookahead flag triggered (Acc=${(metrics.dirAcc * 100).toFixed(1)}% > 75%).`);
+      reasons.push(`NO_TRADE: Suspected lookahead flag triggered (Acc=${(metrics.dirAcc * 100).toFixed(1)}% > 60%).`);
       invalidations.push('Audit causal alignment before enabling signals.');
     } else if (bias === null) {
       reasons.push(

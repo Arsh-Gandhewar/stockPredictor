@@ -173,11 +173,22 @@ def test_model_g_ensemble_calibration_mlflow_and_leakage_gate(tmp_path: Path) ->
     assert res.mlflow_run_id is not None
     assert res.test_metrics.sample_count > 0
 
-    # Suspected leakage test: hit rate > 75% MUST flag suspected_leakage=True
+    # Suspected leakage test: hit rate > 60% MUST flag suspected_leakage=True
     y_perfect = np.array([1, 1, -1, -1, 0, 1, -1, 1, 1, -1])
     p_perfect = np.array([[0.05, 0.05, 0.90] if y > 0 else ([0.90, 0.05, 0.05] if y < 0 else [0.05, 0.90, 0.05]) for y in y_perfect])
     m_leak = compute_calibration_metrics(y_perfect, p_perfect)
     assert m_leak.suspected_leakage is True
+
+    # Boundary test around 60% cap: 70% triggers leakage flag, 50% does not
+    p_70 = p_perfect.copy()
+    for idx in range(3):
+        p_70[idx] = np.array([0.05, 0.90, 0.05]) if y_perfect[idx] != 0 else np.array([0.90, 0.05, 0.05])
+    assert compute_calibration_metrics(y_perfect, p_70).suspected_leakage is True
+
+    p_50 = p_perfect.copy()
+    for idx in range(5):
+        p_50[idx] = np.array([0.05, 0.90, 0.05]) if y_perfect[idx] != 0 else np.array([0.90, 0.05, 0.05])
+    assert compute_calibration_metrics(y_perfect, p_50).suspected_leakage is False
 
     # Calibration degradation alert triggers when Brier exceeds threshold
     p_bad = np.tile(np.array([[0.90, 0.05, 0.05]]), (10, 1))

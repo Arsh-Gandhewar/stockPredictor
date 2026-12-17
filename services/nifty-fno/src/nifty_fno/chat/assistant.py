@@ -194,7 +194,7 @@ def _fmt_spot(val: Any) -> str:
 def _human_reason(raw: str) -> str:
     cleaned = re.sub(r"^NO_TRADE:\s*", "", raw.strip())
     if "Suspected lookahead" in cleaned or "Acc=" in cleaned:
-        return "Most short bars stay flat, causing raw model accuracy to exceed our 75% safety threshold."
+        return "Most short bars stay flat, causing raw model accuracy to exceed our 60% safety threshold."
     if "insufficient directional edge" in cleaned.lower():
         return "Most probability sits in the flat zone, so upside or downside edge is too small after costs."
     if "Non-positive" in cleaned or "after" in cleaned and "charges" in cleaned:
