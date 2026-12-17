@@ -1,5 +1,6 @@
 import { fetchGrowwQuote } from '@/lib/groww';
 import { answerFromModelContextOnly } from '@/lib/fno-chat-engine';
+import { type ActiveChartPatternOut, computeChartPatternMatrix, summarizeActiveChartPatterns } from '@/lib/chart-patterns';
 import {
   ALL_HORIZONS,
   type FullQuantBundle,
@@ -279,11 +280,13 @@ function computeIndicatorsFromBars(bars: OhlcBar[]): {
     garman_klass: number | null;
     yang_zhang: number | null;
   };
+  active_patterns: ActiveChartPatternOut[];
 } {
   if (bars.length === 0) {
     return {
       latest: {} as Record<string, number | null>,
       series: [],
+      active_patterns: [],
       realizedVol: { close_to_close: null, parkinson: null, garman_klass: null, yang_zhang: null },
     };
   }
@@ -396,6 +399,9 @@ function computeIndicatorsFromBars(bars: OhlcBar[]): {
   });
 
   const atr14 = +(trSum / Math.min(14, Math.max(1, bars.length - 1))).toFixed(2);
+  const patMat = computeChartPatternMatrix(bars);
+  const activePatterns = summarizeActiveChartPatterns(bars, 8);
+  const falseBrkVal = patMat[lastIdx]?.[18] ?? 0;
   const latest = {
     ema_9: ema9[lastIdx],
     ema_20: ema20[lastIdx],
@@ -413,12 +419,13 @@ function computeIndicatorsFromBars(bars: OhlcBar[]): {
     resistance_20: +res20.toFixed(2),
     rvol,
     mtf_trend_alignment: mtfAlign,
-    false_breakout_flag: 0,
+    false_breakout_flag: falseBrkVal === 0 ? 0 : falseBrkVal,
   };
 
   return {
     latest,
     series,
+    active_patterns: activePatterns,
     realizedVol: {
       close_to_close: ccVol,
       parkinson: pkVol,
@@ -899,6 +906,7 @@ export async function handleVercelFnoRequest(
       overview: ovRes.body,
       chain: chRes.body,
       volatility: volRes.body,
+      technicals: (ovRes.body.technicals as Record<string, unknown> | undefined) ?? undefined,
       predictions: quant.predictions as unknown as Array<Record<string, unknown>>,
       signals: quant.signals,
       performance: quant.modelsPerformance as unknown as Record<string, unknown>,
@@ -1148,6 +1156,7 @@ export async function handleVercelFnoRequest(
         technicals: {
           latest: tech.latest,
           series: tech.series,
+          active_patterns: tech.active_patterns,
         },
         upcoming_events: UPCOMING_VERIFIED_EVENTS,
         global_cues: cueQuotes,

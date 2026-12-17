@@ -4,6 +4,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from nifty_fno.analytics.chart_patterns import CHART_PATTERN_FEATURE_NAMES, compute_chart_pattern_features
+
 
 def compute_range_volatility_estimators(df: pd.DataFrame, window: int = 20, annualize_days: int = 252) -> pd.DataFrame:
     """Compute Close-to-Close, Parkinson, Garman-Klass, and Yang-Zhang annualized volatility."""
@@ -190,4 +192,10 @@ def compute_technical_indicators(
         + np.sign(close - work["vwap"])
     ) / 4.0
     work["mtf_trend_alignment"] = align_score.fillna(0.0)
+
+    # Full causal candlestick + structural chart pattern suite (22 signals)
+    pat_df = compute_chart_pattern_features(work)
+    for col in CHART_PATTERN_FEATURE_NAMES:
+        work[col] = pat_df[col]
+    work["false_breakout_flag"] = (work["pat_false_breakout"].abs() > 0).astype(float)
     return work

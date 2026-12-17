@@ -20,6 +20,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 import xgboost as xgb
 
+from nifty_fno.analytics.chart_patterns import CHART_PATTERN_FEATURE_NAMES, compute_chart_pattern_features
 from nifty_fno.ml.model_direction import BaselineRepeatYesterday, NoTradeBaseline
 from nifty_fno.ml.model_ensemble import CalibrationMetrics, compute_calibration_metrics
 from nifty_fno.models.time_contracts import IST, ensure_ist
@@ -43,6 +44,7 @@ SHORT_TERM_FEATURES: tuple[str, ...] = (
     "body_ratio",
     "sin_tod",
     "cos_tod",
+    *CHART_PATTERN_FEATURE_NAMES,
 )
 
 SHORT_TERM_SCHEMA_HASH = hashlib.sha256(
@@ -178,6 +180,10 @@ def compute_intraday_short_term_features(df: pd.DataFrame, *, annual_periods: fl
     angle = 2.0 * math.pi * (mins_from_open / 375.0)
     work["sin_tod"] = np.sin(angle)
     work["cos_tod"] = np.cos(angle)
+
+    pat_df = compute_chart_pattern_features(work)
+    for col in CHART_PATTERN_FEATURE_NAMES:
+        work[col] = pat_df[col]
 
     return work
 
@@ -350,18 +356,18 @@ def train_short_term_horizon(
     X_test = np.clip(scaler.transform(test_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
     X_hold = np.clip(scaler.transform(hold_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
 
-    # Base models (compact depth to generalize cleanly intraday)
-    min_leaf = max(12, len(train_df) // 45)
-    lr_clf = LogisticRegression(C=0.35, max_iter=500, random_state=42).fit(X_train, y_train_cls)
+    # Base models (compact depth + L2/colsample regularization across 36 features)
+    min_leaf = max(14, len(train_df) // 40)
+    lr_clf = LogisticRegression(C=0.25, max_iter=600, random_state=42).fit(X_train, y_train_cls)
     lgb_clf = lgb.LGBMClassifier(
         n_estimators=28,
         max_depth=3,
-        num_leaves=7,
+        num_leaves=6,
         learning_rate=0.05,
         min_child_samples=min_leaf,
         subsample=0.85,
-        colsample_bytree=0.85,
-        reg_lambda=2.0,
+        colsample_bytree=0.75,
+        reg_lambda=3.5,
         random_state=42,
         verbose=-1,
     ).fit(X_train, y_train_cls)

@@ -1,6 +1,12 @@
 """Quantitative analytics engines: Greeks/Pricing, Technicals, Option Chain, Breadth & Features."""
 
 from nifty_fno.analytics.breadth import BreadthMetrics, compute_market_breadth
+from nifty_fno.analytics.chart_patterns import (
+    CHART_PATTERN_FEATURE_NAMES,
+    DetectedChartPattern,
+    compute_chart_pattern_features,
+    summarize_active_chart_patterns,
+)
 from nifty_fno.analytics.features import (
     FEATURE_VERSION,
     CausalFeatureScaler,
@@ -30,7 +36,9 @@ from nifty_fno.analytics.technicals import (
 
 __all__ = [
     "BreadthMetrics",
+    "CHART_PATTERN_FEATURE_NAMES",
     "CausalFeatureScaler",
+    "DetectedChartPattern",
     "FEATURE_VERSION",
     "FeatureBuildResult",
     "OptionChainAnalytics",
@@ -41,6 +49,7 @@ __all__ = [
     "black76_greeks",
     "bsm_greeks",
     "build_feature_vector",
+    "compute_chart_pattern_features",
     "compute_dte_years",
     "compute_feature_drift_psi",
     "compute_market_breadth",
@@ -48,5 +57,6 @@ __all__ = [
     "compute_range_volatility_estimators",
     "compute_technical_indicators",
     "solve_implied_volatility",
+    "summarize_active_chart_patterns",
     "verify_deletion_invariance",
 ]

@@ -19,6 +19,7 @@ from nifty_fno.analytics import (
     compute_market_breadth,
     compute_option_scenarios,
     compute_technical_indicators,
+    summarize_active_chart_patterns,
 )
 from nifty_fno.analytics.breadth import ConstituentTickInput
 from nifty_fno.backtest import HistoricalOptionBar, OptionsBacktestEngine, SimulatedOptionSignal
@@ -358,7 +359,14 @@ class PlatformOrchestrator:
             }
             for _, r in self._indicators_df.tail(50).iterrows()
         ]
-        return {"data_mode": self.data_mode, "is_demo": self.is_demo, "latest": latest_vals, "series": series}
+        active_patterns = summarize_active_chart_patterns(self._indicators_df, lookback_bars=8)
+        return {
+            "data_mode": self.data_mode,
+            "is_demo": self.is_demo,
+            "latest": latest_vals,
+            "series": series,
+            "active_patterns": active_patterns,
+        }
 
     def get_options_chain_payload(
         self,
@@ -829,6 +837,7 @@ class PlatformOrchestrator:
             "overview": self.get_market_overview(),
             "chain": self.get_options_chain_payload(),
             "volatility": self.get_volatility_payload(),
+            "technicals": self.get_technicals_payload(),
             "predictions": preds,
             "signals": sigs,
             "performance": self.get_model_performance_payload(),

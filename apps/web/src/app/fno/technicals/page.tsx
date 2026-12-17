@@ -12,9 +12,21 @@ import {
 } from 'recharts';
 import { fetchFnoJson } from '@/lib/fno-api';
 
+interface ActivePatternItem {
+  name: string;
+  feature: string;
+  category: 'CANDLESTICK' | 'STRUCTURAL';
+  bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  strength: number;
+  bar_index: number;
+  timestamp: string;
+  description: string;
+}
+
 interface BreadthTechPayload {
   technicals: {
     latest: Record<string, number | null>;
+    active_patterns?: ActivePatternItem[];
     series: Array<{
       time: string;
       close: number;
@@ -101,6 +113,51 @@ export default function FnoTechnicalsPage() {
             </LineChart>
           </ResponsiveContainer>
         </div>
+      </div>
+
+      <div className="rounded-lg border border-border bg-card p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Detected Candlestick &amp; Structural Chart Patterns</h2>
+            <p className="text-xs text-muted-foreground">
+              22 causal patterns learned by the AI (Doji, Hammer/Shooting Star, Engulfing, Harami, Inside Bar, Marubozu, Piercing/Dark Cloud, Tweezer, Morning/Evening Star, 3 Soldiers/Crows, Double/Triple Top &amp; Bottom, Head &amp; Shoulders, Triangles, Wedges, Flags, Cup &amp; Handle, Breakouts &amp; False-Breakout Traps)
+            </p>
+          </div>
+          <span className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-[10px] text-foreground/85">
+            {data.technicals.active_patterns?.length ?? 0} Active
+          </span>
+        </div>
+        {!data.technicals.active_patterns || data.technicals.active_patterns.length === 0 ? (
+          <div className="rounded border border-border/60 bg-secondary/40 px-4 py-6 text-center text-xs text-muted-foreground">
+            No candlestick reversal or geometric chart pattern fired on the trailing 8 completed bars.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {data.technicals.active_patterns.map((pt) => (
+              <div key={pt.name} className="rounded border border-border bg-secondary/30 p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">{pt.name}</span>
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                      pt.bias === 'BULLISH'
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : pt.bias === 'BEARISH'
+                          ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                          : 'border-border bg-secondary text-muted-foreground'
+                    }`}
+                  >
+                    {pt.bias}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">{pt.description}</p>
+                <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+                  <span>{pt.category}</span>
+                  <span>Strength {(pt.strength * 100).toFixed(0)}%</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

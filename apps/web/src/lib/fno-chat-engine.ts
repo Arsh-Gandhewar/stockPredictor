@@ -139,6 +139,24 @@ const DOMAIN_KEYWORDS = [
   'ema',
   'vwap',
   'macd',
+  'pattern',
+  'candlestick',
+  'double top',
+  'double bottom',
+  'head and shoulders',
+  'triangle',
+  'wedge',
+  'flag',
+  'pennant',
+  'cup',
+  'engulfing',
+  'hammer',
+  'doji',
+  'marubozu',
+  'tweezer',
+  'morning star',
+  'evening star',
+  'breakout',
   'why',
   'summary',
   'status',
@@ -268,13 +286,14 @@ export async function answerFromModelContextOnly(params: {
   overview: Record<string, unknown>;
   chain: Record<string, unknown>;
   volatility: Record<string, unknown>;
+  technicals?: Record<string, unknown>;
   predictions: Array<Record<string, unknown>>;
   signals: Array<Record<string, unknown>>;
   performance?: Record<string, unknown>;
   backtest?: Record<string, unknown>;
   mlServiceConnected: boolean;
 }): Promise<ChatResponsePayload> {
-  const { question, horizonHint, overview, chain, volatility, predictions, signals, performance, backtest, mlServiceConnected } = params;
+  const { question, horizonHint, overview, chain, volatility, technicals, predictions, signals, performance, backtest, mlServiceConnected } = params;
   const q = question.trim();
   const qLow = q.toLowerCase();
   const asOfIst = String(overview.as_of_ist || '');
@@ -374,6 +393,7 @@ export async function answerFromModelContextOnly(params: {
     regime: regimeObj,
     options_chain_analytics: chainAnalytics,
     volatility,
+    active_chart_patterns: technicals?.active_patterns ?? [],
     predictions: targetHorizons.map((h) => predMap.get(h)).filter(Boolean),
     signals: targetHorizons.map((h) => sigMap.get(h)).filter(Boolean),
     performance,
@@ -508,6 +528,43 @@ export async function answerFromModelContextOnly(params: {
       );
     } else {
       blocks.push('• **Backtest Summary:** Zero out-of-sample trades passed all cost and calibration filters in this window.');
+    }
+  }
+
+  if (
+    [
+      'pattern',
+      'candlestick',
+      'double top',
+      'double bottom',
+      'head and shoulders',
+      'triangle',
+      'wedge',
+      'flag',
+      'pennant',
+      'cup',
+      'engulfing',
+      'hammer',
+      'doji',
+      'marubozu',
+      'tweezer',
+      'morning star',
+      'evening star',
+      'breakout',
+    ].some((k) => qLow.includes(k))
+  ) {
+    const pats = Array.isArray(technicals?.active_patterns)
+      ? (technicals.active_patterns as Array<Record<string, unknown>>)
+      : [];
+    if (pats.length > 0) {
+      blocks.push('• **Detected Chart & Candlestick Patterns (Causal Window):**');
+      for (const pt of pats.slice(0, 6)) {
+        blocks.push(
+          `  – **${String(pt.name)}** (${String(pt.bias)}, strength ${String(pt.strength)}): ${String(pt.description)}`
+        );
+      }
+    } else {
+      blocks.push('• **Detected Chart Patterns:** No high-strength multi-bar candlestick or structural pattern fired on the trailing window.');
     }
   }
 

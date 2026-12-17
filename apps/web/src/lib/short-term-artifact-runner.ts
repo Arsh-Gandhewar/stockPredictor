@@ -1,4 +1,5 @@
 import shortTermBundleRaw from '@/lib/short-term-artifact.json';
+import { computeChartPatternMatrix } from '@/lib/chart-patterns';
 import type { OhlcBar } from '@/lib/fno-vercel-engine';
 
 export type ShortTermHorizon = '15m' | '30m' | '60m';
@@ -185,6 +186,8 @@ export function computeShortTermFeatureRows(bars: OhlcBar[], annualPeriods: numb
     return Math.max(0, 0.5 * hl * hl - (2 * Math.LN2 - 1) * co * co);
   });
 
+  const patMatrix = computeChartPatternMatrix(sorted);
+
   const rows: ShortTermFeatureRow[] = [];
   for (let i = 26; i < n; i++) {
     const c = closes[i];
@@ -244,6 +247,7 @@ export function computeShortTermFeatureRows(bars: OhlcBar[], annualPeriods: numb
         bodyRatio,
         sinTod[i],
         cosTod[i],
+        ...(patMatrix[i] ?? []),
       ],
       gkAnnualVol: gkAnn,
       regime,

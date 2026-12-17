@@ -124,3 +124,53 @@ def test_train_short_term_endpoint_updates_orchestrator(tmp_path: Path) -> None:
     by_h = {m["horizon"]: m for m in perf["models"]}
     for h in ("15m", "30m", "60m"):
         assert "lgbm-logreg-iso" in by_h[h]["model_version"]
+
+
+def test_chart_patterns_cover_textbook_setups_and_api_chat(tmp_path: Path) -> None:
+    from nifty_fno.analytics.chart_patterns import CHART_PATTERN_FEATURE_NAMES, compute_chart_pattern_features
+
+    assert len(CHART_PATTERN_FEATURE_NAMES) == 22
+    assert len(SHORT_TERM_FEATURES) == 36
+
+    # Craft deterministic bars ending in Double Bottom (W) breakout + Bullish Engulfing
+    base = datetime(2026, 9, 1, 9, 15, tzinfo=IST)
+    closes = [
+        25200, 25180, 25150, 25100, 25050, 25020, 24980, 24960, 24940, 24900,  # trough 1 near idx 10
+        24880, 24910, 24950, 25000, 25040, 25080, 25060, 25020, 24980, 24940,  # neckline peak ~25080 at idx 15
+        24910, 24885, 24920, 24970, 25010, 25040, 25060, 25075, 25065, 25125,  # trough 2 near idx 21, breakout above neckline at end
+    ]
+    rows = []
+    for i, cl in enumerate(closes):
+        op = float(closes[-2] - 6) if i == len(closes) - 1 else (float(cl + 8) if i == len(closes) - 2 else float(cl + 4 if i % 2 else cl - 4))
+        rows.append(
+            {
+                "event_time": base + timedelta(minutes=15 * i),
+                "known_at": base + timedelta(minutes=15 * (i + 1)),
+                "open": float(op),
+                "high": float(max(op, cl) + 8.0),
+                "low": float(min(op, cl) - 8.0),
+                "close": float(cl),
+                "volume": 0.0,
+            }
+        )
+    df = pd.DataFrame(rows)
+    pat_df = compute_chart_pattern_features(df)
+    assert pat_df["pat_double_top_bottom"].iloc[-1] > 0.5
+    assert pat_df["pat_engulfing"].iloc[-1] == 1.0
+
+    # Verify technicals & chatbot surface active chart patterns cleanly
+    settings = AppSettings(
+        rules_dir=RULES_DIR,
+        replay_data_dir=REPLAY_DIR,
+        data_provider="demo",
+        demo_mode=True,
+        mlflow_tracking_uri="",
+        database_url=f"sqlite:///{(tmp_path / 'pat_api.db').as_posix()}",
+    )
+    app = create_app(settings)
+    client = TestClient(app)
+    breadth = client.get("/api/market/breadth").json()
+    assert "active_patterns" in breadth["technicals"]
+    chat = client.post("/api/chat", json={"question": "What chart patterns are visible on NIFTY right now?"}).json()
+    assert chat["grounded"] is True
+    assert "Chart" in chat["answer"] or "Pattern" in chat["answer"] or "pattern" in chat["answer"]

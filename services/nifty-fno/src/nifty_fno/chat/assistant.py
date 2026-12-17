@@ -136,6 +136,24 @@ DOMAIN_KEYWORDS = (
     "ema",
     "vwap",
     "macd",
+    "pattern",
+    "candlestick",
+    "double top",
+    "double bottom",
+    "head and shoulders",
+    "triangle",
+    "wedge",
+    "flag",
+    "pennant",
+    "cup",
+    "engulfing",
+    "hammer",
+    "doji",
+    "marubozu",
+    "tweezer",
+    "morning star",
+    "evening star",
+    "breakout",
     "why",
     "summary",
     "status",
@@ -277,6 +295,7 @@ class ModelPredictionChatbot:
         signals: list[dict[str, Any]] = list(context.get("signals") or [])
         chain = context.get("chain") or {}
         vol = context.get("volatility") or {}
+        tech = context.get("technicals") or {}
         perf = context.get("performance") or {}
         backtest = context.get("backtest") or {}
 
@@ -374,6 +393,7 @@ class ModelPredictionChatbot:
                     "options_chain_analytics": chain.get("analytics"),
                     "volatility_realized": vol.get("realized_vol"),
                     "volatility_forecasts": vol.get("forecasts"),
+                    "active_chart_patterns": tech.get("active_patterns", []),
                     "predictions": [pred_map[h] for h in target_horizons if h in pred_map],
                     "signals": [sig_map[h] for h in target_horizons if h in sig_map] or signals,
                     "model_performance": perf.get("models", []),
@@ -400,6 +420,7 @@ class ModelPredictionChatbot:
             overview=overview,
             chain=chain,
             vol=vol,
+            tech=tech,
             perf=perf,
             backtest=backtest,
         )
@@ -460,6 +481,7 @@ class ModelPredictionChatbot:
         overview: dict[str, Any],
         chain: dict[str, Any],
         vol: dict[str, Any],
+        tech: dict[str, Any],
         perf: dict[str, Any],
         backtest: dict[str, Any],
     ) -> tuple[str, list[dict[str, str]]]:
@@ -583,6 +605,15 @@ class ModelPredictionChatbot:
                 )
             else:
                 blocks.append("• **Backtest Results:** Zero trades qualified under current cost and probability filters.")
+
+        if any(w in q_low for w in ("pattern", "candlestick", "double top", "double bottom", "head and shoulders", "triangle", "wedge", "flag", "pennant", "cup", "engulfing", "hammer", "doji", "marubozu", "tweezer", "morning star", "evening star", "breakout")):
+            pats = list(tech.get("active_patterns") or [])
+            if pats:
+                blocks.append("• **Detected Chart & Candlestick Patterns (Causal Window):**")
+                for pt in pats[:6]:
+                    blocks.append(f"  – **{pt.get('name')}** ({pt.get('bias')}, strength {pt.get('strength')}): {pt.get('description')}")
+            else:
+                blocks.append("• **Detected Chart Patterns:** No strong multi-bar candlestick or structural breakout pattern fired on the trailing window.")
 
         if not blocks:
             blocks.append(

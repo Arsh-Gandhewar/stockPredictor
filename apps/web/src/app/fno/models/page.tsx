@@ -157,7 +157,7 @@ export default function FnoModelPerformancePage() {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-foreground">Independent Multi-Horizon Model Registry</h2>
-            <span className="text-xs text-muted-foreground">Click any row to inspect top feature importances (15m–60m trained with LightGBM + LogReg + Isotonic)</span>
+            <span className="text-xs text-muted-foreground">Click any row to inspect top feature importances (15m–60m trained with LightGBM + LogReg + Isotonic + 22 chart patterns)</span>
           </div>
           <button
             type="button"
