@@ -1,6 +1,7 @@
 """Platform Orchestrator uniting adapters, analytics, Models A-G, signals, backtest & paper ledger."""
 
 from datetime import date, datetime, timedelta
+import json
 import math
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -32,9 +33,14 @@ from nifty_fno.ml import (
     HORIZON_CONFIGS,
     MarketRegimeClassifier,
     PositioningPredictor,
+    SHORT_TERM_FEATURES,
+    SHORT_TERM_HORIZONS,
     VolatilityForecaster,
     build_horizon_dataset,
     compute_calibration_metrics,
+    compute_intraday_short_term_features,
+    predict_from_horizon_artifact,
+    train_and_export_short_term_bundle,
 )
 from nifty_fno.ml.model_direction import DirectionForecast, DirectionPredictor
 from nifty_fno.models.market_records import GlobalCueRecord, OptionChainMinuteRecord
@@ -78,8 +84,70 @@ class PlatformOrchestrator:
         self._vol_forecaster = VolatilityForecaster().fit(self._indicators_df)
         self._pos_predictor = PositioningPredictor().fit(self._indicators_df)
         self._dir_models: dict[str, DirectionPredictor] = self._fit_horizon_models()
+        self._short_term_bundle: Optional[dict[str, Any]] = self._load_short_term_bundle()
+        self._short_term_15m_df: Optional[pd.DataFrame] = self._load_short_term_csv("nsei_15m_train_archive.csv")
+        self._short_term_60m_df: Optional[pd.DataFrame] = self._load_short_term_csv("nsei_60m_train_archive.csv")
         self._signal_history: dict[str, GeneratedSignal] = {}
         self._calibration_degraded_override: dict[str, bool] = {}
+
+    @staticmethod
+    def _horizon_bars_ahead(h: str) -> int:
+        return 1 if h in ("1m", "5m", "intraday", "1d") else (2 if h in ("15m", "30m", "3d") else 3)
+
+    def _trained_artifacts_dir(self) -> Path:
+        return self.settings.service_root / "data" / "trained"
+
+    def _load_short_term_bundle(self) -> Optional[dict[str, Any]]:
+        for candidate in (
+            self.settings.model_artifacts_dir / "short_term_bundle.json",
+            self._trained_artifacts_dir() / "short_term_bundle.json",
+        ):
+            if candidate.exists():
+                try:
+                    return json.loads(candidate.read_text(encoding="utf-8"))
+                except Exception:
+                    return None
+        return None
+
+    def _load_short_term_csv(self, filename: str) -> Optional[pd.DataFrame]:
+        for base in (self.settings.model_artifacts_dir, self._trained_artifacts_dir()):
+            p = base / filename
+            if p.exists():
+                try:
+                    df = pd.read_csv(p)
+                    df["event_time"] = pd.to_datetime(df["event_time"])
+                    df["known_at"] = pd.to_datetime(df["known_at"])
+                    return df.sort_values("event_time").reset_index(drop=True)
+                except Exception:
+                    return None
+        return None
+
+    def train_short_term_models(
+        self,
+        *,
+        fetch_live: bool = False,
+        output_dir: Optional[Path] = None,
+    ) -> dict[str, Any]:
+        """Train and activate 15m, 30m, 60m short-term stacked ensemble models."""
+        target_dir = output_dir or self.settings.model_artifacts_dir
+        if fetch_live:
+            bundle = train_and_export_short_term_bundle(
+                output_dir=target_dir,
+                mlflow_tracking_uri=self.settings.mlflow_tracking_uri,
+            )
+            self._short_term_15m_df = self._load_short_term_csv("nsei_15m_train_archive.csv")
+            self._short_term_60m_df = self._load_short_term_csv("nsei_60m_train_archive.csv")
+        else:
+            src_15 = self._short_term_15m_df if (not self.is_demo and self._short_term_15m_df is not None and len(self._short_term_15m_df) >= 150) else self._candles_df
+            src_60 = self._short_term_60m_df if (not self.is_demo and self._short_term_60m_df is not None and len(self._short_term_60m_df) >= 150) else self._candles_df
+            bundle = train_and_export_short_term_bundle(
+                output_dir=target_dir,
+                mlflow_tracking_uri=self.settings.mlflow_tracking_uri,
+                df_15m=src_15,
+                df_60m=src_60,
+            )
+        self._short_term_bundle = bundle
+        return bundle
 
     def _bootstrap_historical_candles(self) -> pd.DataFrame:
         """
@@ -152,7 +220,7 @@ class PlatformOrchestrator:
             "mtf_trend_alignment",
         ]
         for h in HORIZONS:
-            bars_ahead = 1 if h in ("1m", "5m", "intraday", "1d") else (2 if h in ("15m", "30m", "3d") else 3)
+            bars_ahead = self._horizon_bars_ahead(h)
             ds = build_horizon_dataset(
                 self._indicators_df,
                 horizon=h,
@@ -465,15 +533,45 @@ class PlatformOrchestrator:
         latest_row = self._indicators_df.iloc[[-1]]
 
         for h in HORIZONS:
-            model = self._dir_models.get(h)
-            if model is not None:
-                dir_fc = model.predict(latest_row)[0]
+            st_art = (
+                (self._short_term_bundle or {}).get("horizons", {}).get(h)
+                if h in SHORT_TERM_HORIZONS
+                else None
+            )
+            if st_art is not None:
+                bar_df = self._candles_df
+                if not self.is_demo:
+                    cand = self._short_term_60m_df if h == "60m" else self._short_term_15m_df
+                    if cand is not None and len(cand) >= 40:
+                        bar_df = cand
+                feat_df = compute_intraday_short_term_features(
+                    bar_df, annual_periods=float(st_art.get("annual_periods", 252 * 25))
+                )
+                X_last = feat_df[list(SHORT_TERM_FEATURES)].iloc[[-1]].to_numpy(dtype=float)
+                probs, pred_ret, pred_rng = predict_from_horizon_artifact(st_art, X_last)
+                dir_fc = DirectionForecast(
+                    horizon=h,
+                    model_family="lgbm-logreg-iso",
+                    prob_up=round(float(probs[0, 2]), 4),
+                    prob_down=round(float(probs[0, 0]), 4),
+                    prob_sideways=round(float(probs[0, 1]), 4),
+                    expected_return=round(float(pred_ret[0]), 6),
+                    expected_range_pct=round(float(pred_rng[0]), 6),
+                    feature_importances=st_art.get("feature_importances", {}),
+                )
+                model_ver = str(st_art.get("model_version", f"{h}-lgbm-logreg-iso-v1"))
+                default_degraded = bool((st_art.get("metrics", {}).get("test", {})).get("calibration_degraded", False))
             else:
-                dir_fc = DirectionForecast(h, "baseline_no_trade", 0.30, 0.30, 0.40, 0.0, vol_fc.quantile_range_p50)
+                model = self._dir_models.get(h)
+                if model is not None:
+                    dir_fc = model.predict(latest_row)[0]
+                else:
+                    dir_fc = DirectionForecast(h, "baseline_no_trade", 0.30, 0.30, 0.40, 0.0, vol_fc.quantile_range_p50)
+                model_ver = f"{h}-{dir_fc.model_family}-v1"
+                default_degraded = False
 
-            degraded = self._calibration_degraded_override.get(h, False)
+            degraded = self._calibration_degraded_override.get(h, default_degraded)
             pred_id = f"pred-{h}-{as_of.strftime('%Y%m%d%H%M')}"
-            model_ver = f"{h}-{dir_fc.model_family}-v1"
 
             predictions_out.append(
                 {
@@ -643,8 +741,34 @@ class PlatformOrchestrator:
             self._indicators_df["rsi_14"].iloc[50:],
         )
         for h in HORIZONS:
+            st_art = (
+                (self._short_term_bundle or {}).get("horizons", {}).get(h)
+                if h in SHORT_TERM_HORIZONS
+                else None
+            )
+            if st_art is not None:
+                test_m = (st_art.get("metrics") or {}).get("test") or {}
+                degraded = self._calibration_degraded_override.get(h, bool(test_m.get("calibration_degraded", False)))
+                items.append(
+                    {
+                        "horizon": h,
+                        "model_version": str(st_art.get("model_version", f"{h}-lgbm-logreg-iso")),
+                        "sample_count": int(test_m.get("sample_count", 0)),
+                        "directional_accuracy": float(test_m.get("directional_accuracy", 0.0)),
+                        "brier_score": float(test_m.get("brier_score", 0.3)),
+                        "log_loss": float(test_m.get("log_loss", 1.1)),
+                        "ece": float(test_m.get("ece", 0.0)),
+                        "suspected_leakage": bool(test_m.get("suspected_leakage", False)),
+                        "calibration_degraded": degraded,
+                        "feature_importances": st_art.get("feature_importances", {}),
+                    }
+                )
+                continue
+
             m = self._dir_models.get(h)
-            eval_df = build_horizon_dataset(self._indicators_df, horizon=h, bars_ahead_override=1).tail(25)
+            eval_df = build_horizon_dataset(
+                self._indicators_df, horizon=h, bars_ahead_override=self._horizon_bars_ahead(h)
+            ).tail(25)
             if m is not None and len(eval_df) >= 5:
                 probs = m.predict_proba_ordered(eval_df)
                 y_dir = eval_df["target_direction"].astype(int).to_numpy()

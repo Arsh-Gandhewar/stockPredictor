@@ -38,6 +38,21 @@ export default function FnoModelPerformancePage() {
   const [data, setData] = useState<ModelsPayload | null>(null);
   const [selectedHorizon, setSelectedHorizon] = useState<string>('15m');
   const [error, setError] = useState<string | null>(null);
+  const [trainingShortTerm, setTrainingShortTerm] = useState(false);
+  const [trainBanner, setTrainBanner] = useState<string | null>(null);
+
+  const loadPerformance = () => {
+    fetchFnoJson<ModelsPayload>('/api/models/performance')
+      .then((res) => {
+        setData(res);
+        if (res.models.length > 0 && !res.models.some((m) => m.horizon === selectedHorizon)) {
+          setSelectedHorizon(res.models[0].horizon);
+        }
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load model diagnostics');
+      });
+  };
 
   useEffect(() => {
     let active = true;
@@ -56,6 +71,22 @@ export default function FnoModelPerformancePage() {
       active = false;
     };
   }, []);
+
+  const handleTrainShortTerm = async () => {
+    setTrainingShortTerm(true);
+    setTrainBanner(null);
+    try {
+      const res = await fetchFnoJson<{ status: string; generated_at_ist?: string }>('/api/models/train-short-term', {
+        method: 'POST',
+      });
+      loadPerformance();
+      setTrainBanner(`Short-term 15m–60m models synced (${res.status}) at ${res.generated_at_ist ?? 'now'}.`);
+    } catch (err) {
+      setTrainBanner(err instanceof Error ? err.message : 'Short-term evaluation failed');
+    } finally {
+      setTrainingShortTerm(false);
+    }
+  };
 
   if (error) {
     return <div className="rounded-lg border border-rose-500/40 bg-rose-950/20 p-4 text-sm text-rose-200">{error}</div>;
@@ -124,9 +155,24 @@ export default function FnoModelPerformancePage() {
       {/* Multi-Horizon Performance Matrix */}
       <div className="rounded-lg border border-border bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Independent Multi-Horizon Model Registry</h2>
-          <span className="text-xs text-muted-foreground">Click any row to inspect top feature importances</span>
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Independent Multi-Horizon Model Registry</h2>
+            <span className="text-xs text-muted-foreground">Click any row to inspect top feature importances (15m–60m trained with LightGBM + LogReg + Isotonic)</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleTrainShortTerm}
+            disabled={trainingShortTerm}
+            className="rounded border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 font-mono text-xs text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+          >
+            {trainingShortTerm ? 'Syncing 15m–60m AI...' : 'Refresh / Train 15m–60m AI'}
+          </button>
         </div>
+        {trainBanner && (
+          <div className="mb-3 rounded border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-[11px] text-emerald-300">
+            {trainBanner}
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left font-mono text-xs tabular-nums">
             <thead className="border-b border-border text-[10px] uppercase text-muted-foreground">

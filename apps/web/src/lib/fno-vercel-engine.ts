@@ -143,7 +143,7 @@ async function fetchYahooCandles(symbol: string, range = '1mo', interval = '1d')
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
       next: { revalidate: interval === '5m' ? 10 : 60 },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(7000),
     });
     if (!res.ok) return [];
     const json = await res.json();
@@ -836,8 +836,8 @@ async function getOrComputeVercelQuantBundle(asOfIst: string, expiryDate: string
     const [b1m, b5m, b15m, b60m, b1d, niftyGroww, vixGroww] = await Promise.all([
       fetchYahooCandles('^NSEI', '5d', '1m'),
       fetchYahooCandles('^NSEI', '1mo', '5m'),
-      fetchYahooCandles('^NSEI', '1mo', '15m'),
-      fetchYahooCandles('^NSEI', '3mo', '60m'),
+      fetchYahooCandles('^NSEI', '60d', '15m'),
+      fetchYahooCandles('^NSEI', '730d', '60m'),
       fetchYahooCandles('^NSEI', '2y', '1d'),
       fetchGrowwQuote('^NSEI').catch(() => null),
       fetchGrowwQuote('^INDIAVIX').catch(() => null),
@@ -958,8 +958,22 @@ export async function handleVercelFnoRequest(
         data_mode: 'LIVE',
         is_demo: false,
         notice:
-          'Evaluated via purged chronological walk-forward Logistic Regression + temperature calibration across real historical NIFTY 50 OHLCV bars (connect services/nifty-fno via FNO_API_URL for full LightGBM/XGBoost/HMM).',
+          'Short-term 15m/30m/60m horizons run trained LightGBM + Logistic Regression + Isotonic stacking models on live 60d/730d NIFTY 50 bars; remaining horizons run purged walk-forward baselines (set FNO_API_URL to run live retraining in Python).',
         predictions: quant.predictions,
+      },
+    };
+  }
+
+  if (apiPath === '/api/models/train-short-term' && method === 'POST') {
+    gCacheStore.__quantxFnoCache = undefined;
+    const quant = await getOrComputeVercelQuantBundle(asOfIst, expiryDate);
+    const shortTerm = quant.modelsPerformance.models.filter((m) => m.horizon === '15m' || m.horizon === '30m' || m.horizon === '60m');
+    return {
+      status: 200,
+      body: {
+        status: 'EVALUATED_ON_LIVE_INTRADAY_FEED',
+        generated_at_ist: asOfIst,
+        horizons: Object.fromEntries(shortTerm.map((m) => [m.horizon, m])),
       },
     };
   }

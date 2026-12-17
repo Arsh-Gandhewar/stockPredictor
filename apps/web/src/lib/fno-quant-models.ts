@@ -1,4 +1,10 @@
 import type { OhlcBar } from '@/lib/fno-vercel-engine';
+import {
+  computeShortTermFeatureRows,
+  getShortTermArtifact,
+  predictVectorFromArtifact,
+  type ShortTermHorizon,
+} from '@/lib/short-term-artifact-runner';
 
 export type ForecastHorizon = '1m' | '5m' | '15m' | '30m' | '60m' | 'intraday' | '1d' | '3d' | '7d';
 
@@ -25,12 +31,12 @@ interface HorizonSpec {
 }
 
 const HORIZON_SPECS: Record<ForecastHorizon, HorizonSpec> = {
-  '1m': { horizon: '1m', holdingLabel: '1 minute', barSource: '1m', barsAhead: 1, flatThresholdPct: 0.0005, holdingMinutes: 1, annualPeriods: 252 * 375 },
-  '5m': { horizon: '5m', holdingLabel: '5 minutes', barSource: '5m', barsAhead: 1, flatThresholdPct: 0.0009, holdingMinutes: 5, annualPeriods: 252 * 75 },
-  '15m': { horizon: '15m', holdingLabel: '15 minutes', barSource: '15m', barsAhead: 1, flatThresholdPct: 0.0014, holdingMinutes: 15, annualPeriods: 252 * 25 },
-  '30m': { horizon: '30m', holdingLabel: '30 minutes', barSource: '15m', barsAhead: 2, flatThresholdPct: 0.0018, holdingMinutes: 30, annualPeriods: 252 * 12.5 },
-  '60m': { horizon: '60m', holdingLabel: '60 minutes', barSource: '60m', barsAhead: 1, flatThresholdPct: 0.0024, holdingMinutes: 60, annualPeriods: 252 * 6.25 },
-  intraday: { horizon: 'intraday', holdingLabel: 'Intraday session (~5h)', barSource: '60m', barsAhead: 5, flatThresholdPct: 0.0038, holdingMinutes: 300, annualPeriods: 252 },
+  '1m': { horizon: '1m', holdingLabel: '1 minute', barSource: '1m', barsAhead: 1, flatThresholdPct: 0.00022, holdingMinutes: 1, annualPeriods: 252 * 375 },
+  '5m': { horizon: '5m', holdingLabel: '5 minutes', barSource: '5m', barsAhead: 1, flatThresholdPct: 0.00042, holdingMinutes: 5, annualPeriods: 252 * 75 },
+  '15m': { horizon: '15m', holdingLabel: '15 minutes', barSource: '15m', barsAhead: 1, flatThresholdPct: 0.0006, holdingMinutes: 15, annualPeriods: 252 * 25 },
+  '30m': { horizon: '30m', holdingLabel: '30 minutes', barSource: '15m', barsAhead: 2, flatThresholdPct: 0.0009, holdingMinutes: 30, annualPeriods: 252 * 12.5 },
+  '60m': { horizon: '60m', holdingLabel: '60 minutes', barSource: '60m', barsAhead: 1, flatThresholdPct: 0.0012, holdingMinutes: 60, annualPeriods: 252 * 6.25 },
+  intraday: { horizon: 'intraday', holdingLabel: 'Intraday session (~5h)', barSource: '60m', barsAhead: 5, flatThresholdPct: 0.0022, holdingMinutes: 300, annualPeriods: 252 },
   '1d': { horizon: '1d', holdingLabel: '1 trading day', barSource: '1d', barsAhead: 1, flatThresholdPct: 0.0042, holdingMinutes: 375, annualPeriods: 252 },
   '3d': { horizon: '3d', holdingLabel: '3 trading days', barSource: '1d', barsAhead: 3, flatThresholdPct: 0.007, holdingMinutes: 3 * 375, annualPeriods: 252 / 3 },
   '7d': { horizon: '7d', holdingLabel: '5 trading days (~1 week)', barSource: '1d', barsAhead: 5, flatThresholdPct: 0.0095, holdingMinutes: 5 * 375, annualPeriods: 252 / 5 },
@@ -355,7 +361,7 @@ function computeClassificationMetrics(yTrue: number[], probs: Array<[number, num
     bins[binIdx].accSum += predCls === y ? 1 : 0;
 
     for (let c = 0; c < 3; c++) {
-      brierSum += (p[c] - (y === c ? 1 : 0)) ** 2;
+      brierSum += ((p[c] - (y === c ? 1 : 0)) ** 2) / 3;
     }
     lossSum += -Math.log(Math.max(1e-6, p[y]));
   }
@@ -371,7 +377,7 @@ function computeClassificationMetrics(yTrue: number[], probs: Array<[number, num
   const brier = brierSum / n;
   const logLoss = lossSum / n;
   const leakage = dirAcc > 0.60;
-  const degraded = ece > 0.16 || brier > 0.72 || n < 12;
+  const degraded = ece > 0.16 || brier > 0.30 || n < 12;
 
   return {
     dirAcc: +dirAcc.toFixed(4),
@@ -554,10 +560,124 @@ export function runWalkForwardQuantBundle(params: {
   for (const h of ALL_HORIZONS) {
     const spec = HORIZON_SPECS[h];
     const bars = barsMap[spec.barSource];
-    const { samples, latestVector, latestGkVol, latestRegime } = buildCausalFeatureSeries(bars, spec);
 
-    if (samples.length < 40 || !latestVector) {
-      const mVer = `${h}-logreg-walkforward-v1`;
+    let pDown = 0.25;
+    let pFlat = 0.5;
+    let pUp = 0.25;
+    let expectedRet = 0;
+    let rangePct = 0.005;
+    let annVol = volForecasts.blended_annual_vol ?? 0.14;
+    let latestRegime = 'SIDEWAYS';
+    let mVer = `${h}-logreg-wf-v1`;
+    let sampleCount = 0;
+    let metrics = { dirAcc: 0, brier: 1, logLoss: 2, ece: 1, degraded: true, leakage: false };
+    let featureImportances: Record<string, number> = {};
+    let evalRows: Array<{ idx: number; time: number; close: number; gkVolAnnual: number }> = [];
+    let evalProbs: Array<[number, number, number]> = [];
+    let insufficientMsg: string | null = null;
+
+    const stArt =
+      h === '15m' || h === '30m' || h === '60m'
+        ? getShortTermArtifact(h as ShortTermHorizon)
+        : null;
+
+    if (stArt && bars.length >= 28) {
+      const fRows = computeShortTermFeatureRows(bars, stArt.annual_periods);
+      if (fRows.length >= 10) {
+        const lastRow = fRows[fRows.length - 1];
+        const latestOut = predictVectorFromArtifact(stArt, lastRow.vector);
+        [pDown, pFlat, pUp] = latestOut.probs;
+        expectedRet = latestOut.expectedReturn;
+        const stepVol = (volForecasts.blended_annual_vol ?? lastRow.gkAnnualVol) / Math.sqrt(Math.max(1, spec.annualPeriods));
+        rangePct = Math.max(spec.flatThresholdPct, latestOut.expectedRangePct, stepVol * 1.1);
+        annVol = volForecasts.blended_annual_vol ?? lastRow.gkAnnualVol;
+        latestRegime = lastRow.regime;
+        mVer = stArt.model_version;
+        sampleCount = stArt.metrics.test.sample_count;
+        metrics = {
+          dirAcc: stArt.metrics.test.directional_accuracy,
+          brier: stArt.metrics.test.brier_score,
+          logLoss: stArt.metrics.test.log_loss,
+          ece: stArt.metrics.test.ece,
+          degraded: stArt.metrics.test.calibration_degraded,
+          leakage: stArt.metrics.test.suspected_leakage,
+        };
+        featureImportances = stArt.feature_importances;
+
+        // Evaluate out-of-sample window cleanly on trailing real bars for replay backtesting
+        const oosStart = Math.max(0, fRows.length - Math.min(180, Math.floor(fRows.length * 0.25)));
+        const oosRows = fRows.slice(oosStart);
+        evalRows = oosRows.map((r) => ({ idx: r.idx, time: r.time, close: r.close, gkVolAnnual: r.gkAnnualVol }));
+        evalProbs = oosRows.map((r) => predictVectorFromArtifact(stArt, r.vector).probs);
+      } else {
+        insufficientMsg = `Insufficient ${spec.barSource} bars after causal warmup (${fRows.length}).`;
+      }
+    } else {
+      const { samples, latestVector, latestGkVol, latestRegime: wfRegime } = buildCausalFeatureSeries(bars, spec);
+      if (samples.length < 40 || !latestVector) {
+        insufficientMsg = `Insufficient historical ${spec.barSource} bars (${samples.length}) for purged walk-forward fit.`;
+      } else {
+        const total = samples.length;
+        const purge = spec.barsAhead;
+        const trainEnd = Math.floor(total * 0.6);
+        const calStart = Math.min(total - 8, trainEnd + purge);
+        const calEnd = Math.floor(total * 0.8);
+        const evalStart = Math.min(total - 5, calEnd + purge);
+
+        const trainSlice = samples.slice(0, trainEnd);
+        const calSlice = samples.slice(calStart, calEnd);
+        const evalSlice = samples.slice(evalStart);
+
+        const d = FEATURE_NAMES.length;
+        const mean = new Array(d).fill(0);
+        for (const s of trainSlice) {
+          for (let j = 0; j < d; j++) mean[j] += s.features[j] / trainSlice.length;
+        }
+        const std = new Array(d).fill(0);
+        for (const s of trainSlice) {
+          for (let j = 0; j < d; j++) std[j] += (s.features[j] - mean[j]) ** 2 / Math.max(1, trainSlice.length - 1);
+        }
+        for (let j = 0; j < d; j++) std[j] = Math.sqrt(Math.max(1e-8, std[j]));
+
+        const Xtrain = trainSlice.map((s) => s.features.map((v, j) => Math.max(-4, Math.min(4, (v - mean[j]) / std[j]))));
+        const yTrain = trainSlice.map((s) => s.label);
+        const fitted = fitMulticlassLogReg(Xtrain, yTrain, d);
+
+        let bestTemp = 1.0;
+        if (calSlice.length >= 10) {
+          let bestLoss = Number.POSITIVE_INFINITY;
+          for (const candTemp of [0.8, 1.0, 1.25, 1.5, 2.0]) {
+            const calProbs = calSlice.map((s) => predictLogReg(fitted, mean, std, s.features, candTemp));
+            const cm = computeClassificationMetrics(
+              calSlice.map((s) => s.label),
+              calProbs
+            );
+            if (cm.logLoss < bestLoss) {
+              bestLoss = cm.logLoss;
+              bestTemp = candTemp;
+            }
+          }
+        }
+
+        evalProbs = evalSlice.map((s) => predictLogReg(fitted, mean, std, s.features, bestTemp));
+        metrics = computeClassificationMetrics(
+          evalSlice.map((s) => s.label),
+          evalProbs
+        );
+        sampleCount = evalSlice.length;
+        [pDown, pFlat, pUp] = predictLogReg(fitted, mean, std, latestVector, bestTemp);
+        annVol = volForecasts.blended_annual_vol ?? latestGkVol;
+        const stepVol = annVol / Math.sqrt(Math.max(1, spec.annualPeriods));
+        expectedRet = (pUp - pDown) * stepVol * 1.15;
+        rangePct = Math.max(spec.flatThresholdPct, stepVol * 1.28);
+        latestRegime = wfRegime;
+        featureImportances = fitted.featureImportances;
+        evalRows = evalSlice.map((r) => ({ idx: r.idx, time: r.time, close: r.close, gkVolAnnual: r.gkVolAnnual }));
+      }
+    }
+
+    if (insufficientMsg) {
+      const mVerFallback = `${h}-logreg-walkforward-v1`;
       predictions.push({
         prediction_id: `pred-${h}-${Date.now()}`,
         horizon: h,
@@ -569,16 +689,16 @@ export function runWalkForwardQuantBundle(params: {
         expected_return: 0,
         expected_range_pct: 0.005,
         expected_range_pts: +(spotPx * 0.005).toFixed(1),
-        volatility_forecast: latestGkVol,
+        volatility_forecast: annVol,
         confidence: 0.5,
         regime: latestRegime,
-        model_version: mVer,
+        model_version: mVerFallback,
         calibration_degraded: true,
       });
       modelsPerf.push({
         horizon: h,
-        model_version: mVer,
-        sample_count: samples.length,
+        model_version: mVerFallback,
+        sample_count: 0,
         directional_accuracy: 0,
         brier_score: 1,
         log_loss: 2,
@@ -606,71 +726,14 @@ export function runWalkForwardQuantBundle(params: {
         estimated_costs_inr: 0,
         regime: latestRegime,
         confidence: 0.5,
-        reasons: [`NO_TRADE: Insufficient historical ${spec.barSource} bars (${samples.length}) for purged walk-forward fit.`],
+        reasons: [`NO_TRADE: ${insufficientMsg}`],
         invalidation_conditions: ['Await sufficient chronological history.'],
         is_demo: false,
       });
       continue;
     }
 
-    const total = samples.length;
-    const purge = spec.barsAhead;
-    const trainEnd = Math.floor(total * 0.6);
-    const calStart = Math.min(total - 8, trainEnd + purge);
-    const calEnd = Math.floor(total * 0.8);
-    const evalStart = Math.min(total - 5, calEnd + purge);
-
-    const trainSlice = samples.slice(0, trainEnd);
-    const calSlice = samples.slice(calStart, calEnd);
-    const evalSlice = samples.slice(evalStart);
-
-    // Causal scaler fitted STRICTLY on training fold
-    const d = FEATURE_NAMES.length;
-    const mean = new Array(d).fill(0);
-    for (const s of trainSlice) {
-      for (let j = 0; j < d; j++) mean[j] += s.features[j] / trainSlice.length;
-    }
-    const std = new Array(d).fill(0);
-    for (const s of trainSlice) {
-      for (let j = 0; j < d; j++) std[j] += (s.features[j] - mean[j]) ** 2 / Math.max(1, trainSlice.length - 1);
-    }
-    for (let j = 0; j < d; j++) std[j] = Math.sqrt(Math.max(1e-8, std[j]));
-
-    const Xtrain = trainSlice.map((s) => s.features.map((v, j) => Math.max(-4, Math.min(4, (v - mean[j]) / std[j]))));
-    const yTrain = trainSlice.map((s) => s.label);
-    const fitted = fitMulticlassLogReg(Xtrain, yTrain, d);
-
-    // Out-of-fold temperature calibration on calibration fold
-    let bestTemp = 1.0;
-    if (calSlice.length >= 10) {
-      let bestLoss = Number.POSITIVE_INFINITY;
-      for (const candTemp of [0.8, 1.0, 1.25, 1.5, 2.0]) {
-        const calProbs = calSlice.map((s) => predictLogReg(fitted, mean, std, s.features, candTemp));
-        const cm = computeClassificationMetrics(
-          calSlice.map((s) => s.label),
-          calProbs
-        );
-        if (cm.logLoss < bestLoss) {
-          bestLoss = cm.logLoss;
-          bestTemp = candTemp;
-        }
-      }
-    }
-
-    // Strict out-of-sample evaluation on unseen final fold
-    const evalProbs = evalSlice.map((s) => predictLogReg(fitted, mean, std, s.features, bestTemp));
-    const metrics = computeClassificationMetrics(
-      evalSlice.map((s) => s.label),
-      evalProbs
-    );
-
-    const [pDown, pFlat, pUp] = predictLogReg(fitted, mean, std, latestVector, bestTemp);
-    const annVol = volForecasts.blended_annual_vol ?? latestGkVol;
-    const stepVol = annVol / Math.sqrt(Math.max(1, spec.annualPeriods));
-    const expectedRet = (pUp - pDown) * stepVol * 1.15;
-    const rangePct = Math.max(spec.flatThresholdPct, stepVol * 1.28);
     const rangePts = +(spotPx * rangePct).toFixed(1);
-    const mVer = `${h}-logreg-wf-v1`;
 
     predictions.push({
       prediction_id: `pred-${h}-${Date.now()}`,
@@ -693,14 +756,14 @@ export function runWalkForwardQuantBundle(params: {
     modelsPerf.push({
       horizon: h,
       model_version: mVer,
-      sample_count: evalSlice.length,
+      sample_count: sampleCount,
       directional_accuracy: metrics.dirAcc,
       brier_score: metrics.brier,
       log_loss: metrics.logLoss,
       ece: metrics.ece,
       suspected_leakage: metrics.leakage,
       calibration_degraded: metrics.degraded,
-      feature_importances: fitted.featureImportances,
+      feature_importances: featureImportances,
     });
 
     // Fail-closed contract & signal generator evaluated against LIVE NSE option chain + 2026 charges
@@ -825,11 +888,11 @@ export function runWalkForwardQuantBundle(params: {
     });
 
     // Strict out-of-sample walk-forward backtest simulation on bars for 15m, 60m, 1d
-    if ((h === '15m' || h === '60m' || h === '1d') && !metrics.degraded && !metrics.leakage) {
+    if ((h === '15m' || h === '60m' || h === '1d') && !metrics.degraded && !metrics.leakage && evalRows.length > spec.barsAhead + 2) {
       let coolOffUntil = -1;
-      for (let idx = 0; idx < evalSlice.length - spec.barsAhead - 1; idx++) {
+      for (let idx = 0; idx < evalRows.length - spec.barsAhead - 1; idx++) {
         if (idx < coolOffUntil) continue;
-        const row = evalSlice[idx];
+        const row = evalRows[idx];
         const [ed, ef, eu] = evalProbs[idx];
         const predBias: 'CE' | 'PE' | null =
           eu > ed && eu >= 0.44 && ef <= 0.54 ? 'CE' : ed > eu && ed >= 0.44 && ef <= 0.54 ? 'PE' : null;

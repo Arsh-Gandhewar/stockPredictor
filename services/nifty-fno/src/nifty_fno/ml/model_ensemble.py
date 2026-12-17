@@ -184,7 +184,7 @@ class EnsemblePipeline:
             and test_metrics.brier_score <= threshold_brier + 1e-6
         )
         if test_metrics.suspected_leakage:
-            reason = "REJECTED: directional_accuracy > 0.75 (suspected lookahead leakage)"
+            reason = "REJECTED: directional_accuracy > 0.60 (suspected lookahead leakage)"
         elif not promoted:
             reason = f"REJECTED: test Brier ({test_metrics.brier_score}) worse than threshold ({threshold_brier})"
         else:

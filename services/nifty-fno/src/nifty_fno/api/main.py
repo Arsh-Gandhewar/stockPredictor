@@ -222,6 +222,26 @@ def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
     def api_models_performance() -> dict[str, object]:
         return orch.get_model_performance_payload()
 
+    @app.post("/api/models/train-short-term")
+    def api_train_short_term_models(fetch_live: bool = Query(False)) -> dict[str, object]:
+        rate_limiter.acquire()
+        bundle = orch.train_short_term_models(fetch_live=fetch_live)
+        return {
+            "status": "TRAINED",
+            "schema_version": bundle["schema_version"],
+            "generated_at_ist": bundle["generated_at_ist"],
+            "horizons": {
+                h: {
+                    "model_version": info["model_version"],
+                    "promoted": info["promoted"],
+                    "promotion_reason": info["promotion_reason"],
+                    "test": info["metrics"]["test"],
+                    "holdout": info["metrics"]["holdout"],
+                }
+                for h, info in bundle["horizons"].items()
+            },
+        }
+
     @app.get("/api/system/data-health")
     def api_system_data_health() -> dict[str, object]:
         return orch.get_data_health_payload()
