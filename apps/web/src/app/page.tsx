@@ -458,7 +458,7 @@ export default function Dashboard() {
               topPicks.slice(0, 5).map((pick, idx: number) => {
                 const prob5d = pick.calibrated5dProb ?? pick.confidenceScore ?? null;
                 const expRet = pick.expectedReturn ?? (pick.changePercent !== 0 && pick.changePercent !== null ? pick.changePercent : null);
-                const decision = pick.recommendation || 'BUY';
+                const decision = pick.recommendation || 'HOLD';
                 const decisionBadge = getDecisionBadgeProps(decision);
 
                 return (
@@ -598,8 +598,8 @@ export default function Dashboard() {
               </div>
             ) : (
               highRiskPicks.slice(0, 5).map((stock: HighRiskStockItem, idx: number) => {
-                const alphaProb = stock.calibratedAlphaProb ?? 68;
-                const rrRatio = stock.rewardRiskRatio ?? 3.2;
+                const alphaProb = stock.calibratedAlphaProb ?? null;
+                const rrRatio = stock.rewardRiskRatio ?? null;
 
                 return (
                   <div
@@ -629,7 +629,7 @@ export default function Dashboard() {
                               {stock.beta ? `${stock.beta}x Beta` : 'High Beta'}
                             </span>
                             <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 font-medium border border-emerald-500/20 font-mono">
-                              1:{rrRatio} R:R
+                              {rrRatio != null ? `1:${rrRatio} R:R` : 'R:R —'}
                             </span>
                           </div>
                           {stock.name && (
@@ -658,17 +658,17 @@ export default function Dashboard() {
                     {/* Progress Bar & Upside metrics */}
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
                       <div className="flex items-center gap-2">
-                        <span>Upside: <strong className="text-amber-400 tabular-nums">+{stock.targetUpsidePercent ? stock.targetUpsidePercent.toFixed(1) : '8.5'}%</strong></span>
+                        <span>Upside: <strong className="text-amber-400 tabular-nums">{stock.targetUpsidePercent != null ? `${stock.targetUpsidePercent >= 0 ? '+' : ''}${stock.targetUpsidePercent.toFixed(1)}%` : '—'}</strong></span>
                         <div className="h-1.5 w-16 sm:w-20 bg-muted/50 rounded-full overflow-hidden shrink-0 border border-border/30">
                           <div 
                             className="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full shadow-[0_0_8px_rgba(245,158,11,0.5)] transition-all duration-500" 
-                            style={{ width: `${Math.min(100, Math.max(8, alphaProb))}%` }}
+                            style={{ width: `${Math.min(100, Math.max(8, alphaProb ?? 50))}%` }}
                           />
                         </div>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <span>Alpha Win Prob: <strong className="text-foreground tabular-nums">{alphaProb}%</strong></span>
+                        <span>Alpha Win Prob: <strong className="text-foreground tabular-nums">{alphaProb != null ? `${alphaProb}%` : '—'}</strong></span>
                         {stock.stopLossPrice > 0 && (
                           <span>Stop: <strong className="text-muted-foreground tabular-nums">₹{stock.stopLossPrice.toFixed(1)}</strong></span>
                         )}

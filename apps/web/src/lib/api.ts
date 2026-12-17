@@ -12,6 +12,10 @@ const VERCEL_LIVE_ENDPOINTS = [
   '/stock/market-summary',
   '/stock/market-status',
   '/stock/movers',
+  '/stock/prediction/top-ranked',
+  '/stock/prediction/high-risk',
+  '/prediction/top-ranked',
+  '/prediction/high-risk',
 ];
 
 function isVercelLiveEndpoint(endpoint: string): boolean {
@@ -28,9 +32,9 @@ function isVercelLiveEndpoint(endpoint: string): boolean {
  * These routes call Yahoo Finance v8 chart API directly — always live,
  * never stale, no Render cold-start dependency.
  */
-export async function liveMarketFetcher<T>(endpoint: string): Promise<T> {
+export async function liveMarketFetcher<T>(endpoint: string, timeoutMs: number = 12000): Promise<T> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`/api${endpoint}`, {
       headers: { 'Content-Type': 'application/json' },
@@ -461,6 +465,10 @@ export async function fetchPrediction(ticker: string): Promise<StockPrediction> 
 
 export async function fetchTopRankedPredictions(): Promise<StockPrediction[]> {
   try {
+    const res = await liveMarketFetcher<StockPrediction[]>('/stock/prediction/top-ranked', 15000);
+    if (Array.isArray(res) && res.length > 0) return res;
+  } catch {}
+  try {
     const res = await fetcher<StockPrediction[]>('/prediction/top-ranked');
     if (Array.isArray(res) && res.length > 0) return res;
   } catch {}
@@ -468,6 +476,10 @@ export async function fetchTopRankedPredictions(): Promise<StockPrediction[]> {
 }
 
 export async function fetchHighRiskPredictions(): Promise<StockPrediction[]> {
+  try {
+    const res = await liveMarketFetcher<StockPrediction[]>('/stock/prediction/high-risk', 15000);
+    if (Array.isArray(res) && res.length > 0) return res;
+  } catch {}
   try {
     const res = await fetcher<StockPrediction[]>('/prediction/high-risk');
     if (Array.isArray(res) && res.length > 0) return res;

@@ -424,19 +424,27 @@ export function useHighRiskStocks() {
           const mapped = preds.map((p) => {
             const pred5d = p.prediction?.['5d'] || null;
             const authenticPrice = p.stock?.price || (p.risk?.targetPrice ? Math.round(p.risk.targetPrice * 100) / 100 : 0);
+            const rawBeta = p.risk?.betaNifty ?? (p as any).features?.beta_nifty ?? null;
+            const targetPrice = p.risk?.targetPrice || 0;
+            const computedUpside =
+              targetPrice > 0 && authenticPrice > 0 && targetPrice > authenticPrice
+                ? Math.round(((targetPrice - authenticPrice) / authenticPrice) * 1000) / 10
+                : pred5d?.expectedReturn != null
+                  ? Math.round(pred5d.expectedReturn * 1000) / 10
+                  : null;
             return {
               ticker: p.stock.ticker,
               name: p.stock.name,
               price: authenticPrice,
               change: p.stock.change ?? null,
               changePercent: pred5d?.expectedReturn ? Math.round(pred5d.expectedReturn * 10000) / 100 : (p.stock.changePercent ?? null),
-              beta: (p as any).features?.beta_nifty ? Math.round((p as any).features.beta_nifty * 100) / 100 : null,
+              beta: typeof rawBeta === 'number' && Number.isFinite(rawBeta) ? Math.round(rawBeta * 100) / 100 : null,
               volatility: p.risk?.volatility || null,
               calibratedAlphaProb: pred5d?.calibratedProbability != null ? Math.round(pred5d.calibratedProbability * 100) : null,
               rewardRiskRatio: p.risk?.rewardRiskRatio ? Math.round(p.risk.rewardRiskRatio * 10) / 10 : null,
-              targetPrice: p.risk?.targetPrice || 0,
+              targetPrice,
               stopLossPrice: p.risk?.stopLossPrice || 0,
-              targetUpsidePercent: pred5d?.expectedReturn != null ? Math.round(pred5d.expectedReturn * 1000) / 10 : null,
+              targetUpsidePercent: computedUpside,
               catalyst: p.evidence?.[0]?.description || 'High volatility expansion with directional momentum bias',
               volatilityRank: p.risk?.volatility && p.risk.volatility > 0.04 ? 'VERY HIGH' : 'HIGH',
             };
