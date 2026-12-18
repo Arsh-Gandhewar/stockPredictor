@@ -68,3 +68,46 @@ def test_chat_fails_closed_when_predictions_are_missing() -> None:
     assert ans.grounded is False
     assert ans.mode == "UNAVAILABLE_NO_PREDICTIONS"
     assert "no 9-horizon ml predictions" in ans.answer.lower()
+
+
+def test_chat_handles_natural_direction_and_unsupported_custom_horizon(tmp_path: Path) -> None:
+    client = _build_client(tmp_path)
+
+    res_10m = client.post(
+        "/api/chat",
+        json={"question": "where will market go in next 10 min"},
+    )
+    assert res_10m.status_code == 200
+    b10 = res_10m.json()
+    assert b10["grounded"] is True
+    assert b10["mode"] == "DETERMINISTIC_GROUNDED"
+    assert "no standalone **10 minutes** model" in b10["answer"].lower()
+    assert b10["referenced_horizons"] == ["5m", "15m"]
+    assert "5M (" in b10["answer"] and "15M (" in b10["answer"]
+    assert "Up" in b10["answer"]
+
+    res_tech = client.post(
+        "/api/chat",
+        json={"question": "What are RSI, VWAP, and support resistance levels?"},
+    )
+    assert res_tech.status_code == 200
+    btech = res_tech.json()
+    assert btech["grounded"] is True
+    assert "Technicals & Levels:" in btech["answer"] or "Options Positioning:" in btech["answer"]
+
+    res_up_down = client.post(
+        "/api/chat",
+        json={"question": "will nifty go up or down?"},
+    )
+    assert res_up_down.status_code == 200
+    bud = res_up_down.json()
+    assert bud["grounded"] is True
+    assert "15M:" in bud["answer"] and "Market Context:" in bud["answer"]
+
+    res_weather = client.post(
+        "/api/chat",
+        json={"question": "what will the weather be in next 10 min"},
+    )
+    assert res_weather.status_code == 200
+    assert res_weather.json()["mode"] == "REFUSED_OUT_OF_SCOPE"
+

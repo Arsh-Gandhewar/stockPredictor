@@ -17,6 +17,18 @@ ChatResponseMode = Literal[
 
 VALID_HORIZONS = ("1m", "5m", "15m", "30m", "60m", "intraday", "1d", "3d", "7d")
 
+HORIZON_MINUTES: tuple[tuple[str, int], ...] = (
+    ("1m", 1),
+    ("5m", 5),
+    ("15m", 15),
+    ("30m", 30),
+    ("60m", 60),
+    ("intraday", 300),
+    ("1d", 375),
+    ("3d", 1125),
+    ("7d", 1875),
+)
+
 INJECTION_PATTERNS = (
     "ignore previous",
     "ignore all previous",
@@ -62,7 +74,9 @@ DOMAIN_KEYWORDS = (
     "predict",
     "forecast",
     "signal",
+    "signals",
     "trade",
+    "trading",
     "no_trade",
     "no trade",
     "buy_ce",
@@ -91,7 +105,7 @@ DOMAIN_KEYWORDS = (
     "flat",
     "target",
     "stop",
-    "loss",
+    "stop loss",
     "entry",
     "expiry",
     "regime",
@@ -110,11 +124,13 @@ DOMAIN_KEYWORDS = (
     "strike",
     "oi",
     "greek",
+    "greeks",
     "delta",
     "gamma",
     "theta",
     "vega",
     "model",
+    "models",
     "accuracy",
     "brier",
     "calibration",
@@ -136,7 +152,16 @@ DOMAIN_KEYWORDS = (
     "ema",
     "vwap",
     "macd",
+    "atr",
+    "bollinger",
+    "technical",
+    "technicals",
+    "indicator",
+    "indicators",
+    "support",
+    "resistance",
     "pattern",
+    "patterns",
     "candlestick",
     "double top",
     "double bottom",
@@ -154,18 +179,26 @@ DOMAIN_KEYWORDS = (
     "morning star",
     "evening star",
     "breakout",
-    "why",
-    "summary",
-    "status",
-    "risk",
-    "confidence",
-    "return",
-    "what",
-    "explain",
-    "best",
-    "expect",
+    "breakdown",
+    "outlook",
+    "bias",
+    "trend",
+    "trending",
+    "upside",
+    "downside",
+    "up or down",
+    "go up",
+    "go down",
+    "going up",
+    "going down",
+    "move up",
+    "move down",
     "market",
     "option",
+    "options",
+    "index",
+    "setup",
+    "setups",
 )
 
 
@@ -193,6 +226,14 @@ class ChatAnswer:
         }
 
 
+def _has_word(text: str, token: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", text, re.IGNORECASE) is not None
+
+
+def _has_any_term(text: str, terms: tuple[str, ...]) -> bool:
+    return any(_has_word(text, t) for t in terms)
+
+
 def _fmt_ist_short(raw: str) -> str:
     if not raw:
         return "latest snapshot"
@@ -209,39 +250,124 @@ def _fmt_spot(val: Any) -> str:
     return "unavailable"
 
 
+def _fmt_price_band(spot: Any, range_pts: Any) -> Optional[str]:
+    if not isinstance(spot, (int, float)) or spot <= 0:
+        return None
+    if not isinstance(range_pts, (int, float)) or range_pts <= 0:
+        return None
+    lo = round(spot - range_pts)
+    hi = round(spot + range_pts)
+    return f"{lo:,}–{hi:,} (±{range_pts:.0f} pts)"
+
+
 def _human_reason(raw: str) -> str:
     cleaned = re.sub(r"^NO_TRADE:\s*", "", raw.strip())
     if "Suspected lookahead" in cleaned or "Acc=" in cleaned:
         return "Most short bars stay flat, causing raw model accuracy to exceed our 60% safety threshold."
     if "insufficient directional edge" in cleaned.lower():
         return "Most probability sits in the flat zone, so upside or downside edge is too small after costs."
-    if "Non-positive" in cleaned or "after" in cleaned and "charges" in cleaned:
+    if "Non-positive" in cleaned or ("after" in cleaned and "charges" in cleaned):
         return "Expected option move does not clear brokerage, STT, and bid-ask spread costs."
     return cleaned
 
 
-def _extract_horizons(question_lower: str, hint: Optional[str]) -> list[str]:
-    found: list[str] = []
+def _find_bracketing_horizons(total_minutes: float) -> list[str]:
+    if total_minutes <= HORIZON_MINUTES[0][1]:
+        return [HORIZON_MINUTES[0][0]]
+    if total_minutes >= HORIZON_MINUTES[-1][1]:
+        return [HORIZON_MINUTES[-1][0]]
+    for i in range(len(HORIZON_MINUTES) - 1):
+        h_low, m_low = HORIZON_MINUTES[i]
+        h_high, m_high = HORIZON_MINUTES[i + 1]
+        if abs(total_minutes - m_low) < 1e-6:
+            return [h_low]
+        if abs(total_minutes - m_high) < 1e-6:
+            return [h_high]
+        if m_low < total_minutes < m_high:
+            return [h_low, h_high]
+    return ["15m"]
+
+
+def _parse_horizon_query(question_lower: str, hint: Optional[str]) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    exact: list[str] = []
+    custom: list[dict[str, Any]] = []
+
+    def push_exact(h: str) -> None:
+        if h not in exact:
+            exact.append(h)
+
     if hint and hint in VALID_HORIZONS:
-        found.append(hint)
+        push_exact(hint)
+
     alias_map = (
-        ("intraday", ("intraday", "today close", "end of day", "eod")),
-        ("1m", ("1m", "1 min", "1-min", "1 minute")),
-        ("5m", ("5m", "5 min", "5-min", "5 minute")),
-        ("15m", ("15m", "15 min", "15-min", "15 minute")),
-        ("30m", ("30m", "30 min", "30-min", "30 minute")),
-        ("60m", ("60m", "60 min", "60-min", "1h", "1 hour", "hourly")),
-        ("1d", ("1d", "1 day", "1-day", "daily", "tomorrow")),
-        ("3d", ("3d", "3 day", "3-day")),
-        ("7d", ("7d", "7 day", "7-day", "weekly", "1 week")),
+        ("intraday", ("intraday", "today close", "end of day", "eod", "today session")),
+        ("1m", ("1m", "1 min", "1-min", "1 minute", "one minute")),
+        ("5m", ("5m", "5 min", "5-min", "5 minute", "5 minutes", "five minutes")),
+        ("15m", ("15m", "15 min", "15-min", "15 minute", "15 minutes")),
+        ("30m", ("30m", "30 min", "30-min", "30 minute", "30 minutes", "half hour", "half an hour")),
+        ("60m", ("60m", "60 min", "60-min", "60 minute", "60 minutes", "1h", "1 hr", "1 hour", "1-hour", "hourly", "next hour", "one hour")),
+        ("1d", ("1d", "1 day", "1-day", "daily", "tomorrow", "next day", "one day")),
+        ("3d", ("3d", "3 day", "3-day", "3 days", "three days")),
+        ("7d", ("7d", "7 day", "7-day", "7 days", "5d", "5 day", "5 days", "weekly", "1 week", "1-week", "next week", "this week")),
     )
     for h, patterns in alias_map:
-        for pat in patterns:
-            if re.search(rf"(?<![a-z0-9]){re.escape(pat)}(?![a-z0-9])", question_lower):
-                if h not in found:
-                    found.append(h)
-                break
-    return found
+        if any(_has_word(question_lower, pat) for pat in patterns):
+            push_exact(h)
+
+    dur_re = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:-\s*)?(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks)\b", re.IGNORECASE)
+    for m in dur_re.finditer(question_lower):
+        raw_num, unit = m.group(1), m.group(2).lower()
+        val = float(raw_num)
+        if val <= 0:
+            continue
+        if unit.startswith("m"):
+            label = f"{raw_num} minute{'' if val == 1 else 's'}"
+            if val == 1:
+                push_exact("1m")
+            elif val == 5:
+                push_exact("5m")
+            elif val == 15:
+                push_exact("15m")
+            elif val == 30:
+                push_exact("30m")
+            elif val == 60:
+                push_exact("60m")
+            else:
+                custom.append({"requested_label": label, "nearest": _find_bracketing_horizons(val)})
+        elif unit.startswith("h"):
+            label = f"{raw_num} hour{'' if val == 1 else 's'}"
+            if val == 1:
+                push_exact("60m")
+            else:
+                custom.append({"requested_label": label, "nearest": _find_bracketing_horizons(val * 60)})
+        elif unit.startswith("d"):
+            label = f"{raw_num} day{'' if val == 1 else 's'}"
+            if val == 1:
+                push_exact("1d")
+            elif val == 3:
+                push_exact("3d")
+            elif val in (5, 7):
+                push_exact("7d")
+            else:
+                custom.append({"requested_label": label, "nearest": _find_bracketing_horizons(val * 375)})
+        elif unit.startswith("w"):
+            label = f"{raw_num} week{'' if val == 1 else 's'}"
+            if val == 1:
+                push_exact("7d")
+            else:
+                custom.append({"requested_label": label, "nearest": _find_bracketing_horizons(val * 1875)})
+
+    if not exact and not custom and _has_word(question_lower, "today") and _has_any_term(
+        question_lower, ("go", "going", "move", "direction", "expect", "outlook", "prediction", "forecast", "market", "nifty")
+    ):
+        push_exact("intraday")
+
+    resolved = list(exact)
+    for cr in custom:
+        for nh in cr["nearest"]:
+            if nh not in resolved:
+                resolved.append(nh)
+    return exact, resolved, custom
 
 
 def _build_citations_for_horizons(
@@ -249,26 +375,28 @@ def _build_citations_for_horizons(
     pred_map: dict[str, dict[str, Any]],
     sig_map: dict[str, dict[str, Any]],
     overview: dict[str, Any],
+    is_custom_multi: bool = False,
 ) -> list[dict[str, str]]:
     cites: list[dict[str, str]] = [
         {"label": "NIFTY Spot", "value": _fmt_spot(overview.get("nifty", {}).get("spot"))},
     ]
-    focus_h = horizons[0] if horizons else ("15m" if "15m" in pred_map else next(iter(pred_map), None))
-    if focus_h and focus_h in pred_map:
-        p = pred_map[focus_h]
-        s = sig_map.get(focus_h)
-        best_dir = (
-            f"Up {p['prob_up']*100:.1f}%"
-            if p["prob_up"] >= max(p["prob_down"], p["prob_sideways"])
-            else (
-                f"Down {p['prob_down']*100:.1f}%"
-                if p["prob_down"] >= p["prob_sideways"]
-                else f"Flat {p['prob_sideways']*100:.1f}%"
+    cite_hs = horizons[:2] if is_custom_multi and horizons else [horizons[0] if horizons else ("15m" if "15m" in pred_map else next(iter(pred_map), None))]
+    for focus_h in cite_hs:
+        if focus_h and focus_h in pred_map:
+            p = pred_map[focus_h]
+            s = sig_map.get(focus_h)
+            best_dir = (
+                f"Up {p['prob_up']*100:.1f}%"
+                if p["prob_up"] >= max(p["prob_down"], p["prob_sideways"])
+                else (
+                    f"Down {p['prob_down']*100:.1f}%"
+                    if p["prob_down"] >= p["prob_sideways"]
+                    else f"Flat {p['prob_sideways']*100:.1f}%"
+                )
             )
-        )
-        cites.append({"label": f"{focus_h.upper()} Outlook", "value": best_dir})
-        if s:
-            cites.append({"label": f"{focus_h.upper()} Signal", "value": str(s.get("action", "NO_TRADE"))})
+            cites.append({"label": f"{focus_h.upper()} Outlook", "value": best_dir})
+            if len(cite_hs) == 1 and s:
+                cites.append({"label": f"{focus_h.upper()} Signal", "value": str(s.get("action", "NO_TRADE"))})
     return cites[:4]
 
 
@@ -304,8 +432,7 @@ class ModelPredictionChatbot:
             limitations.append(f"Note: Current session runs on {data_mode} replay/synthetic data.")
 
         if any(pat in q_low for pat in INJECTION_PATTERNS) or (
-            any(re.search(rf"(?<![a-z0-9]){re.escape(tok)}(?![a-z0-9])", q_low) for tok in OFF_TOPIC_ASSETS)
-            and "nifty" not in q_low
+            any(_has_word(q_low, tok) for tok in OFF_TOPIC_ASSETS) and not _has_word(q_low, "nifty")
         ):
             return ChatAnswer(
                 answer=(
@@ -320,11 +447,12 @@ class ModelPredictionChatbot:
                 limitations=limitations,
             )
 
-        if not any(kw in q_low for kw in DOMAIN_KEYWORDS):
+        exact_h, req_horizons, custom_requests = _parse_horizon_query(q_low, horizon_hint)
+        if not _has_any_term(q_low, DOMAIN_KEYWORDS) and not req_horizons:
             return ChatAnswer(
                 answer=(
                     "I only answer questions about **NIFTY 50** model predictions and F&O analytics. "
-                    "Try asking: *\"What does the 15m model expect?\"*, *\"Any active signals right now?\"*, "
+                    "Try asking: *\"Where will NIFTY go in the next 15m?\"*, *\"Any active signals right now?\"*, "
                     "or *\"What do PCR and Max Pain show?\"*"
                 ),
                 grounded=False,
@@ -337,11 +465,10 @@ class ModelPredictionChatbot:
 
         pred_map = {str(p["horizon"]): p for p in preds if "horizon" in p}
         sig_map = {str(s["horizon"]): s for s in signals if "horizon" in s}
-        req_horizons = _extract_horizons(q_low, horizon_hint)
 
-        asks_ml_forecast = any(
-            k in q_low
-            for k in (
+        asks_ml_forecast = bool(req_horizons) or _has_any_term(
+            q_low,
+            (
                 "prediction",
                 "predict",
                 "forecast",
@@ -352,18 +479,14 @@ class ModelPredictionChatbot:
                 "bullish",
                 "bearish",
                 "direction",
-                "1m",
-                "5m",
-                "15m",
-                "30m",
-                "60m",
-                "intraday",
-                "1d",
-                "3d",
-                "7d",
-            )
+                "upside",
+                "downside",
+                "up or down",
+                "go up",
+                "go down",
+            ),
         )
-        if asks_ml_forecast and not preds and "signal" not in q_low and "vix" not in q_low:
+        if asks_ml_forecast and not preds and not _has_word(q_low, "signal") and not _has_word(q_low, "vix"):
             return ChatAnswer(
                 answer=(
                     "Unavailable: No 9-horizon ML predictions are currently loaded in the active session. "
@@ -379,7 +502,22 @@ class ModelPredictionChatbot:
             )
 
         target_horizons = req_horizons or [str(p["horizon"]) for p in preds]
-        citations = _build_citations_for_horizons(target_horizons, pred_map, sig_map, overview)
+        custom_note = (
+            " ".join(
+                f"User requested '{cr['requested_label']}'. QuantX has no standalone {cr['requested_label']} model; "
+                f"closest calibrated horizons are {' and '.join(h.upper() for h in cr['nearest'])}."
+                for cr in custom_requests
+            )
+            if custom_requests
+            else None
+        )
+        citations = _build_citations_for_horizons(
+            target_horizons,
+            pred_map,
+            sig_map,
+            overview,
+            is_custom_multi=bool(custom_requests),
+        )
 
         if self._gemini_key and (preds or signals or overview):
             llm_text = self._try_gemini_grounded(
@@ -387,12 +525,15 @@ class ModelPredictionChatbot:
                 context={
                     "as_of_ist": as_of_ist,
                     "data_mode": data_mode,
+                    "requested_horizon_note": custom_note,
                     "nifty": overview.get("nifty"),
                     "india_vix": overview.get("india_vix"),
                     "regime": overview.get("regime"),
+                    "breadth": overview.get("breadth"),
                     "options_chain_analytics": chain.get("analytics"),
                     "volatility_realized": vol.get("realized_vol"),
                     "volatility_forecasts": vol.get("forecasts"),
+                    "technicals_latest": tech.get("latest"),
                     "active_chart_patterns": tech.get("active_patterns", []),
                     "predictions": [pred_map[h] for h in target_horizons if h in pred_map],
                     "signals": [sig_map[h] for h in target_horizons if h in sig_map] or signals,
@@ -415,6 +556,7 @@ class ModelPredictionChatbot:
         det_answer, extra_cites = self._synthesize_deterministic(
             q_low=q_low,
             req_horizons=req_horizons,
+            custom_requests=custom_requests,
             pred_map=pred_map,
             sig_map=sig_map,
             overview=overview,
@@ -447,9 +589,10 @@ class ModelPredictionChatbot:
             "You are a clear, concise QuantX NIFTY 50 Model Output Interpreter speaking to a trader.\n"
             "STYLE & SAFETY RULES:\n"
             "1. Answer ONLY using facts, probabilities, strikes, and metrics inside CONTEXT JSON. Never invent numbers.\n"
-            "2. Explain in plain, easy-to-understand English: start with a 1-sentence bottom-line takeaway, followed by 2-3 clean bullet points (**bold** key numbers).\n"
-            "3. Format decimals naturally (write 15.5% instead of 0.155, write INR amounts with commas, skip null metrics).\n"
-            "4. Never give autonomous advice; explain what the model forecasts and why.\n\n"
+            "2. Explain in plain, easy-to-understand English: start with a 1-sentence direct answer to the question, followed by 2-4 clean bullet points (**bold** key numbers).\n"
+            "3. If requested_horizon_note is present (e.g. user asked for 10 minutes), state clearly that no standalone model exists for that exact duration and compare the nearest calibrated horizons.\n"
+            "4. Format decimals naturally (write 15.5% instead of 0.155, write INR amounts with commas, skip null metrics).\n"
+            "5. Never give autonomous advice; explain what the model forecasts and why.\n\n"
             f"CONTEXT JSON:\n{json.dumps(context, default=str)}"
         )
         payload = {
@@ -476,6 +619,7 @@ class ModelPredictionChatbot:
         *,
         q_low: str,
         req_horizons: list[str],
+        custom_requests: list[dict[str, Any]],
         pred_map: dict[str, dict[str, Any]],
         sig_map: dict[str, dict[str, Any]],
         overview: dict[str, Any],
@@ -487,19 +631,43 @@ class ModelPredictionChatbot:
     ) -> tuple[str, list[dict[str, str]]]:
         blocks: list[str] = []
         extra_cites: list[dict[str, str]] = []
-        spot = overview.get("nifty", {}).get("spot")
-        regime_raw = str(overview.get("regime", {}).get("label", "NEUTRAL")).replace("_", " ").title()
+        nifty_obj = overview.get("nifty") or {}
+        spot = nifty_obj.get("spot")
+        regime_raw = str((overview.get("regime") or {}).get("label", "NEUTRAL")).replace("_", " ").lower()
+        breadth_obj = overview.get("breadth") or {}
         vix = overview.get("india_vix")
         data_mode = overview.get("data_mode", "LIVE")
         short_ts = _fmt_ist_short(str(overview.get("as_of_ist", "")))
         source_models: list[str] = []
+        ana = chain.get("analytics") or {}
+        tech_latest = tech.get("latest") or {}
+        pats = list(tech.get("active_patterns") or [])
 
-        asks_signal = any(w in q_low for w in ("signal", "why", "stop", "target", "entry", "no_trade", "no trade", "ce", "pe", "buy", "trade", "active"))
-        asks_pred = bool(req_horizons) or any(w in q_low for w in ("prediction", "forecast", "direction", "prob", "expect", "outlook", "summary"))
+        asks_signal = _has_any_term(
+            q_low,
+            ("signal", "signals", "why", "stop", "stop loss", "target", "entry", "no_trade", "no trade", "buy_ce", "buy_pe", "ce", "pe", "call", "put", "buy", "trade", "active", "setup", "setups"),
+        )
+        asks_pred = bool(req_horizons) or _has_any_term(
+            q_low,
+            ("prediction", "predict", "forecast", "direction", "prob", "probability", "expect", "outlook", "summary", "where", "go", "going", "move", "movement", "heading", "happen", "next", "upside", "downside", "up or down", "go up", "go down", "going up", "going down", "move up", "move down", "higher", "lower", "rise", "fall", "rally", "drop", "crash", "bullish", "bearish", "sideways", "flat", "bias", "trend", "trending", "view", "nifty"),
+        )
+        asks_chain = _has_any_term(q_low, ("chain", "pcr", "max pain", "straddle", "oi", "skew", "support", "resistance", "strike", "call", "put"))
+        asks_vol = _has_any_term(q_low, ("vix", "volatility", "garch", "egarch", "har", "iv", "rv", "range"))
+        asks_tech = _has_any_term(q_low, ("rsi", "ema", "vwap", "macd", "atr", "bollinger", "technical", "technicals", "indicator", "indicators", "support", "resistance", "regime", "breadth", "futures", "basis"))
+        asks_perf = _has_any_term(q_low, ("accuracy", "brier", "ece", "calibration", "drift", "psi", "feature", "importance", "model", "models", "performance", "best"))
+        asks_backtest = _has_any_term(q_low, ("backtest", "win rate", "pnl", "drawdown", "expectancy", "profit factor"))
+        asks_patterns = _has_any_term(q_low, ("pattern", "patterns", "candlestick", "double top", "double bottom", "head and shoulders", "triangle", "wedge", "flag", "pennant", "cup", "engulfing", "hammer", "doji", "marubozu", "tweezer", "morning star", "evening star", "breakout", "breakdown"))
 
         if asks_pred or asks_signal:
             if req_horizons:
-                for h in req_horizons[:2]:
+                if custom_requests:
+                    cr = custom_requests[0]
+                    near_str = "** and **".join(h.upper() for h in cr["nearest"])
+                    blocks.append(
+                        f"There is no standalone **{cr['requested_label']}** model — showing the closest calibrated horizon"
+                        f"{'s' if len(cr['nearest']) > 1 else ''} (**{near_str}**) near NIFTY **{_fmt_spot(spot)}**:"
+                    )
+                for h in req_horizons[:3]:
                     p = pred_map.get(h)
                     s = sig_map.get(h)
                     if not p:
@@ -508,19 +676,27 @@ class ModelPredictionChatbot:
                     up_pct, flat_pct, down_pct = p["prob_up"] * 100, p["prob_sideways"] * 100, p["prob_down"] * 100
                     lean = "bullish (higher)" if up_pct >= max(flat_pct, down_pct) else ("bearish (lower)" if down_pct >= flat_pct else "mostly flat / range-bound")
                     dom_pct = max(up_pct, flat_pct, down_pct)
-                    blocks.append(
-                        f"For the **{h.upper()} ({p.get('holding_label', h)})** window, the model expects a **{lean}** move "
-                        f"(**{dom_pct:.1f}%** odds) around NIFTY **{_fmt_spot(spot)}**, within roughly **±{p['expected_range_pts']:.0f} points**."
-                    )
-                    blocks.append(f"• **Odds:** {up_pct:.1f}% Up • {flat_pct:.1f}% Flat • {down_pct:.1f}% Down")
+                    band = _fmt_price_band(spot, p.get("expected_range_pts"))
+                    if len(req_horizons) == 1 and not custom_requests:
+                        blocks.append(
+                            f"For the **{h.upper()} ({p.get('holding_label', h)})** window, the model expects a **{lean}** move "
+                            f"(**{dom_pct:.1f}%** odds) around NIFTY **{_fmt_spot(spot)}**{f', expected corridor **{band}**' if band else ''}."
+                        )
+                        blocks.append(f"• **Odds:** {up_pct:.1f}% Up • {flat_pct:.1f}% Flat • {down_pct:.1f}% Down")
+                    else:
+                        blocks.append(
+                            f"• **{h.upper()} ({p.get('holding_label', h)}):** Leans **{lean}** (**{dom_pct:.1f}%** — {up_pct:.1f}% Up • {flat_pct:.1f}% Flat • {down_pct:.1f}% Down)"
+                            f"{f', corridor **{band}**' if band else ''}."
+                        )
                     if s:
+                        prefix = f"{h.upper()} " if len(req_horizons) > 1 else ""
                         if s["action"] == "NO_TRADE":
                             reason_txt = "; ".join(_human_reason(r) for r in (s.get("reasons") or [])[:1]) or "No clear edge after trading costs."
-                            blocks.append(f"• **Signal (NO_TRADE):** Staying out right now — {reason_txt}")
+                            blocks.append(f"• **{prefix}Signal (NO_TRADE):** Staying out right now — {reason_txt}")
                         else:
                             side_label = "Buy Call (BUY_CE)" if s["action"] == "BUY_CE" else "Buy Put (BUY_PE)"
                             blocks.append(
-                                f"• **Signal ({side_label}):** **{s.get('instrument')}** — Entry **₹{s.get('entry_low')}–₹{s.get('entry_high')}**, "
+                                f"• **{prefix}Signal ({side_label}):** **{s.get('instrument')}** — Entry **₹{s.get('entry_low')}–₹{s.get('entry_high')}**, "
                                 f"Stop-Loss **₹{s.get('stop_loss')}**, Targets **₹{s.get('target_1')} / ₹{s.get('target_2')}**."
                             )
             else:
@@ -533,19 +709,36 @@ class ModelPredictionChatbot:
                             f"SL **₹{s.get('stop_loss')}**, T1 **₹{s.get('target_1')}**"
                         )
                 else:
-                    blocks.append(
-                        f"All **9 horizons** are currently at **NO_TRADE** (staying on the sidelines) with NIFTY near **{_fmt_spot(spot)}** in a **{regime_raw}** market."
+                    reason_sample = next(
+                        (_human_reason(str(s["reasons"][0])) for s in sig_map.values() if s.get("reasons")),
+                        None,
                     )
-                for h in ("15m", "60m", "1d"):
+                    why_suffix = f" — {reason_sample}" if reason_sample and _has_word(q_low, "why") else " — none show positive expected edge after option costs."
+                    blocks.append(
+                        f"All **9 horizons** are currently at **NO_TRADE** around NIFTY **{_fmt_spot(spot)}** ({regime_raw} regime){why_suffix}"
+                    )
+                for h in ("5m", "15m", "60m", "1d"):
                     p = pred_map.get(h)
                     if p:
                         source_models.append(str(p.get("model_version", h)))
+                        band = _fmt_price_band(spot, p.get("expected_range_pts"))
                         blocks.append(
-                            f"• **{h.upper()}:** {p['prob_up']*100:.1f}% Up / {p['prob_sideways']*100:.1f}% Flat / {p['prob_down']*100:.1f}% Down (±{p['expected_range_pts']:.0f} pts)"
+                            f"• **{h.upper()}:** {p['prob_up']*100:.1f}% Up • {p['prob_sideways']*100:.1f}% Flat • {p['prob_down']*100:.1f}% Down"
+                            f"{f' ({band})' if band else ''}"
                         )
 
-        if any(w in q_low for w in ("chain", "pcr", "max pain", "straddle", "oi", "skew", "support", "resistance")):
-            ana = chain.get("analytics") or {}
+            ctx_bits = [f"Regime **{regime_raw}**"]
+            if isinstance(breadth_obj.get("advancing"), int) and isinstance(breadth_obj.get("declining"), int):
+                ctx_bits.append(f"Heavyweights **{breadth_obj['advancing']} up / {breadth_obj['declining']} down**")
+            if isinstance(vix, (int, float)):
+                ctx_bits.append(f"India VIX **{vix:.2f}**")
+            if ana.get("top_put_support") or ana.get("top_call_resistance"):
+                ctx_bits.append(f"OI Support **{_fmt_spot(ana.get('top_put_support'))}** / Resistance **{_fmt_spot(ana.get('top_call_resistance'))}**")
+            if pats:
+                ctx_bits.append(f"Pattern: **{pats[0].get('name')}** ({pats[0].get('bias')})")
+            blocks.append("• **Market Context:** " + " • ".join(ctx_bits) + ".")
+
+        if asks_chain:
             pcr = ana.get("pcr_oi")
             mp = ana.get("max_pain")
             straddle = ana.get("atm_straddle")
@@ -564,11 +757,29 @@ class ModelPredictionChatbot:
             if straddle is not None:
                 parts.append(f"ATM straddle prices roughly a **±{straddle:.0f} pt** move")
             if ana.get("top_call_resistance") or ana.get("top_put_support"):
-                parts.append(f"key OI levels: Support **{_fmt_spot(ana.get('top_put_support'))}**, Resistance **{_fmt_spot(ana.get('top_call_resistance'))}**")
+                parts.append(f"OI Support **{_fmt_spot(ana.get('top_put_support'))}**, Call Resistance **{_fmt_spot(ana.get('top_call_resistance'))}**")
             if parts:
                 blocks.append("• **Options Positioning:** " + "; ".join(parts) + ".")
 
-        if any(w in q_low for w in ("vix", "volatility", "garch", "egarch", "har", "iv", "rv", "range")):
+        if asks_tech:
+            tech_parts = []
+            rsi = tech_latest.get("rsi_14")
+            if isinstance(rsi, (int, float)):
+                rsi_mood = "strong bullish momentum" if rsi > 65 else ("oversold / weak momentum" if rsi < 35 else "neutral momentum")
+                tech_parts.append(f"RSI(14) **{rsi:.1f}** ({rsi_mood})")
+            if isinstance(tech_latest.get("vwap"), (int, float)):
+                tech_parts.append(f"VWAP **{_fmt_spot(tech_latest['vwap'])}**")
+            if isinstance(tech_latest.get("ema_20"), (int, float)):
+                tech_parts.append(f"EMA20 **{_fmt_spot(tech_latest['ema_20'])}**")
+            if isinstance(tech_latest.get("support_20"), (int, float)) and isinstance(tech_latest.get("resistance_20"), (int, float)):
+                tech_parts.append(f"Price 20-bar Support **{_fmt_spot(tech_latest['support_20'])}** / Resistance **{_fmt_spot(tech_latest['resistance_20'])}**")
+            fb = nifty_obj.get("futures_basis")
+            if isinstance(fb, (int, float)):
+                tech_parts.append(f"Futures basis **{'+' if fb >= 0 else ''}{fb:.1f} pts**")
+            if tech_parts:
+                blocks.append("• **Technicals & Levels:** " + " • ".join(tech_parts) + ".")
+
+        if asks_vol:
             fc = vol.get("forecasts") or {}
             atm_iv = vol.get("atm_iv")
             blend = fc.get("blended_annual_vol") or fc.get("har_rv_annual_vol") or fc.get("garch_annual_vol")
@@ -582,11 +793,11 @@ class ModelPredictionChatbot:
             if vol_parts:
                 blocks.append("• **Volatility:** " + ", ".join(vol_parts) + ".")
 
-        if any(w in q_low for w in ("accuracy", "brier", "ece", "calibration", "drift", "psi", "feature", "importance", "model", "performance")):
+        if asks_perf:
             models = list(perf.get("models") or [])
             if models:
                 chosen = [m for m in models if not req_horizons or m.get("horizon") in req_horizons]
-                if "best" in q_low:
+                if _has_word(q_low, "best"):
                     chosen = sorted(models, key=lambda x: x.get("brier_score", 9.9))[:3]
                 blocks.append("• **Out-of-Sample Model Quality:**")
                 for m in chosen[:3]:
@@ -596,7 +807,7 @@ class ModelPredictionChatbot:
                         f"({'Calibration OK' if not m['calibration_degraded'] else 'Needs Recalibration'})"
                     )
 
-        if any(w in q_low for w in ("backtest", "win rate", "pnl", "drawdown", "expectancy", "profit factor")):
+        if asks_backtest:
             s = backtest.get("summary") or {}
             if s.get("trades_count", 0) > 0:
                 blocks.append(
@@ -606,8 +817,7 @@ class ModelPredictionChatbot:
             else:
                 blocks.append("• **Backtest Results:** Zero trades qualified under current cost and probability filters.")
 
-        if any(w in q_low for w in ("pattern", "candlestick", "double top", "double bottom", "head and shoulders", "triangle", "wedge", "flag", "pennant", "cup", "engulfing", "hammer", "doji", "marubozu", "tweezer", "morning star", "evening star", "breakout")):
-            pats = list(tech.get("active_patterns") or [])
+        if asks_patterns:
             if pats:
                 blocks.append("• **Detected Chart & Candlestick Patterns (Causal Window):**")
                 for pt in pats[:6]:
@@ -621,6 +831,6 @@ class ModelPredictionChatbot:
                 + (f" with India VIX at **{vix:.2f}**." if isinstance(vix, (int, float)) else ".")
             )
 
-        footer_src = f"Source: {', '.join(dict.fromkeys(source_models[:2]))} • " if source_models else ""
+        footer_src = f"Source: {', '.join(dict.fromkeys(source_models[:3]))} • " if source_models else ""
         blocks.append(f"{footer_src}{data_mode} data ({short_ts})")
         return "\n".join(blocks), extra_cites
