@@ -113,6 +113,7 @@ export interface BacktestTradeOut {
 
 export interface QuantBacktestSummary {
   data_mode: string;
+  backtest_mode?: string;
   is_demo: boolean;
   ml_service_connected: boolean;
   engine_backend?: string;
@@ -1001,13 +1002,14 @@ export function runWalkForwardQuantBundle(params: {
       models: modelsPerf,
     },
     backtest: {
-      data_mode: 'LIVE_HISTORICAL_REPLAY',
+      data_mode: 'UNDERLYING_ONLY_PROXY',
+      backtest_mode: 'UNDERLYING_ONLY_PROXY',
       is_demo: false,
       ml_service_connected: false,
       engine_backend: 'vercel_ts_fallback',
       fallback_mode: true,
       warning:
-        'Evaluated strictly out-of-sample on real historical Yahoo Finance NIFTY OHLCV bars (Black-76 ATM option-premium reconstruction, conservative SL-first intrabar resolution, Ask/Bid slippage & dated NSE/SEBI 2026 STT 0.15% charges). Attach multi-year expired option-chain ticks or connect services/nifty-fno for LightGBM/XGBoost/HMM execution.',
+        'UNDERLYING_ONLY_PROXY approximation: evaluated on real historical Yahoo Finance NIFTY OHLCV bars with Black-76 ATM option-premium reconstruction (NOT authentic historical option-chain replay). Attach verified expired option-chain bid/ask archives or connect services/nifty-fno for HISTORICAL_OPTION_REPLAY.',
       summary: {
         trades_count: nTrades,
         win_rate: nTrades > 0 ? +(wins.length / nTrades).toFixed(4) : 0,

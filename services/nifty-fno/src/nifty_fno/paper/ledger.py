@@ -1,6 +1,6 @@
-"""Paper trading ledger, position sizing, daily loss limits, gap stress checks & kill switch."""
+"""Paper trading ledger with risk-based sizing, portfolio/correlated caps, expiry guardrails, circuit breakers & kill switch."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime
 import math
 from typing import Literal, Optional
@@ -19,6 +19,12 @@ class RiskPolicy:
     max_daily_loss_pct: float = 0.03
     max_3pct_gap_loss_pct: float = 0.04
     max_5pct_gap_loss_pct: float = 0.06
+    max_portfolio_exposure_pct: float = 0.50
+    max_correlated_exposure_pct: float = 0.35
+    max_spread_pct: float = 0.035
+    max_quote_age_sec: float = 300.0
+    expiry_day_max_lots: int = 2
+    max_drift_psi: float = 0.25
 
 
 @dataclass
@@ -42,14 +48,15 @@ class PaperPosition:
     net_pnl_inr: Optional[float] = None
     status: Literal["OPEN", "CLOSED"] = "OPEN"
     is_demo: bool = False
+    direction_tag: Optional[Literal["BULLISH", "BEARISH"]] = None
 
 
 class RiskLimitBlockedError(RuntimeError):
-    """Raised when paper trade violates daily loss limit, gap stress, sizing, or kill switch."""
+    """Raised when paper trade violates any risk cap, expiry rule, circuit breaker, or kill switch."""
 
 
 class PaperTradingLedger:
-    """Simulated-only paper ledger; zero real broker order placement ever exists."""
+    """Simulated-only paper ledger; zero real broker order placement ever exists. Expected return never overrides risk."""
 
     def __init__(self, rules: DatedRuleResolver, policy: RiskPolicy | None = None) -> None:
         self.rules = rules
@@ -68,6 +75,16 @@ class PaperTradingLedger:
         self.kill_switch_active = False
         self.kill_switch_reason = None
 
+    def _open_exposure_inr(self, *, direction_tag: Optional[str] = None) -> float:
+        total = 0.0
+        for p in self.positions:
+            if p.status != "OPEN":
+                continue
+            if direction_tag is not None and p.direction_tag != direction_tag:
+                continue
+            total += p.entry_price * p.lots * p.lot_size
+        return total
+
     def compute_position_lots(
         self,
         *,
@@ -77,6 +94,7 @@ class PaperTradingLedger:
         delta: float = 0.5,
         underlying_price: float = 24000.0,
         instrument_kind: Literal["OPTIDX", "FUTIDX"] = "OPTIDX",
+        is_expiry_day: bool = False,
     ) -> int:
         lot_size = self.rules.get_lot_size_rule(as_of_date).lot_size
         risk_per_unit = max(1.0, abs(entry_price - stop_loss))
@@ -97,6 +115,9 @@ class PaperTradingLedger:
             unit_loss = min(entry_price, abs(delta) * u_move) if instrument_kind == "OPTIDX" else u_move
             lots_by_gap = int(math.floor((self.capital_inr * max_pct) / max(unit_loss * lot_size, 1.0)))
             max_lots = min(max_lots, lots_by_gap)
+
+        if is_expiry_day:
+            max_lots = min(max_lots, self.policy.expiry_day_max_lots)
 
         return max(0, max_lots)
 
@@ -146,12 +167,44 @@ class PaperTradingLedger:
         lots: Optional[int] = None,
         signal_id: Optional[str] = None,
         is_demo: bool = False,
+        direction_tag: Optional[Literal["BULLISH", "BEARISH"]] = None,
+        is_expiry_day: bool = False,
+        bid: Optional[float] = None,
+        ask: Optional[float] = None,
+        quote_timestamp: Optional[datetime] = None,
+        calibration_degraded: bool = False,
+        feature_drift_psi: Optional[float] = None,
+        expected_return_hint: Optional[float] = None,  # Explicitly ignored by risk controls
     ) -> PaperPosition:
+        _ = expected_return_hint  # Expected return may NEVER override risk controls.
+
         if self.kill_switch_active:
             raise RiskLimitBlockedError(f"BLOCKED: Kill switch active ({self.kill_switch_reason})")
+        if calibration_degraded:
+            raise RiskLimitBlockedError("BLOCKED: Calibration circuit breaker active (degraded model).")
+        if feature_drift_psi is not None and feature_drift_psi > self.policy.max_drift_psi:
+            raise RiskLimitBlockedError(
+                f"BLOCKED: Feature drift PSI {feature_drift_psi:.3f} exceeds max {self.policy.max_drift_psi:.3f}."
+            )
 
         ts = ensure_ist(opened_at)
         t_date = ts.date()
+
+        if quote_timestamp is not None:
+            age_sec = (ts - ensure_ist(quote_timestamp)).total_seconds()
+            if age_sec > self.policy.max_quote_age_sec:
+                raise RiskLimitBlockedError(
+                    f"BLOCKED: Stale quote circuit breaker ({age_sec:.1f}s > {self.policy.max_quote_age_sec:.1f}s)."
+                )
+        if bid is not None and ask is not None and ask > 0:
+            if ask < bid:
+                raise RiskLimitBlockedError("BLOCKED: Inverted bid/ask quote.")
+            spread_pct = (ask - bid) / ask
+            if spread_pct > self.policy.max_spread_pct:
+                raise RiskLimitBlockedError(
+                    f"BLOCKED: Spread expansion protection ({spread_pct:.2%} > {self.policy.max_spread_pct:.2%})."
+                )
+
         realized_today = self.daily_realized_pnl.get(t_date, 0.0)
         if realized_today <= -(self.capital_inr * self.policy.max_daily_loss_pct):
             raise RiskLimitBlockedError(
@@ -169,10 +222,37 @@ class PaperTradingLedger:
                 delta=delta,
                 underlying_price=underlying_price,
                 instrument_kind=instrument_kind,
+                is_expiry_day=is_expiry_day,
             )
         )
         if chosen_lots <= 0:
             raise RiskLimitBlockedError("BLOCKED: Position size is 0 lots under capital/risk limits")
+        if is_expiry_day and chosen_lots > self.policy.expiry_day_max_lots:
+            raise RiskLimitBlockedError(
+                f"BLOCKED: Expiry-day lot guardrail ({chosen_lots} lots > max {self.policy.expiry_day_max_lots})."
+            )
+
+        new_exposure = entry_price * chosen_lots * lot_size
+        total_exposure = self._open_exposure_inr() + new_exposure
+        if total_exposure > self.capital_inr * self.policy.max_portfolio_exposure_pct:
+            raise RiskLimitBlockedError(
+                f"BLOCKED: Portfolio exposure INR {total_exposure:.2f} exceeds "
+                f"cap INR {self.capital_inr * self.policy.max_portfolio_exposure_pct:.2f}."
+            )
+
+        inferred_dir: Optional[Literal["BULLISH", "BEARISH"]] = direction_tag
+        if inferred_dir is None:
+            if instrument.endswith("-CE"):
+                inferred_dir = "BULLISH"
+            elif instrument.endswith("-PE"):
+                inferred_dir = "BEARISH"
+        if inferred_dir is not None:
+            corr_exposure = self._open_exposure_inr(direction_tag=inferred_dir) + new_exposure
+            if corr_exposure > self.capital_inr * self.policy.max_correlated_exposure_pct:
+                raise RiskLimitBlockedError(
+                    f"BLOCKED: Correlated {inferred_dir} exposure INR {corr_exposure:.2f} exceeds "
+                    f"cap INR {self.capital_inr * self.policy.max_correlated_exposure_pct:.2f}."
+                )
 
         self.check_gap_stress(
             as_of_date=t_date,
@@ -197,6 +277,7 @@ class PaperTradingLedger:
             delta=delta,
             underlying_price=underlying_price,
             is_demo=is_demo,
+            direction_tag=inferred_dir,
         )
         self.positions.append(pos)
         return pos

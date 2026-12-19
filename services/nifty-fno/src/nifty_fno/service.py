@@ -824,11 +824,12 @@ class PlatformOrchestrator:
                     bars_after_entry=bars,
                 )
             )
-        rep = self.backtest_engine.run(samples)
+        rep = self.backtest_engine.run(samples, mode="SYNTHETIC_TEST")
         return {
-            "data_mode": self.data_mode,
+            "data_mode": "SYNTHETIC_TEST",
+            "backtest_mode": rep.mode,
             "is_demo": True,
-            "warning": "Evaluated on sample replay/synthetic bars; attach multi-year historical archive for production validation.",
+            "warning": "SYNTHETIC_TEST only: evaluated on constructed sample bars for software verification; attach verified historical option-chain archive for HISTORICAL_OPTION_REPLAY validation.",
             "summary": {
                 "trades_count": rep.trades_count,
                 "win_rate": rep.win_rate,
@@ -840,11 +841,15 @@ class PlatformOrchestrator:
                 "total_net_pnl_inr": rep.total_net_pnl_inr,
                 "max_drawdown_pct": rep.max_drawdown_pct,
                 "avg_holding_minutes": rep.avg_holding_minutes,
+                "sharpe_ratio": rep.sharpe_ratio,
+                "sortino_ratio": rep.sortino_ratio,
             },
             "by_timeframe": rep.by_timeframe,
             "by_regime": rep.by_regime,
             "by_rule_period": rep.by_rule_period,
             "by_expiry": rep.by_expiry,
+            "by_dte_bucket": rep.by_dte_bucket,
+            "by_delta_bucket": rep.by_delta_bucket,
             "trades": [
                 {
                     "signal_id": t.signal_id,
