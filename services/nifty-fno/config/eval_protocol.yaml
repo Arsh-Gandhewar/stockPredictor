@@ -1,6 +1,6 @@
-# Pre-registered Evaluation Protocol for QuantX NIFTY 50 F&O Models
-# Changes require explicit reviewer approval before retraining/promotion.
-protocol_version: "1.0.0"
+# Pre-registered Evaluation Protocol for QuantX NIFTY 50 F&O Models (Active: v1.1.0)
+# Archived v1.0.0 preserved at config/eval_protocol_v1.0.0.yaml.
+protocol_version: "1.1.0"
 
 walk_forward:
   min_folds: 5
@@ -8,14 +8,21 @@ walk_forward:
   holdout_frac: 0.15
   min_purge_offset: 1  # purge_gap >= bars_ahead + min_purge_offset
   min_embargo_bars: 1
+  nested_selection: true  # hyperparameters selected on inner val block only; outer OOS scores 1 config
 
 significance:
   min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300  # n_eff = n_oos / bars_ahead
   alpha_family: 0.05
-  default_horizons_evaluated: 3  # 15m, 30m, 60m short-term bundle (Bonferroni: 0.05 / 3)
+  use_candidate_registry: true  # Bonferroni divides alpha_family by cumulative registered combinations for lineage
+  default_horizons_evaluated: 3  # retained only for v1.0.0 compatibility
   bootstrap_iterations: 1000
   bootstrap_seed: 42
-  min_block_length: 5  # effective block length = max(bars_ahead, min_block_length)
+  min_block_length: 5
+  block_len_multipliers: [1, 2, 4]  # VERIFIED requires CI lower bound > 0 at b, 2b, and 4b
+  block_len_cap_frac: 0.10  # cap b at n / 10 (floor 5)
+  use_acf_block_length: true
+  use_session_median_block_length: true
   require_majority_positive_folds: true
 
 calibration:
