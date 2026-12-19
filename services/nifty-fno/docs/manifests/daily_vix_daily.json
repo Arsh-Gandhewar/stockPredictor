@@ -1,0 +1,33 @@
+{
+  "dataset_name": "daily_vix_daily",
+  "relative_path": "services/nifty-fno/data/daily_raw/vix_daily.csv",
+  "source": "yahoo_finance_v8_chart",
+  "symbol": "^INDIAVIX",
+  "interval": "1d",
+  "fetched_at": "2026-12-19T11:23:15.550017+00:00",
+  "rows": 1229,
+  "columns": [
+    "symbol",
+    "trade_date",
+    "event_time",
+    "known_at",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ],
+  "first_timestamp": "2021-12-20",
+  "last_timestamp": "2026-12-18",
+  "sha256": "58aa2a209cb9a966708310d9c44d5fdae1ce54418a2c577d53813215d4a6e0b0",
+  "schema_version": "ohlcv-daily-v1",
+  "library_versions": {
+    "python": "3.12.10",
+    "numpy": "2.4.2",
+    "pandas": "2.2.3",
+    "scipy": "1.15.2",
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.7.0"
+  },
+  "manifest_hash": "cd76ffa6f788c713"
+}

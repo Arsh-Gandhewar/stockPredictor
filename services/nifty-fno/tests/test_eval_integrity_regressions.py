@@ -66,13 +66,41 @@ def test_regression_d1_weak_promotion_gate_on_noise() -> None:
     )
 
     noise_bars = _make_noise_df(n=300, seed=19)
-    st_res = train_short_term_horizon(noise_bars, horizon="15m")
+    st_res = train_short_term_horizon(noise_bars, horizon="15m", n_candidates_tried=1)
     assert st_res["promoted"] is False, (
         f"short_term_trainer promoted pure noise ({st_res['promotion_reason']})"
     )
 
 
 def test_regression_d2_chronological_multi_fold_and_horizon_purge() -> None:
+    from nifty_fno.ml.evaluation import expanding_walk_forward_folds, load_eval_protocol
+
+    # Behavioral purge test for a k=12 horizon: NO training label window [t, t+k] may
+    # overlap ANY validation or test feature index, and NO validation label window [t, t+k]
+    # may overlap ANY test feature index.
+    proto = load_eval_protocol(version="1.1.0")
+    k = 12
+    purge_gap = k + proto.min_purge_offset
+    folds, holdout_idx = expanding_walk_forward_folds(
+        600,
+        bars_ahead=k,
+        n_folds=proto.min_folds,
+        purge_gap=purge_gap,
+        embargo=proto.min_embargo_bars,
+        val_frac_of_dev_fold=proto.val_frac_of_dev_fold,
+        holdout_frac=proto.holdout_frac,
+    )
+    assert len(folds) >= 5, "Must produce >= 5 expanding walk-forward folds"
+    for f in folds:
+        tr_label_max = int(f.train_idx.max()) + k
+        va_label_max = int(f.val_idx.max()) + k
+        va_feat_min = int(f.val_idx.min())
+        te_feat_min = int(f.test_idx.min())
+        assert tr_label_max < va_feat_min, f"Fold {f.fold_index}: train label window overlaps val features"
+        assert va_label_max < te_feat_min, f"Fold {f.fold_index}: val label window overlaps test features"
+        assert int(f.test_idx.max()) < int(holdout_idx.min()), f"Fold {f.fold_index}: test overlaps holdout"
+
+    # End-to-end multi-fold check on EnsemblePipeline
     df = _make_noise_df(n=160, seed=11)
     res = EnsemblePipeline(horizon="30m").fit_and_evaluate(
         df,
@@ -80,8 +108,6 @@ def test_regression_d2_chronological_multi_fold_and_horizon_purge() -> None:
         flat_threshold_return=0.0008,
     )
     assert getattr(res, "folds_evaluated", 1) >= 5, "EnsemblePipeline must pool >= 5 expanding walk-forward folds"
-    src = inspect.getsource(EnsemblePipeline.fit_and_evaluate)
-    assert "HORIZON_CONFIGS" in src or "purge_bars" in src
 
 
 def test_regression_d3_canonical_horizon_parity() -> None:

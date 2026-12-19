@@ -271,6 +271,7 @@ def evaluate_alternative_targets(
             fold_bss_values=fold_bsss,
             protocol=proto,
             n_horizons_evaluated=n_horizons_evaluated,
+            n_candidates_tried=max(1, n_horizons_evaluated * 3),
         )
         results["triple_barrier"] = TargetEvalResult(
             target_name="triple_barrier",

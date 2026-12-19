@@ -1,0 +1,33 @@
+{
+  "dataset_name": "daily_spot_daily",
+  "relative_path": "services/nifty-fno/data/daily_raw/spot_daily.csv",
+  "source": "yahoo_finance_v8_chart",
+  "symbol": "^NSEI",
+  "interval": "1d",
+  "fetched_at": "2026-12-19T11:23:15.539014+00:00",
+  "rows": 1235,
+  "columns": [
+    "symbol",
+    "trade_date",
+    "event_time",
+    "known_at",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ],
+  "first_timestamp": "2021-12-20",
+  "last_timestamp": "2026-12-18",
+  "sha256": "31dcf26185fc206666ec3c486fd5eadf7959c6f6a1e8bed9b5cdd0d10829399b",
+  "schema_version": "ohlcv-daily-v1",
+  "library_versions": {
+    "python": "3.12.10",
+    "numpy": "2.4.2",
+    "pandas": "2.2.3",
+    "scipy": "1.15.2",
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.7.0"
+  },
+  "manifest_hash": "a7a6cb40817431b7"
+}

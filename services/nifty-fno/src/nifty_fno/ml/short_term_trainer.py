@@ -461,7 +461,8 @@ def train_short_term_horizon(
     leakage_accuracy_limit: float = 0.60,
     protocol: Optional[EvalProtocol] = None,
     n_horizons_evaluated: int = 3,
-    n_candidates_tried: int = 1,
+    n_candidates_tried: Optional[int] = None,
+    data_manifest_hash: Optional[str] = None,
 ) -> dict[str, Any]:
     """
     Chronologically evaluate via expanding-window purged walk-forward (>=5 folds),
@@ -469,10 +470,22 @@ def train_short_term_horizon(
     evaluate quarantined holdout once, then refit deployment weights on all labeled
     bars up to the latest bar while keeping stored `metrics` strictly pre-refit OOS.
     """
+    if n_candidates_tried is None or int(n_candidates_tried) < 1:
+        raise ValueError(
+            "n_candidates_tried (>= 1) is required; load cumulative lineage count from docs/candidate_registry.json."
+        )
     proto = protocol or load_eval_protocol()
     spec = SHORT_TERM_SPECS[horizon]
     k = int(spec["bars_ahead"])
     ann_periods = float(spec["annual_periods"])
+    # Compute empirical median bars per IST session for adaptive block length (R4)
+    ev_ist_s = pd.to_datetime(df["event_time"])
+    if ev_ist_s.dt.tz is None:
+        ev_ist_s = ev_ist_s.dt.tz_localize(IST)
+    else:
+        ev_ist_s = ev_ist_s.dt.tz_convert(IST)
+    sess_counts = ev_ist_s.dt.date.value_counts()
+    med_bars_sess = int(max(1, round(float(sess_counts.median())))) if not sess_counts.empty else 1
 
     feat_df = compute_intraday_short_term_features(df, annual_periods=ann_periods)
     # Strict session-aware forward labels (drops end-of-day bars crossing 15:30 -> 09:15 IST)
@@ -614,6 +627,8 @@ def train_short_term_horizon(
         fold_bss_values=fold_bss_values,
         protocol=proto,
         n_horizons_evaluated=n_horizons_evaluated,
+        n_candidates_tried=int(n_candidates_tried),
+        median_bars_per_session=med_bars_sess,
     )
 
     val_m = compute_calibration_metrics(last_val_y_dir, last_val_probs, brier_degradation_limit=proto.legacy_brier_mean_limit, ece_degradation_limit=proto.legacy_ece_limit, leakage_accuracy_limit=leakage_accuracy_limit)
@@ -660,6 +675,8 @@ def train_short_term_horizon(
         fold_bss_values=[float(1.0 - multiclass_brier_sum(y_hold_dir, hold_probs) / max(multiclass_brier_sum(y_hold_dir, c_hold), 1e-12))],
         protocol=proto,
         n_horizons_evaluated=n_horizons_evaluated,
+        n_candidates_tried=int(n_candidates_tried),
+        median_bars_per_session=med_bars_sess,
     )
     hold_m = compute_calibration_metrics(y_hold_dir, hold_probs, brier_degradation_limit=proto.legacy_brier_mean_limit, ece_degradation_limit=proto.legacy_ece_limit, leakage_accuracy_limit=leakage_accuracy_limit)
 
@@ -752,6 +769,8 @@ def train_short_term_horizon(
     artifact["non_flat_metrics"] = oos_summary["non_flat"]
     artifact["per_class_ece"] = oos_summary["per_class_ece"]
     artifact["n_candidates_tried"] = int(n_candidates_tried)
+    artifact["data_manifest_hash"] = data_manifest_hash
+    artifact["median_bars_per_session"] = med_bars_sess
     artifact["warnings"] = warnings
     artifact["leakage_canary"] = canary
     artifact["fit_window"] = {
@@ -825,9 +844,22 @@ def train_and_export_short_term_bundle(
     mlflow_tracking_uri: Optional[str] = None,
     df_15m: Optional[pd.DataFrame] = None,
     df_60m: Optional[pd.DataFrame] = None,
+    n_candidates_tried: Optional[int] = None,
+    protocol: Optional[EvalProtocol] = None,
 ) -> dict[str, Any]:
     """Fetch (or reuse passed) 15m/60m NIFTY data, train 15m/30m/60m ensembles, and export portable JSON."""
+    from nifty_fno.ml.registry import count_lineage_candidates
+
     output_dir.mkdir(parents=True, exist_ok=True)
+    if n_candidates_tried is None:
+        reg_path = Path(__file__).resolve().parents[3] / "docs" / "candidate_registry.json"
+        if reg_path.exists():
+            n_cand = max(1, count_lineage_candidates(reg_path, "intraday_nsei"))
+        else:
+            raise ValueError("n_candidates_tried required when docs/candidate_registry.json is absent.")
+    else:
+        n_cand = int(n_candidates_tried)
+    proto = protocol or load_eval_protocol()
     bars_15m = df_15m if df_15m is not None else fetch_yahoo_nifty_intraday("15m", "60d")
     bars_60m = df_60m if df_60m is not None else fetch_yahoo_nifty_intraday("60m", "730d")
 
@@ -836,9 +868,9 @@ def train_and_export_short_term_bundle(
     bars_60m.to_csv(output_dir / "nsei_60m_train_archive.csv", index=False)
 
     horizons_out: dict[str, Any] = {
-        "15m": train_short_term_horizon(bars_15m, horizon="15m", mlflow_tracking_uri=mlflow_tracking_uri),
-        "30m": train_short_term_horizon(bars_15m, horizon="30m", mlflow_tracking_uri=mlflow_tracking_uri),
-        "60m": train_short_term_horizon(bars_60m, horizon="60m", mlflow_tracking_uri=mlflow_tracking_uri),
+        "15m": train_short_term_horizon(bars_15m, horizon="15m", mlflow_tracking_uri=mlflow_tracking_uri, protocol=proto, n_candidates_tried=n_cand),
+        "30m": train_short_term_horizon(bars_15m, horizon="30m", mlflow_tracking_uri=mlflow_tracking_uri, protocol=proto, n_candidates_tried=n_cand),
+        "60m": train_short_term_horizon(bars_60m, horizon="60m", mlflow_tracking_uri=mlflow_tracking_uri, protocol=proto, n_candidates_tried=n_cand),
     }
 
     bundle = {

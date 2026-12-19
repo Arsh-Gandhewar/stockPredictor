@@ -19,6 +19,7 @@ PromotionStatus = Literal["PROMOTED", "REJECTED", "DEGRADED", "INSUFFICIENT_EVID
 TrainingStatus = Literal["FITTED", "UNFITTED", "HEURISTIC_FALLBACK"]
 
 DEFAULT_PROTOCOL_PATH = Path(__file__).resolve().parents[3] / "config" / "eval_protocol.yaml"
+DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 
 
 class TemporalLeakageError(ValueError):
@@ -27,18 +28,25 @@ class TemporalLeakageError(ValueError):
 
 @dataclass(frozen=True)
 class EvalProtocol:
-    protocol_version: str = "1.0.0"
+    protocol_version: str = "1.1.0"
     min_folds: int = 5
     val_frac_of_dev_fold: float = 0.25
     holdout_frac: float = 0.15
     min_purge_offset: int = 1
     min_embargo_bars: int = 1
+    nested_selection: bool = False
     min_pooled_oos_samples: int = 500
+    min_effective_oos_samples: int = 1
     alpha_family: float = 0.05
+    use_candidate_registry: bool = False
     default_horizons_evaluated: int = 3
     bootstrap_iterations: int = 1000
     bootstrap_seed: int = 42
     min_block_length: int = 5
+    block_len_multipliers: tuple[int, ...] = (1,)
+    block_len_cap_frac: float = 0.10
+    use_acf_block_length: bool = False
+    use_session_median_block_length: bool = False
     require_majority_positive_folds: bool = True
     n_bins: int = 8
     max_ece_per_class: float = 0.12
@@ -52,15 +60,26 @@ class EvalProtocol:
     min_floor_return: float = 0.0001
 
 
-def load_eval_protocol(path: Optional[Path] = None) -> EvalProtocol:
-    target = path or DEFAULT_PROTOCOL_PATH
+def load_eval_protocol(path: Optional[Path] = None, *, version: Optional[str] = None) -> EvalProtocol:
+    if path is not None:
+        target = path
+    elif version is not None:
+        ver_str = version.lstrip("v")
+        target = DEFAULT_CONFIG_DIR / f"eval_protocol_v{ver_str}.yaml"
+        if not target.exists():
+            raise FileNotFoundError(f"Evaluation protocol v{ver_str} not found at {target}")
+    else:
+        v11 = DEFAULT_CONFIG_DIR / "eval_protocol_v1.1.0.yaml"
+        target = v11 if v11.exists() else DEFAULT_PROTOCOL_PATH
     if not target.exists():
-        return EvalProtocol()
+        return EvalProtocol(protocol_version="1.0.0")
     raw = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
     wf = raw.get("walk_forward", {})
     sig = raw.get("significance", {})
     cal = raw.get("calibration", {})
     db = raw.get("deadband", {})
+    mults_raw = sig.get("block_len_multipliers", [1])
+    mults = tuple(int(m) for m in mults_raw) if mults_raw else (1,)
     return EvalProtocol(
         protocol_version=str(raw.get("protocol_version", "1.0.0")),
         min_folds=int(wf.get("min_folds", 5)),
@@ -68,12 +87,19 @@ def load_eval_protocol(path: Optional[Path] = None) -> EvalProtocol:
         holdout_frac=float(wf.get("holdout_frac", 0.15)),
         min_purge_offset=int(wf.get("min_purge_offset", 1)),
         min_embargo_bars=int(wf.get("min_embargo_bars", 1)),
+        nested_selection=bool(wf.get("nested_selection", False)),
         min_pooled_oos_samples=int(sig.get("min_pooled_oos_samples", 500)),
+        min_effective_oos_samples=int(sig.get("min_effective_oos_samples", 1)),
         alpha_family=float(sig.get("alpha_family", 0.05)),
+        use_candidate_registry=bool(sig.get("use_candidate_registry", False)),
         default_horizons_evaluated=int(sig.get("default_horizons_evaluated", 3)),
         bootstrap_iterations=int(sig.get("bootstrap_iterations", 1000)),
         bootstrap_seed=int(sig.get("bootstrap_seed", 42)),
         min_block_length=int(sig.get("min_block_length", 5)),
+        block_len_multipliers=mults,
+        block_len_cap_frac=float(sig.get("block_len_cap_frac", 0.10)),
+        use_acf_block_length=bool(sig.get("use_acf_block_length", False)),
+        use_session_median_block_length=bool(sig.get("use_session_median_block_length", False)),
         require_majority_positive_folds=bool(sig.get("require_majority_positive_folds", True)),
         n_bins=int(cal.get("n_bins", 8)),
         max_ece_per_class=float(cal.get("max_ece_per_class", 0.12)),
@@ -237,6 +263,51 @@ def non_flat_binary_metrics(
         "climatology_brier_up_vs_down": clim_brier,
         "bss_up_vs_down": bss_bin,
     }
+
+
+def first_acf_cutoff_lag(series: np.ndarray, *, max_lag: Optional[int] = None) -> int:
+    """Return first lag >= 1 where |ACF(lag)| < 2 / sqrt(n) for paired loss differences."""
+    arr = np.asarray(series, dtype=float)
+    arr = arr[np.isfinite(arr)]
+    n = len(arr)
+    if n < 10:
+        return 1
+    centered = arr - float(np.mean(arr))
+    denom = float(np.dot(centered, centered))
+    if denom <= 1e-18:
+        return 1
+    limit_lag = max(1, min(int(max_lag if max_lag is not None else max(1, n // 10)), n - 2))
+    band = 2.0 / math.sqrt(n)
+    for lag in range(1, limit_lag + 1):
+        acf = abs(float(np.dot(centered[:-lag], centered[lag:])) / denom)
+        if acf < band:
+            return lag
+    return limit_lag
+
+
+def compute_adaptive_block_length(
+    loss_diff: np.ndarray,
+    *,
+    bars_ahead: int,
+    median_bars_per_session: int = 1,
+    min_block_length: int = 5,
+    cap_frac: float = 0.10,
+    use_acf: bool = True,
+    use_session_median: bool = True,
+) -> int:
+    """
+    Protocol v1.1.0 block length:
+    b = max(5, bars_ahead, median_bars_per_session, first_acf_cutoff_lag), capped at n / 10 (floor 5).
+    """
+    n = len(loss_diff)
+    if n <= 0:
+        return 1
+    floor = max(1, min(n, int(min_block_length)))
+    cap = max(floor, int(math.floor(n * cap_frac)))
+    acf_lag = first_acf_cutoff_lag(loss_diff, max_lag=cap) if use_acf else 1
+    sess_med = int(median_bars_per_session) if use_session_median else 1
+    raw = max(floor, int(bars_ahead), sess_med, acf_lag)
+    return int(max(floor, min(cap, raw)))
 
 
 def moving_block_bootstrap_bss(
@@ -417,13 +488,18 @@ def evaluate_skill_verdict(
     bss_ci_low: float,
     fold_bss_values: list[float],
     protocol: EvalProtocol,
+    n_eff: Optional[int] = None,
+    all_block_ci_lows: Optional[list[float]] = None,
 ) -> SkillVerdict:
-    """Apply pre-registered statistical skill verdict rules."""
+    """Apply pre-registered statistical skill verdict rules (v1.0.0 and v1.1.0)."""
     if n_oos < protocol.min_pooled_oos_samples:
+        return "INSUFFICIENT_SAMPLES"
+    if n_eff is not None and n_eff < protocol.min_effective_oos_samples:
         return "INSUFFICIENT_SAMPLES"
     pos_folds = sum(1 for v in fold_bss_values if v > 0.0)
     majority_ok = (pos_folds > len(fold_bss_values) / 2.0) if (protocol.require_majority_positive_folds and fold_bss_values) else True
-    if bss_ci_low > 0.0 and majority_ok:
+    multi_ok = all(ci > 0.0 for ci in all_block_ci_lows) if all_block_ci_lows is not None else (bss_ci_low > 0.0)
+    if bss_ci_low > 0.0 and multi_ok and majority_ok:
         return "VERIFIED_SKILL"
     return "NO_SKILL"
 
@@ -466,21 +542,65 @@ def evaluate_oos_predictions(
     fold_bss_values: list[float],
     protocol: EvalProtocol,
     n_horizons_evaluated: Optional[int] = None,
+    n_candidates_tried: Optional[int] = None,
+    median_bars_per_session: int = 1,
+    n_boot_override: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Compute complete pre-registered OOS evaluation summary for a single horizon."""
-    h_count = max(1, int(n_horizons_evaluated or protocol.default_horizons_evaluated))
-    alpha_bonf = protocol.alpha_family / h_count
+    """Compute complete pre-registered OOS evaluation summary for a single horizon (v1.0.0 & v1.1.0)."""
+    if protocol.use_candidate_registry:
+        if n_candidates_tried is None or int(n_candidates_tried) < 1:
+            raise ValueError(
+                f"n_candidates_tried (>= 1) is required under protocol v{protocol.protocol_version}; "
+                "load cumulative lineage count from docs/candidate_registry.json."
+            )
+        denom_count = int(n_candidates_tried)
+    else:
+        denom_count = max(1, int(n_candidates_tried or n_horizons_evaluated or protocol.default_horizons_evaluated))
+
+    alpha_bonf = protocol.alpha_family / denom_count
     lm = multiclass_brier_vector(y_true_dir, probs_model)
     lc = multiclass_brier_vector(y_true_dir, probs_climatology)
-    bs = moving_block_bootstrap_bss(
-        lm,
-        lc,
-        bars_ahead=bars_ahead,
-        block_len=max(bars_ahead, protocol.min_block_length),
-        alpha=alpha_bonf,
-        n_boot=protocol.bootstrap_iterations,
-        seed=protocol.bootstrap_seed,
-    )
+    n_boot = int(n_boot_override) if n_boot_override is not None else protocol.bootstrap_iterations
+
+    if protocol.use_acf_block_length or protocol.use_session_median_block_length:
+        base_block = compute_adaptive_block_length(
+            lm - lc,
+            bars_ahead=bars_ahead,
+            median_bars_per_session=median_bars_per_session,
+            min_block_length=protocol.min_block_length,
+            cap_frac=protocol.block_len_cap_frac,
+            use_acf=protocol.use_acf_block_length,
+            use_session_median=protocol.use_session_median_block_length,
+        )
+    else:
+        base_block = max(bars_ahead, protocol.min_block_length)
+
+    block_len_cis: dict[str, dict[str, Any]] = {}
+    all_ci_lows: list[float] = []
+    bs_primary: Optional[dict[str, Any]] = None
+    n_obs = len(lm)
+    for mult in protocol.block_len_multipliers:
+        eff_b = max(1, min(n_obs, int(base_block * mult))) if n_obs > 0 else 1
+        res_b = moving_block_bootstrap_bss(
+            lm,
+            lc,
+            bars_ahead=bars_ahead,
+            block_len=eff_b,
+            alpha=alpha_bonf,
+            n_boot=n_boot,
+            seed=protocol.bootstrap_seed,
+        )
+        block_len_cis[f"{mult}x"] = {
+            "block_len": res_b["block_len"],
+            "bss_ci_low": res_b["bss_ci_low"],
+            "bss_ci_high": res_b["bss_ci_high"],
+        }
+        all_ci_lows.append(float(res_b["bss_ci_low"]))
+        if bs_primary is None:
+            bs_primary = res_b
+
+    assert bs_primary is not None
+    bs = bs_primary
     cls_ece = per_class_ece(y_true_dir, probs_model, n_bins=protocol.n_bins)
     max_cls_ece = max(cls_ece.values()) if cls_ece else 1.0
     nf = non_flat_binary_metrics(
@@ -498,11 +618,15 @@ def evaluate_oos_predictions(
         bss_ci_low=float(bs["bss_ci_low"]),
         fold_bss_values=fold_bss_values,
         protocol=protocol,
+        n_eff=int(bs["n_eff"]),
+        all_block_ci_lows=all_ci_lows,
     )
     return {
+        "protocol_version": protocol.protocol_version,
         "sample_count": int(len(y_true_dir)),
         "n_oos": int(len(y_true_dir)),
         "n_eff": int(bs["n_eff"]),
+        "n_candidates_tried": denom_count,
         "directional_accuracy": round(acc, 6),
         "multiclass_brier_sum": bs["brier_model_sum"],
         "climatology_brier_sum": bs["brier_clim_sum"],
@@ -513,6 +637,7 @@ def evaluate_oos_predictions(
         "bss": bs["bss"],
         "bss_ci_low": bs["bss_ci_low"],
         "bss_ci_high": bs["bss_ci_high"],
+        "block_len_cis": block_len_cis,
         "alpha_bonferroni": round(alpha_bonf, 6),
         "block_len": bs["block_len"],
         "folds_evaluated": len(fold_bss_values),

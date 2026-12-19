@@ -30,7 +30,7 @@ from nifty_fno.models.time_contracts import IST
 
 
 def test_protocol_loads_and_enforces_expanding_walk_forward_purge() -> None:
-    proto = load_eval_protocol()
+    proto = load_eval_protocol(version="1.0.0")
     assert proto.protocol_version == "1.0.0"
     assert proto.min_folds >= 5
     assert proto.min_pooled_oos_samples == 500
@@ -54,7 +54,7 @@ def test_protocol_loads_and_enforces_expanding_walk_forward_purge() -> None:
 
 
 def test_canary_a_block_shuffled_labels_yield_zero_skill() -> None:
-    proto = load_eval_protocol()
+    proto = load_eval_protocol(version="1.0.0")
     rng = np.random.default_rng(123)
     n = 750
     y_true = rng.choice([-1, 0, 1], size=n, p=[0.30, 0.40, 0.30])

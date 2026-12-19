@@ -172,6 +172,8 @@ def build_daily_fno_table(
     work = spot_daily_df.copy()
     if "trade_date" not in work.columns:
         work["trade_date"] = pd.to_datetime(work["event_time"]).dt.tz_convert(IST).dt.date if pd.to_datetime(work["event_time"]).dt.tz is not None else pd.to_datetime(work["event_time"]).dt.date
+    else:
+        work["trade_date"] = pd.to_datetime(work["trade_date"]).dt.date
     work = work.drop_duplicates(subset=["trade_date"]).sort_values("trade_date").reset_index(drop=True)
 
     close = work["close"].astype(float)
@@ -448,6 +450,7 @@ def compare_daily_feature_sets(
                 fold_bss_values=f_bss,
                 protocol=proto,
                 n_horizons_evaluated=len(horizons),
+                n_candidates_tried=len(horizons) * len(feature_sets),
             )
             h_out[set_name] = {
                 "usable_features": len(usable),

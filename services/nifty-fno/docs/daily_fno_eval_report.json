@@ -1,4 +1,14 @@
 {
+  "generated_by": "scripts/run_daily_eval.py",
+  "protocol_version": "1.1.0",
+  "cumulative_daily_candidates": 9,
+  "source_manifest_hashes": {
+    "spot_daily": "a7a6cb40817431b7",
+    "vix_daily": "cd76ffa6f788c713",
+    "sp500_daily": "fe6adc312c887963",
+    "usdinr_daily": "cfb6292e2458beb2",
+    "brent_daily": "6485a3099b8c75cb"
+  },
   "manifest": {
     "schema_version": "daily-fno-v1",
     "date_start": "2021-12-20",
@@ -57,12 +67,12 @@
       "brent_ret_1d": 0.08
     },
     "source_hashes": {
-      "spot_daily": "afebf123203a8b2b",
+      "spot_daily": "31dcf26185fc2066",
       "fo_daily": "EMPTY",
-      "vix_daily": "82e75ad5aa8f9614",
+      "vix_daily": "1ade9691a2dbfa05",
       "fii_dii": "EMPTY",
       "participant_oi": "EMPTY",
-      "global_cues": "4f5c67e679983d90"
+      "global_cues": "0a68bcf43741164d"
     },
     "coverage_notes": [
       "fo_daily_df unavailable \u2014 futures/options microstructure columns remain NaN",
@@ -72,7 +82,7 @@
   },
   "comparison": {
     "schema_version": "daily-fno-v1",
-    "protocol_version": "1.0.0",
+    "protocol_version": "1.1.0",
     "ts_parity_mode": "python_only_return_unavailable_on_ts",
     "horizons": {
       "1d": {
@@ -82,17 +92,17 @@
             "usable_features": 6,
             "n_oos": 1011,
             "bss": -0.137678,
-            "bss_ci_low": -0.17073,
-            "bss_ci_high": -0.103394,
+            "bss_ci_low": -0.174554,
+            "bss_ci_high": -0.099732,
             "skill_verdict": "NO_SKILL",
             "non_flat_accuracy": 0.491366
           },
           "price_plus_fno": {
             "usable_features": 15,
             "n_oos": 1011,
-            "bss": -0.229031,
-            "bss_ci_low": -0.284621,
-            "bss_ci_high": -0.179548,
+            "bss": -0.229003,
+            "bss_ci_low": -0.290583,
+            "bss_ci_high": -0.172939,
             "skill_verdict": "NO_SKILL",
             "non_flat_accuracy": 0.485086
           },
@@ -100,8 +110,8 @@
             "usable_features": 37,
             "n_oos": 1011,
             "bss": -0.180081,
-            "bss_ci_low": -0.228909,
-            "bss_ci_high": -0.136846,
+            "bss_ci_low": -0.231225,
+            "bss_ci_high": -0.130249,
             "skill_verdict": "NO_SKILL",
             "non_flat_accuracy": 0.524333
           }
@@ -115,8 +125,8 @@
             "usable_features": 6,
             "n_oos": 997,
             "bss": -0.187766,
-            "bss_ci_low": -0.2461,
-            "bss_ci_high": -0.128621,
+            "bss_ci_low": -0.248956,
+            "bss_ci_high": -0.113761,
             "skill_verdict": "NO_SKILL",
             "non_flat_accuracy": 0.497453
           },
@@ -124,8 +134,8 @@
             "usable_features": 15,
             "n_oos": 997,
             "bss": -0.322065,
-            "bss_ci_low": -0.410453,
-            "bss_ci_high": -0.226251,
+            "bss_ci_low": -0.451409,
+            "bss_ci_high": -0.19776,
             "skill_verdict": "NO_SKILL",
             "non_flat_accuracy": 0.449915
           },
@@ -133,8 +143,8 @@
             "usable_features": 37,
             "n_oos": 997,
             "bss": -0.259473,
-            "bss_ci_low": -0.351751,
-            "bss_ci_high": -0.175609,
+            "bss_ci_low": -0.399346,
+            "bss_ci_high": -0.140358,
             "skill_verdict": "NO_SKILL",
             "non_flat_accuracy": 0.480475
           }
@@ -148,27 +158,27 @@
             "usable_features": 6,
             "n_oos": 992,
             "bss": -0.222236,
-            "bss_ci_low": -0.293643,
-            "bss_ci_high": -0.156766,
-            "skill_verdict": "NO_SKILL",
+            "bss_ci_low": -0.298497,
+            "bss_ci_high": -0.151567,
+            "skill_verdict": "INSUFFICIENT_SAMPLES",
             "non_flat_accuracy": 0.477178
           },
           "price_plus_fno": {
             "usable_features": 15,
             "n_oos": 992,
             "bss": -0.363585,
-            "bss_ci_low": -0.464582,
-            "bss_ci_high": -0.262409,
-            "skill_verdict": "NO_SKILL",
+            "bss_ci_low": -0.519289,
+            "bss_ci_high": -0.224024,
+            "skill_verdict": "INSUFFICIENT_SAMPLES",
             "non_flat_accuracy": 0.458506
           },
           "price_plus_fno_plus_patterns": {
             "usable_features": 37,
             "n_oos": 992,
             "bss": -0.271686,
-            "bss_ci_low": -0.372869,
-            "bss_ci_high": -0.168733,
-            "skill_verdict": "NO_SKILL",
+            "bss_ci_low": -0.420831,
+            "bss_ci_high": -0.127948,
+            "skill_verdict": "INSUFFICIENT_SAMPLES",
             "non_flat_accuracy": 0.435685
           }
         },

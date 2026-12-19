@@ -320,6 +320,7 @@ class EnsemblePipeline:
             fold_bss_values=fold_bss_values,
             protocol=self.protocol,
             n_horizons_evaluated=n_horizons_evaluated,
+            n_candidates_tried=max(1, n_horizons_evaluated),
         )
 
         val_metrics = compute_calibration_metrics(last_val_oof_y, last_val_oof_p)

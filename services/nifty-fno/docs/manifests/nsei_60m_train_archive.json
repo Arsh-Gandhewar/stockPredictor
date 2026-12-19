@@ -1,0 +1,31 @@
+{
+  "dataset_name": "nsei_60m_train_archive",
+  "relative_path": "services/nifty-fno/data/trained/nsei_60m_train_archive.csv",
+  "source": "yahoo_finance_v8_chart_cached",
+  "symbol": "^NSEI",
+  "interval": "60m",
+  "fetched_at": "2026-12-19T11:22:28.617966+00:00",
+  "rows": 5083,
+  "columns": [
+    "event_time",
+    "known_at",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume"
+  ],
+  "first_timestamp": "2024-01-03 09:15:00+05:30",
+  "last_timestamp": "2026-12-17 14:09:46+05:30",
+  "sha256": "c113621c525474aa616b50e51f6e2abba986ba8a28175214c8038d26310541fb",
+  "schema_version": "ohlcv-ist-v1",
+  "library_versions": {
+    "python": "3.12.10",
+    "numpy": "2.4.2",
+    "pandas": "2.2.3",
+    "scipy": "1.15.2",
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.7.0"
+  },
+  "manifest_hash": "36ec1ed41a02dbe6"
+}

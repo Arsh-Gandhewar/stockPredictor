@@ -24,6 +24,7 @@ from nifty_fno.ml.evaluation import (
     verify_temporal_order,
 )
 from nifty_fno.ml.horizons import compute_session_aware_forward_labels, fit_deadband_threshold
+from nifty_fno.ml.registry import build_dataset_manifest, count_lineage_candidates, write_dataset_manifest
 from nifty_fno.ml.short_term_trainer import SHORT_TERM_FEATURES, SHORT_TERM_SPECS, compute_intraday_short_term_features
 from nifty_fno.ml.targets import evaluate_alternative_targets
 
@@ -112,6 +113,7 @@ def _eval_feature_subset(
         fold_bss_values=fold_bsss,
         protocol=proto,
         n_horizons_evaluated=3,
+        n_candidates_tried=max(1, count_lineage_candidates(SERVICE_ROOT / "docs" / "candidate_registry.json", "intraday_nsei")),
     )
     pa_dir = np.argmax(pa_prob, axis=1) - 1
     flat_mask = ya == 0
@@ -147,8 +149,32 @@ def _eval_feature_subset(
 
 def main() -> None:
     data_dir = SERVICE_ROOT / "data" / "trained"
-    df_15 = pd.read_csv(data_dir / "nsei_15m_train_archive.csv")
-    df_60 = pd.read_csv(data_dir / "nsei_60m_train_archive.csv")
+    manifests_dir = SERVICE_ROOT / "docs" / "manifests"
+    repo_root = SERVICE_ROOT.parents[1]
+    f15 = data_dir / "nsei_15m_train_archive.csv"
+    f60 = data_dir / "nsei_60m_train_archive.csv"
+    m15 = build_dataset_manifest(
+        dataset_name="nsei_15m_train_archive",
+        file_path=f15,
+        source="yahoo_finance_v8_chart_cached",
+        symbol="^NSEI",
+        interval="15m",
+        schema_version="ohlcv-ist-v1",
+        repo_root=repo_root,
+    )
+    m60 = build_dataset_manifest(
+        dataset_name="nsei_60m_train_archive",
+        file_path=f60,
+        source="yahoo_finance_v8_chart_cached",
+        symbol="^NSEI",
+        interval="60m",
+        schema_version="ohlcv-ist-v1",
+        repo_root=repo_root,
+    )
+    write_dataset_manifest(m15, manifests_dir)
+    write_dataset_manifest(m60, manifests_dir)
+    df_15 = pd.read_csv(f15)
+    df_60 = pd.read_csv(f60)
 
     all_cols = list(SHORT_TERM_FEATURES)
     pat_set = set(CHART_PATTERN_FEATURE_NAMES)
