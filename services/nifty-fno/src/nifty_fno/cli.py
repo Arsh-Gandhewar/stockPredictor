@@ -45,6 +45,15 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--output-dir", default="data/trained", help="Output directory for trained JSON bundle")
     p_st.add_argument("--web-artifact", default="", help="Optional Next.js public/src lib artifact JSON path")
 
+    p_lp = sub.add_parser("log-predictions", help="Append current horizon predictions to immutable forward log")
+    p_lp.add_argument("--log-db", default="data/prediction_log.db", help="Path to append-only SQLite prediction log")
+
+    p_ro = sub.add_parser("resolve-outcomes", help="Idempotently resolve completed prediction windows in forward log")
+    p_ro.add_argument("--log-db", default="data/prediction_log.db", help="Path to append-only SQLite prediction log")
+    p_ro.add_argument("--bars-15m", default="data/trained/nsei_15m_train_archive.csv")
+    p_ro.add_argument("--bars-60m", default="data/trained/nsei_60m_train_archive.csv")
+    p_ro.add_argument("--bars-1d", default="data/daily_raw/spot_daily.csv")
+
     args = parser.parse_args(argv)
     settings = get_settings()
     rules = DatedRuleResolver(settings.rules_dir)
@@ -122,6 +131,59 @@ def main(argv: list[str] | None = None) -> int:
             for h, info in bundle["horizons"].items()
         }
         print(json.dumps(summary, indent=2))
+        return 0
+
+    if args.command == "log-predictions":
+        from datetime import timedelta
+        from nifty_fno.ml.horizons import HORIZON_CONFIGS
+        from nifty_fno.service import PlatformOrchestrator
+        from nifty_fno.storage.prediction_log import PredictionLogRecord, PredictionLogStore
+
+        log_store = PredictionLogStore(Path(args.log_db))
+        orch = PlatformOrchestrator(settings)
+        preds, _ = orch.get_predictions_and_signals()
+        logged = 0
+        for p in preds:
+            if not p.get("available"):
+                continue
+            h = p["horizon"]
+            spec = HORIZON_CONFIGS[h]
+            dec = ensure_ist(datetime.fromisoformat(p["decision_time"]))
+            rec = PredictionLogRecord(
+                prediction_id=p["prediction_id"],
+                horizon=h,
+                decision_time=dec,
+                model_version=str(p["model_version"]),
+                artifact_checksum=str(p.get("artifact_checksum") or "none"),
+                feature_hash=str(p.get("feature_hash") or "none"),
+                prob_down=float(p["prob_down"]),
+                prob_sideways=float(p["prob_sideways"]),
+                prob_up=float(p["prob_up"]),
+                skill_verdict=str(p.get("skill_verdict") or "NO_SKILL"),
+                spot=float(p.get("spot") or 0.0),
+                flat_threshold_return=float(p.get("flat_threshold_return") or 0.001),
+                train_clim_down=1.0 / 3.0,
+                train_clim_sideways=1.0 / 3.0,
+                train_clim_up=1.0 / 3.0,
+                resolves_at=dec + timedelta(minutes=max(1, spec.minutes)),
+            )
+            log_store.log_prediction(rec)
+            logged += 1
+        print(json.dumps({"logged": logged, "log_db": args.log_db}, indent=2))
+        return 0
+
+    if args.command == "resolve-outcomes":
+        import pandas as pd
+        from nifty_fno.storage.prediction_log import PredictionLogStore
+
+        log_store = PredictionLogStore(Path(args.log_db))
+        bars_map: dict[str, pd.DataFrame] = {}
+        for iv, path_str in (("15m", args.bars_15m), ("60m", args.bars_60m), ("1d", args.bars_1d)):
+            p_file = Path(path_str)
+            if p_file.exists():
+                bars_map[iv] = pd.read_csv(p_file)
+        counts = log_store.resolve_outcomes(bars_map)
+        print(json.dumps(counts, indent=2))
         return 0
 
     return 1

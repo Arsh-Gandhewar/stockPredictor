@@ -30,6 +30,7 @@ from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.db.session import create_db_engine, init_db
 from nifty_fno.recorder.chain_recorder import OptionChainRecorder
 from nifty_fno.storage.parquet_store import ParquetArchiveStore
+from nifty_fno.storage.prediction_log import PredictionLogStore
 from nifty_fno.loaders.events_loader import load_dated_macro_events
 from nifty_fno.ml import (
     FinancialNewsAnalyzer,
@@ -872,6 +873,7 @@ class PlatformOrchestrator:
 
     def get_model_performance_payload(self) -> dict[str, Any]:
         items: list[dict[str, Any]] = []
+        pred_log = PredictionLogStore(self.settings.parquet_data_dir.parent / "prediction_log.db")
         psi_rsi = compute_feature_drift_psi(
             self._indicators_df["rsi_14"].iloc[:50],
             self._indicators_df["rsi_14"].iloc[50:],
@@ -897,6 +899,7 @@ class PlatformOrchestrator:
                         "suspected_leakage": bool(test_m.get("suspected_leakage", False)),
                         "calibration_degraded": degraded,
                         "feature_importances": st_art.get("feature_importances", {}),
+                        "live_oos": pred_log.compute_live_oos(h),
                     }
                 )
                 continue
@@ -924,6 +927,7 @@ class PlatformOrchestrator:
                     "suspected_leakage": cal.suspected_leakage,
                     "calibration_degraded": degraded,
                     "feature_importances": imps,
+                    "live_oos": pred_log.compute_live_oos(h),
                 }
             )
         return {

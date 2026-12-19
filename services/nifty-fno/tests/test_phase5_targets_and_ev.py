@@ -202,6 +202,8 @@ def test_signal_engine_ev_uses_statutory_charges_only_without_spread_double_coun
         feature_hash="abc",
         skill_verdict="VERIFIED_SKILL",
         barrier_estimate=est,
+        live_oos_n=260,
+        live_oos_bss_ci_low=0.02,
     )
     assert sig.action == "BUY_CE"
     assert sig.expected_value_inr is not None and sig.expected_value_inr > 0
@@ -241,5 +243,7 @@ def test_signal_engine_ev_uses_statutory_charges_only_without_spread_double_coun
         feature_hash="abc",
         skill_verdict="VERIFIED_SKILL",
         barrier_estimate=uncertain,
+        live_oos_n=260,
+        live_oos_bss_ci_low=0.02,
     )
     assert sig_unc.action == "NO_TRADE"

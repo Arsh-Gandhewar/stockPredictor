@@ -108,6 +108,8 @@ class SignalEngine:
         calibration_degraded: bool = False,
         skill_verdict: str = "NO_SKILL",
         barrier_estimate: Optional[BarrierHitEstimate] = None,
+        live_oos_n: Optional[int] = None,
+        live_oos_bss_ci_low: Optional[float] = None,
         is_demo: bool = False,
         lots: int = 1,
     ) -> GeneratedSignal:
@@ -168,6 +170,11 @@ class SignalEngine:
             blockers.append(
                 f"NO_DEMONSTRATED_SKILL: Horizon '{horizon}' skill_verdict='{skill_verdict}' "
                 "(requires VERIFIED_SKILL under pre-registered evaluation protocol)."
+            )
+        if live_oos_n is None or live_oos_n < 250 or live_oos_bss_ci_low is None or live_oos_bss_ci_low <= 0.0:
+            blockers.append(
+                f"LIVE_OOS_GATE_BLOCKED: live_oos n_live={live_oos_n} (requires >=250) "
+                f"and bss_ci_low={live_oos_bss_ci_low} (requires >0.0)."
             )
         if not chain or chain_analytics is None:
             blockers.append("BLOCKED: Option chain snapshot incomplete or empty.")

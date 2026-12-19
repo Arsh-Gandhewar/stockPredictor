@@ -93,6 +93,7 @@ export interface HorizonModelPerfOut {
   suspected_leakage: boolean;
   calibration_degraded: boolean;
   feature_importances: Record<string, number>;
+  live_oos?: 'unavailable' | Record<string, unknown>;
 }
 
 export interface BacktestTradeOut {
@@ -782,6 +783,7 @@ export function runWalkForwardQuantBundle(params: {
       suspected_leakage: metrics.leakage,
       calibration_degraded: metrics.degraded,
       feature_importances: featureImportances,
+      live_oos: 'unavailable',
     });
 
     // Fail-closed contract & signal generator evaluated against LIVE NSE option chain + 2026 charges

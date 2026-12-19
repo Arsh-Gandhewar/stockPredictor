@@ -120,6 +120,8 @@ def test_signal_engine_generates_buy_ce_and_enforces_no_trade_gates(rules: Dated
         feature_hash="abc123",
         skill_verdict="VERIFIED_SKILL",
         barrier_estimate=verified_barrier,
+        live_oos_n=260,
+        live_oos_bss_ci_low=0.02,
     )
     assert sig.action == "BUY_CE"
     assert sig.entry_high == pytest.approx(140.5)
@@ -143,12 +145,12 @@ def test_signal_engine_generates_buy_ce_and_enforces_no_trade_gates(rules: Dated
         source="verified_unit_test_fixture",
     )
     for flag_kw in (
-        {"data_is_stale": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier},
-        {"feed_disconnected": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier},
-        {"calibration_degraded": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier},
-        {"skill_verdict": "NO_SKILL", "barrier_estimate": verified_barrier},
-        {"skill_verdict": "VERIFIED_SKILL", "barrier_estimate": None},
-        {"skill_verdict": "VERIFIED_SKILL", "barrier_estimate": neg_ev_barrier},
+        {"data_is_stale": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier, "live_oos_n": 260, "live_oos_bss_ci_low": 0.02},
+        {"feed_disconnected": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier, "live_oos_n": 260, "live_oos_bss_ci_low": 0.02},
+        {"calibration_degraded": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier, "live_oos_n": 260, "live_oos_bss_ci_low": 0.02},
+        {"skill_verdict": "NO_SKILL", "barrier_estimate": verified_barrier, "live_oos_n": 260, "live_oos_bss_ci_low": 0.02},
+        {"skill_verdict": "VERIFIED_SKILL", "barrier_estimate": None, "live_oos_n": 260, "live_oos_bss_ci_low": 0.02},
+        {"skill_verdict": "VERIFIED_SKILL", "barrier_estimate": neg_ev_barrier, "live_oos_n": 260, "live_oos_bss_ci_low": 0.02},
     ):
         blocked = engine.generate_signal(
             prediction_id="pred-blk",
