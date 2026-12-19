@@ -1,0 +1,179 @@
+{
+  "manifest": {
+    "schema_version": "daily-fno-v1",
+    "date_start": "2021-12-20",
+    "date_end": "2026-12-18",
+    "row_count": 1235,
+    "feature_columns": [
+      "ret_1",
+      "ret_3",
+      "ret_5",
+      "ema_gap_20",
+      "rsi_14_z",
+      "atr_pct",
+      "fut_basis_pct",
+      "fut_oi_chg_pct",
+      "fut_buildup_code",
+      "pcr_oi",
+      "pcr_volume",
+      "max_pain_dist_pct",
+      "vix_level",
+      "vix_pctile_252d",
+      "vix_chg_5d",
+      "fii_net_cr",
+      "dii_net_cr",
+      "fii_idx_fut_ls_ratio",
+      "dte_days",
+      "is_expiry_day",
+      "event_within_48h",
+      "sp500_overnight_ret",
+      "usdinr_ret_1d",
+      "brent_ret_1d"
+    ],
+    "missing_pct_by_col": {
+      "ret_1": 0.08,
+      "ret_3": 0.24,
+      "ret_5": 0.4,
+      "ema_gap_20": 0.0,
+      "rsi_14_z": 0.08,
+      "atr_pct": 0.32,
+      "fut_basis_pct": 100.0,
+      "fut_oi_chg_pct": 100.0,
+      "fut_buildup_code": 100.0,
+      "pcr_oi": 100.0,
+      "pcr_volume": 100.0,
+      "max_pain_dist_pct": 100.0,
+      "vix_level": 0.0,
+      "vix_pctile_252d": 1.54,
+      "vix_chg_5d": 0.4,
+      "fii_net_cr": 100.0,
+      "dii_net_cr": 100.0,
+      "fii_idx_fut_ls_ratio": 100.0,
+      "dte_days": 0.0,
+      "is_expiry_day": 0.0,
+      "event_within_48h": 0.0,
+      "sp500_overnight_ret": 0.08,
+      "usdinr_ret_1d": 0.08,
+      "brent_ret_1d": 0.08
+    },
+    "source_hashes": {
+      "spot_daily": "afebf123203a8b2b",
+      "fo_daily": "EMPTY",
+      "vix_daily": "82e75ad5aa8f9614",
+      "fii_dii": "EMPTY",
+      "participant_oi": "EMPTY",
+      "global_cues": "4f5c67e679983d90"
+    },
+    "coverage_notes": [
+      "fo_daily_df unavailable \u2014 futures/options microstructure columns remain NaN",
+      "fii_dii_df unavailable \u2014 institutional cash flows remain NaN",
+      "participant_oi_df unavailable \u2014 FII index-futures ratio remains NaN"
+    ]
+  },
+  "comparison": {
+    "schema_version": "daily-fno-v1",
+    "protocol_version": "1.0.0",
+    "ts_parity_mode": "python_only_return_unavailable_on_ts",
+    "horizons": {
+      "1d": {
+        "python_only": true,
+        "comparisons": {
+          "price_only": {
+            "usable_features": 6,
+            "n_oos": 1011,
+            "bss": -0.137678,
+            "bss_ci_low": -0.17073,
+            "bss_ci_high": -0.103394,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.491366
+          },
+          "price_plus_fno": {
+            "usable_features": 15,
+            "n_oos": 1011,
+            "bss": -0.229031,
+            "bss_ci_low": -0.284621,
+            "bss_ci_high": -0.179548,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.485086
+          },
+          "price_plus_fno_plus_patterns": {
+            "usable_features": 37,
+            "n_oos": 1011,
+            "bss": -0.180081,
+            "bss_ci_low": -0.228909,
+            "bss_ci_high": -0.136846,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.524333
+          }
+        },
+        "selected_on_walk_forward": "price_only"
+      },
+      "3d": {
+        "python_only": true,
+        "comparisons": {
+          "price_only": {
+            "usable_features": 6,
+            "n_oos": 997,
+            "bss": -0.187766,
+            "bss_ci_low": -0.2461,
+            "bss_ci_high": -0.128621,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.497453
+          },
+          "price_plus_fno": {
+            "usable_features": 15,
+            "n_oos": 997,
+            "bss": -0.322065,
+            "bss_ci_low": -0.410453,
+            "bss_ci_high": -0.226251,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.449915
+          },
+          "price_plus_fno_plus_patterns": {
+            "usable_features": 37,
+            "n_oos": 997,
+            "bss": -0.259473,
+            "bss_ci_low": -0.351751,
+            "bss_ci_high": -0.175609,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.480475
+          }
+        },
+        "selected_on_walk_forward": "price_only"
+      },
+      "7d": {
+        "python_only": true,
+        "comparisons": {
+          "price_only": {
+            "usable_features": 6,
+            "n_oos": 992,
+            "bss": -0.222236,
+            "bss_ci_low": -0.293643,
+            "bss_ci_high": -0.156766,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.477178
+          },
+          "price_plus_fno": {
+            "usable_features": 15,
+            "n_oos": 992,
+            "bss": -0.363585,
+            "bss_ci_low": -0.464582,
+            "bss_ci_high": -0.262409,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.458506
+          },
+          "price_plus_fno_plus_patterns": {
+            "usable_features": 37,
+            "n_oos": 992,
+            "bss": -0.271686,
+            "bss_ci_low": -0.372869,
+            "bss_ci_high": -0.168733,
+            "skill_verdict": "NO_SKILL",
+            "non_flat_accuracy": 0.435685
+          }
+        },
+        "selected_on_walk_forward": "price_only"
+      }
+    }
+  }
+}

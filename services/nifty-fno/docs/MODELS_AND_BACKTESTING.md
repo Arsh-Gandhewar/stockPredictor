@@ -34,3 +34,13 @@
 - **Fail-Closed Signals (`src/nifty_fno/signals/engine.py`):** Refuses to emit `BUY_CE` / `BUY_PE` and returns `NO_TRADE` if quotes are stale, liquidity/OI is below threshold, bid-ask spread exceeds cap, calibration has degraded, or net expected return after dated NSE/SEBI charges (`costs_calculator.py`) is non-positive.
 - **Conservative Replay Backtester (`src/nifty_fno/backtest/engine.py`):** Enters at executable **Ask**, exits at **Bid**, breaks intrabar Stop-Loss vs Target conflicts conservatively in favor of Stop-Loss, applies dated brokerage/STT/exchange/stamp/GST schedules + spread slippage, and reports 95% Wilson confidence intervals plus slices by `horizon`, `regime`, `rule_period`, and `expiry`.
 - **Paper Trading Ledger (`src/nifty_fno/paper/ledger.py`):** Automatically bounds contract lots by Stop-Loss budget AND 3% & 5% gap stress limits (`max_lots = min(lots_by_risk, lots_by_cap, lots_by_3pct_gap, lots_by_5pct_gap)`), enforces daily loss limits, and halts immediately on `kill_switch`.
+
+---
+
+## 5. Phase 3 Daily F&O PIT Dataset (`daily-fno-v1`, Python-Only)
+
+- Built in `src/nifty_fno/ml/daily_fno_dataset.py` with **24 curated features** (`<= 25` cap): 6 price structure, 3 futures microstructure, 3 options-chain microstructure, 3 India VIX, 3 flows/participant OI, 3 calendar (`DTE`, expiry day, macro event within 48h), and 3 overnight global cues (`^GSPC`, `INR=X`, `BZ=F`).
+- Strict PIT timing: decision time is `08:45 IST` on `D+1` after day `D` EOD releases (`18:30–19:00 IST`) and US close; entry is **`OPEN[D+1]`**, label is **`CLOSE[D+k] / OPEN[D+1] - 1`**. No forward-fill beyond 1 trading day (`ffill(limit=1)`); missing entries remain `NaN` with explicit `*_missing` indicator columns.
+- Exported Parquet + JSON manifest (`date_start`, `date_end`, `row_count`, `missing_pct_by_col`, `source_hashes`, `coverage_notes`) to `data/parquet/daily_fno_v1/` and walk-forward comparison to `docs/daily_fno_eval_report.json`.
+- **TS/Vercel parity:** Daily F&O models are marked `python_only: true` (`UNAVAILABLE` on serverless TS when Python backend is unreachable).
+- **2021-12-20 -> 2026-12-18 (1,235 sessions) empirical result:** `price_only`, `price_plus_fno`, and `price_plus_fno_plus_patterns` all scored **`NO_SKILL`** (`BSS < -0.13` across `1d`/`3d`/`7d`; NSE F&O bhavcopy, FII/DII, and participant OI archives were not cached locally, leaving those columns `NaN` until supplied).
