@@ -122,3 +122,29 @@ Source: `services/nifty-fno/docs/ablation_phase5.json` (`scripts/run_phase5_abla
 - **Contract-level option premium & barrier-hit ML model:** Code & fail-closed plumbing are implemented and unit-tested, but `barrier_fitted=False` in runtime because verified historical option-path outcomes are absent.
 - **`1m`, `5m`, `intraday` trained ML models:** Require multi-session historical bar archives beyond local cache; currently return `INSUFFICIENT_DATA` / `NO_TRADE`.
 - **Live broker adapters (Kite / Upstox / Dhan):** Verified with mocked HTTP unit tests only; no live broker credentials were configured or used.
+
+---
+
+## 5. Volatility-Edge Evaluation & India VIX VRP Proxy (Phase 10, R8 — `signal_wiring: NONE`)
+
+> [!IMPORTANT]
+> **`VERIFIED_VOL_SKILL` TRIGGERED (NOT Exported to `apps/web`, NOT Wired to Signals):**  
+> Continuous variance forecasting beats `EWMA(0.94)` and `persistence` on **`mse_log_rv`** across `1d`, `3d`, and `60m` (`5/5` folds positive, `CI4x` lower bound `+0.24` to `+0.59`), and beats `persistence` on **`QLIKE`** across `1d` and `3d`. **However, NO model clears `QLIKE` vs `EWMA(0.94)` across all three block lengths `b/2b/4b`**, and **`India VIX` is a 30-day constant-maturity proxy — NOT traded option IV. Zero option P&L is claimed, and no artifact has been exported to `apps/web`.**
+
+Source: `services/nifty-fno/docs/vol_edge_report.json` (Protocol `v1.1.0`, `vol_nsei` lineage, `n_cand` cumulative up to `32`, `signal_wiring: NONE`).
+
+| Horizon (`n_oos` / `n_eff`) | Candidate | `QLIKE` vs `EWMA(0.94)` Skill (CI `4x`) | `QLIKE` vs `persistence` Skill (CI `4x`) | `MSE log-RV` vs `EWMA(0.94)` Skill (CI `4x`) | `MSE log-RV` vs `persistence` Skill (CI `4x`) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`1d`** (`971` / `971`) | `har_rv` | `+0.0637` (`[-0.252, +0.281]`, `NO_VOL_SKILL`) | `+0.3748` (`[+0.170, +0.516]`, **`VERIFIED_VOL_SKILL`**) | `+0.4882` (`[+0.332, +0.596]`, **`VERIFIED_VOL_SKILL`**) | `+0.3319` (`[+0.255, +0.395]`, **`VERIFIED_VOL_SKILL`**) |
+| **`1d`** (`971` / `971`) | `ridge_log_rv` | `+0.1279` (`[-0.109, +0.327]`, `NO_VOL_SKILL`) | `+0.4177` (`[+0.262, +0.552]`, **`VERIFIED_VOL_SKILL`**) | `+0.4911` (`[+0.335, +0.594]`, **`VERIFIED_VOL_SKILL`**) | `+0.3356` (`[+0.242, +0.428]`, **`VERIFIED_VOL_SKILL`**) |
+| **`3d`** (`966` / `322`) | `har_rv` | `+0.2097` (`[-0.063, +0.482]`, `NO_VOL_SKILL`) | `+0.5391` (`[+0.289, +0.688]`, **`VERIFIED_VOL_SKILL`**) | `+0.5069` (`[+0.277, +0.627]`, **`VERIFIED_VOL_SKILL`**) | `+0.4846` (`[+0.349, +0.580]`, **`VERIFIED_VOL_SKILL`**) |
+| **`3d`** (`966` / `322`) | `ridge_log_rv` | `+0.2440` (`[-0.027, +0.417]`, `NO_VOL_SKILL`) | `+0.5591` (`[+0.420, +0.675]`, **`VERIFIED_VOL_SKILL`**) | `+0.3881` (`[-0.014, +0.608]`, `NO_VOL_SKILL`) | `+0.3604` (`[+0.131, +0.519]`, **`VERIFIED_VOL_SKILL`**) |
+| **`5d`** (`961` / `192`) | `har_rv` / `ridge` | `+0.2275` / `+0.2479` (`INSUFFICIENT_SAMPLES`) | `+0.6430` / `+0.6525` (`INSUFFICIENT_SAMPLES`) | `+0.4951` / `+0.3354` (`INSUFFICIENT_SAMPLES`) | `+0.5498` / `+0.4074` (`INSUFFICIENT_SAMPLES`) |
+| **`60m`** (`3,626` / `3,626`) | `har_rv` | `+0.1166` (`[-0.135, +0.263]`, `NO_VOL_SKILL`) | `+0.0041` (`[-0.333, +0.157]`, `NO_VOL_SKILL`) | `+0.6103` (`[+0.518, +0.686]`, **`VERIFIED_VOL_SKILL`**) | `+0.3382` (`[+0.290, +0.378]`, **`VERIFIED_VOL_SKILL`**) |
+| **`60m`** (`3,626` / `3,626`) | `ridge_log_rv` | `+0.1124` (`[-0.251, +0.299]`, `NO_VOL_SKILL`) | `-0.0007` (`[-0.475, +0.189]`, `NO_VOL_SKILL`) | **`+0.6579`** (`[+0.588, +0.711]`, **`VERIFIED_VOL_SKILL`**) | **`+0.4190`** (`[+0.354, +0.467]`, **`VERIFIED_VOL_SKILL`**) |
+
+*Key Econometric Caveats:*
+1. `exp(E[log(RV)])` optimizes `MSE log-RV` (geometric mean), whereas `QLIKE` penalizes under-predicting variance spikes (Jensen's inequality) — explaining why `QLIKE` vs `EWMA(0.94)` fails to clear `0` even with large `MSE log-RV` skill.
+2. Daily `GARCH(1,1)` / `EGARCH(1,1)` fit once per fold underperformed rolling `EWMA(0.94)` (`-0.14` to `-5.20` skill) except `3d` `egarch_11` `qlike_vs_persistence` (`+0.3317`).
+3. **VRP Proxy (`(VIX/100)^2 * k/252 - GK_RV_fwd`):** positive `91.86%` (`1d`), `94.51%` (`3d`), `95.21%` (`5d`). `sign_accuracy_of_vix_minus_forecast` (`91.56%`, `94.10%`, `93.03%`) is **slightly below** the trivial always-positive baseline. Part of the gap reflects intraday Garman-Klass omitting overnight close-to-open gaps. `oos_r2_vs_zero_vrp` = `0.2329` (`1d`), `0.3813` (`3d`), `0.4769` (`5d`).
+
