@@ -46,17 +46,13 @@ def _make_noise_df(n: int = 120, seed: int = 7) -> pd.DataFrame:
             "high": closes + np.abs(rng.normal(8.0, 3.0, size=n)),
             "low": closes - np.abs(rng.normal(8.0, 3.0, size=n)),
             "close": closes,
+            "volume": np.zeros(n),
             "f1": rng.normal(0.0, 1.0, size=n),
             "f2": rng.normal(0.0, 1.0, size=n),
         }
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D1: EnsemblePipeline and short_term_trainer promote models fit on pure noise without positive BSS vs climatology",
-)
 def test_regression_d1_weak_promotion_gate_on_noise() -> None:
     df = _make_noise_df(n=140, seed=7)
     res = EnsemblePipeline(horizon="15m").fit_and_evaluate(
@@ -76,11 +72,6 @@ def test_regression_d1_weak_promotion_gate_on_noise() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D2: EnsemblePipeline evaluates single split with purge=2 ignoring HORIZON_CONFIGS[30m].purge_bars",
-)
 def test_regression_d2_chronological_multi_fold_and_horizon_purge() -> None:
     df = _make_noise_df(n=160, seed=11)
     res = EnsemblePipeline(horizon="30m").fit_and_evaluate(

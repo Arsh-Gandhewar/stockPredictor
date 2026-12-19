@@ -1,5 +1,21 @@
 """AI & ML forecasting package: Models A-G across 9 independent horizons + MLflow registry."""
 
+from nifty_fno.ml.evaluation import (
+    EvalProtocol,
+    ModelMetadata,
+    TemporalLeakageError,
+    check_feature_leakage_canary,
+    climatology_probs,
+    evaluate_oos_predictions,
+    evaluate_promotion_decision,
+    expanding_walk_forward_folds,
+    load_eval_protocol,
+    moving_block_bootstrap_bss,
+    multiclass_brier_sum,
+    non_flat_binary_metrics,
+    per_class_ece,
+    verify_temporal_order,
+)
 from nifty_fno.ml.horizons import (
     HORIZON_CONFIGS,
     HORIZONS,

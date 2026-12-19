@@ -9,6 +9,8 @@ import pandas as pd
 from sklearn.cluster import KMeans
 
 
+from nifty_fno.ml.evaluation import ModelMetadata
+
 RegimeLabel = Literal[
     "BULLISH_TRENDING",
     "BEARISH_TRENDING",
@@ -50,6 +52,8 @@ class MarketRegimeClassifier:
         self.fitted = False
         self.vol_q25 = 0.005
         self.vol_q75 = 0.015
+        self._fit_sample_count: int = 0
+        self._training_period: Optional[str] = None
 
     def _extract_X(self, df: pd.DataFrame) -> np.ndarray:
         cols = [c for c in self.REGIME_FEATURES if c in df.columns]
@@ -61,6 +65,9 @@ class MarketRegimeClassifier:
         X = self._extract_X(train_df)
         if len(X) < max(20, self.n_states * 4):
             return self
+        self._fit_sample_count = int(len(train_df))
+        if "event_time" in train_df.columns and len(train_df) > 0:
+            self._training_period = f"{train_df['event_time'].iloc[0]} -> {train_df['event_time'].iloc[-1]}"
         if "atr_pct" in train_df.columns:
             atr = pd.to_numeric(train_df["atr_pct"], errors="coerce").dropna()
             if len(atr) >= 10:
@@ -127,3 +134,20 @@ class MarketRegimeClassifier:
             volatility_quantile=round(vol_q, 4),
             trend_score=round(mtf_val, 4),
         )
+
+    def get_metadata(self) -> dict[str, object]:
+        return ModelMetadata(
+            model_name="MarketRegimeClassifier",
+            training_status="FITTED" if self.fitted else "UNFITTED",
+            sample_count=self._fit_sample_count,
+            training_period=self._training_period,
+            feature_schema_version="regime-hmm-kmeans-v1",
+            model_version="hmm-kmeans-lgbm-regime-v1" if self.fitted else None,
+            calibration_status="UNVERIFIED",
+            using_fallback=not self.fitted,
+            notes=(
+                "HMM/KMeans/LGBM regime classifier unfitted; using rule-based volatility/trend thresholds."
+                if not self.fitted
+                else None
+            ),
+        ).to_dict()

@@ -1,0 +1,33 @@
+# Pre-registered Evaluation Protocol for QuantX NIFTY 50 F&O Models
+# Changes require explicit reviewer approval before retraining/promotion.
+protocol_version: "1.0.0"
+
+walk_forward:
+  min_folds: 5
+  val_frac_of_dev_fold: 0.25
+  holdout_frac: 0.15
+  min_purge_offset: 1  # purge_gap >= bars_ahead + min_purge_offset
+  min_embargo_bars: 1
+
+significance:
+  min_pooled_oos_samples: 500
+  alpha_family: 0.05
+  default_horizons_evaluated: 3  # 15m, 30m, 60m short-term bundle (Bonferroni: 0.05 / 3)
+  bootstrap_iterations: 1000
+  bootstrap_seed: 42
+  min_block_length: 5  # effective block length = max(bars_ahead, min_block_length)
+  require_majority_positive_folds: true
+
+calibration:
+  n_bins: 8
+  max_ece_per_class: 0.12
+  brier_degradation_vs_climatology_limit: 0.0  # must not underperform climatology
+  legacy_brier_mean_limit: 0.30
+  legacy_ece_limit: 0.15
+  leakage_warning_accuracy: 0.60  # warning smell test (demoted from hard sole gate)
+  canary_corr_threshold: 0.65
+  canary_single_feature_bss_threshold: 0.35
+
+deadband:
+  train_abs_return_quantile: 0.34
+  min_floor_return: 0.0001

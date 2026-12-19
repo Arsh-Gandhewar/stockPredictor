@@ -7,6 +7,9 @@ import numpy as np
 import pandas as pd
 
 
+from nifty_fno.ml.evaluation import ModelMetadata
+
+
 @dataclass(frozen=True)
 class OptionPremiumForecast:
     current_premium: float
@@ -37,6 +40,8 @@ class OptionPremiumPredictor:
             n_estimators=60, max_depth=3, learning_rate=0.05, random_state=random_state, verbose=-1
         )
         self.fitted = False
+        self._fit_sample_count: int = 0
+        self._training_period: Optional[str] = None
 
     @staticmethod
     def _greek_taylor_estimate(
@@ -65,6 +70,9 @@ class OptionPremiumPredictor:
             y = train_df["target_option_return"].astype(float).to_numpy()
             self.reg.fit(X, y)
             self.fitted = True
+            self._fit_sample_count = int(len(train_df))
+            if "event_time" in train_df.columns and len(train_df) > 0:
+                self._training_period = f"{train_df['event_time'].iloc[0]} -> {train_df['event_time'].iloc[-1]}"
         return self
 
     def predict(
@@ -129,3 +137,20 @@ class OptionPremiumPredictor:
             upper_uncertainty_premium=round(high_px, 2),
             model_used=used,
         )
+
+    def get_metadata(self) -> dict[str, object]:
+        return ModelMetadata(
+            model_name="OptionPremiumPredictor",
+            training_status="FITTED" if self.fitted else "HEURISTIC_FALLBACK",
+            sample_count=self._fit_sample_count,
+            training_period=self._training_period,
+            feature_schema_version="option-premium-v1",
+            model_version="lgbm-plus-greek-taylor-v1" if self.fitted else None,
+            calibration_status="UNVERIFIED",
+            using_fallback=not self.fitted,
+            notes=(
+                "Residual ML regressor not fitted; using pure Taylor-Greek anchor only."
+                if not self.fitted
+                else None
+            ),
+        ).to_dict()

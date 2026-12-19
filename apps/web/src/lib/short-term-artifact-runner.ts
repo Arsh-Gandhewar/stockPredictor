@@ -44,7 +44,23 @@ interface HorizonArtifactJson {
   rng_trees: TreeNode[];
   feature_importances: Record<string, number>;
   promoted: boolean;
+  status?: 'PROMOTED' | 'REJECTED' | 'DEGRADED' | 'INSUFFICIENT_EVIDENCE';
+  skill_verdict?: 'VERIFIED_SKILL' | 'NO_SKILL' | 'INSUFFICIENT_SAMPLES';
   promotion_reason: string;
+  evaluation_protocol_version?: string;
+  bss?: number;
+  bss_ci_low?: number;
+  bss_ci_high?: number;
+  n_oos?: number;
+  n_eff?: number;
+  folds_evaluated?: number;
+  n_candidates_tried?: number;
+  artifact_checksum?: string;
+  warnings?: string[];
+  fit_window?: Record<string, unknown>;
+  holdout_evaluations?: Array<Record<string, unknown>>;
+  non_flat_metrics?: Record<string, unknown>;
+  per_class_ece?: Record<string, number>;
   trained_at_ist: string;
   data_window: {
     bars_total: number;
@@ -60,6 +76,8 @@ interface HorizonArtifactJson {
     validation: CalMetricsJson;
     test: CalMetricsJson;
     holdout: CalMetricsJson;
+    oos_evaluation?: Record<string, unknown>;
+    benchmarks?: Record<string, CalMetricsJson>;
   };
 }
 

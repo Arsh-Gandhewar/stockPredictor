@@ -11,6 +11,8 @@ from sklearn.preprocessing import StandardScaler
 import xgboost as xgb
 
 
+from nifty_fno.ml.evaluation import ModelMetadata
+
 DirectionModelKind = Literal["logistic_regression", "random_forest", "xgboost", "lightgbm"]
 CLASS_ORDER = (-1, 0, 1)  # down, sideways, up
 
@@ -80,6 +82,8 @@ class DirectionPredictor:
         )
         self._class_map: dict[int, int] = {-1: 0, 0: 1, 1: 2}
         self._present_classes: list[int] = list(CLASS_ORDER)
+        self._fit_sample_count: int = 0
+        self._training_period: Optional[str] = None
 
     def _prepare_matrix(self, df: pd.DataFrame, fit: bool = False) -> np.ndarray:
         if not self.feature_cols:
@@ -132,6 +136,9 @@ class DirectionPredictor:
         self.clf.fit(X, y_encoded)  # type: ignore[attr-defined]
         self.ret_reg.fit(X, y_ret)
         self.rng_reg.fit(X, np.maximum(y_rng, 1e-5))
+        self._fit_sample_count = int(len(train_df))
+        if "event_time" in train_df.columns and len(train_df) > 0:
+            self._training_period = f"{train_df['event_time'].iloc[0]} -> {train_df['event_time'].iloc[-1]}"
         return self
 
     def predict_proba_ordered(self, df: pd.DataFrame) -> np.ndarray:
@@ -186,3 +193,17 @@ class DirectionPredictor:
             reverse=True,
         )
         return {k: round(v, 5) for k, v in ranked[:12]}
+
+    def get_metadata(self) -> dict[str, object]:
+        is_fitted = self.clf is not None
+        return ModelMetadata(
+            model_name=f"DirectionPredictor[{self.horizon}:{self.model_kind}]",
+            training_status="FITTED" if is_fitted else "UNFITTED",
+            sample_count=self._fit_sample_count,
+            training_period=self._training_period,
+            feature_schema_version="direction-base-v1",
+            model_version=f"{self.horizon}-{self.model_kind}" if is_fitted else None,
+            calibration_status="UNVERIFIED",
+            using_fallback=not is_fitted,
+            notes="Base classifier unfitted." if not is_fitted else None,
+        ).to_dict()

@@ -10,6 +10,9 @@ import pandas as pd
 import statsmodels.api as sm
 
 
+from nifty_fno.ml.evaluation import ModelMetadata
+
+
 @dataclass(frozen=True)
 class VolatilityForecast:
     garch_annual_vol: float
@@ -41,12 +44,17 @@ class VolatilityForecaster:
         )
         self.quantiles_fitted = False
         self.feature_cols: list[str] = []
+        self._fit_sample_count: int = 0
+        self._training_period: Optional[str] = None
 
     def fit(self, df: pd.DataFrame) -> "VolatilityForecaster":
-        """Fit HAR-RV and LightGBM Quantile models strictly on training slice."""
+        """Fit HAR-RV and LightGBM Quantile models causally on training slice (zero bfill lookahead)."""
+        self._fit_sample_count = int(len(df))
+        if "event_time" in df.columns and len(df) > 0:
+            self._training_period = f"{df['event_time'].iloc[0]} -> {df['event_time'].iloc[-1]}"
         rv_col = "rv_garman_klass" if "rv_garman_klass" in df.columns else "rv_cc"
         if rv_col in df.columns and len(df) >= 30:
-            rv = pd.to_numeric(df[rv_col], errors="coerce").bfill().ffill().fillna(0.14)
+            rv = pd.to_numeric(df[rv_col], errors="coerce").ffill()
             har_df = pd.DataFrame(
                 {
                     "y": rv.shift(-1),
@@ -155,3 +163,21 @@ class VolatilityForecaster:
             vol_regime_signal=sig,  # type: ignore[arg-type]
             tail_move_probability=round(tail_prob, 4),
         )
+
+    def get_metadata(self) -> dict[str, object]:
+        fitted_any = self.har_params is not None or self.quantiles_fitted
+        return ModelMetadata(
+            model_name="VolatilityForecaster",
+            training_status="FITTED" if fitted_any else "UNFITTED",
+            sample_count=self._fit_sample_count,
+            training_period=self._training_period,
+            feature_schema_version="vol-har-garch-v1",
+            model_version="har-garch-egarch-lgbmq-v1" if fitted_any else None,
+            calibration_status="UNVERIFIED" if not fitted_any else "RANGE_ONLY_NO_SKILL_GATE",
+            using_fallback=not (self.har_params is not None and self.quantiles_fitted),
+            notes=(
+                "HAR-RV/Quantiles not fitted; using GARCH/EGARCH/sample-std heuristic fallback."
+                if not fitted_any
+                else "Fitted causally without bfill."
+            ),
+        ).to_dict()

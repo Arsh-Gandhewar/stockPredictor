@@ -21,6 +21,18 @@ from sklearn.preprocessing import StandardScaler
 import xgboost as xgb
 
 from nifty_fno.analytics.chart_patterns import CHART_PATTERN_FEATURE_NAMES, compute_chart_pattern_features
+from nifty_fno.ml.evaluation import (
+    EvalProtocol,
+    check_feature_leakage_canary,
+    climatology_probs,
+    compute_artifact_checksum,
+    evaluate_oos_predictions,
+    evaluate_promotion_decision,
+    expanding_walk_forward_folds,
+    load_eval_protocol,
+    multiclass_brier_sum,
+    verify_temporal_order,
+)
 from nifty_fno.ml.model_direction import BaselineRepeatYesterday, NoTradeBaseline
 from nifty_fno.ml.model_ensemble import CalibrationMetrics, compute_calibration_metrics
 from nifty_fno.models.time_contracts import IST, ensure_ist
@@ -286,77 +298,26 @@ def _metrics_dict(m: CalibrationMetrics) -> dict[str, Any]:
     }
 
 
-def train_short_term_horizon(
-    df: pd.DataFrame,
+def _fit_short_term_models(
+    train_df: pd.DataFrame,
+    val_df: pd.DataFrame,
     *,
-    horizon: ShortTermHorizon,
-    mlflow_tracking_uri: Optional[str] = None,
-    leakage_accuracy_limit: float = 0.60,
-) -> dict[str, Any]:
-    """
-    Chronologically train, benchmark, stack, isotonically calibrate, and export a single
-    short-term horizon (15m, 30m, or 60m) with zero lookahead leakage.
-    """
-    spec = SHORT_TERM_SPECS[horizon]
-    k = int(spec["bars_ahead"])
-    ann_periods = float(spec["annual_periods"])
-
-    feat_df = compute_intraday_short_term_features(df, annual_periods=ann_periods)
-    close = feat_df["close"].astype(float)
-    fut_close = close.shift(-k)
-    fwd_ret = (fut_close / close) - 1.0
-    fwd_high = feat_df["high"].astype(float).rolling(k).max().shift(-k)
-    fwd_low = feat_df["low"].astype(float).rolling(k).min().shift(-k)
-    fwd_rng = (fwd_high - fwd_low) / np.maximum(close, 1e-6)
-
-    feat_df["fwd_ret"] = fwd_ret
-    feat_df["fwd_rng"] = fwd_rng
-    # Drop warmup (first 26 bars) & trailing unlabeled horizon bars
-    labeled = feat_df.iloc[26:].dropna(subset=["fwd_ret", "fwd_rng", *SHORT_TERM_FEATURES]).reset_index(drop=True)
-    n = len(labeled)
-    if n < 120:
-        raise ValueError(f"Need at least 120 labeled bars for {horizon}, got {n}")
-
-    # Strict chronological split with purge & embargo gaps (holdout strictly quarantined)
-    purge = k + 2
-    train_end = int(n * 0.55)
-    val_start = train_end + purge
-    val_end = int(n * 0.75)
-    test_start = val_end + purge
-    test_end = int(n * 0.88)
-    hold_start = test_end + purge
-
-    train_df = labeled.iloc[:train_end].copy()
-    val_df = labeled.iloc[val_start:val_end].copy()
-    test_df = labeled.iloc[test_start:test_end].copy()
-    hold_df = labeled.iloc[hold_start:].copy()
-
-    # Zero-leakage balanced deadband quantile fitted strictly on train forward returns
-    flat_thresh = max(0.0004, float(np.quantile(np.abs(train_df["fwd_ret"].to_numpy()), 0.34)))
-
-    def _encode_dir(s: pd.Series) -> np.ndarray:
+    flat_thresh: float,
+    purge: int,
+    feature_cols: tuple[str, ...],
+) -> tuple[StandardScaler, LogisticRegression, lgb.LGBMClassifier, LogisticRegression, list[list[list[float]]], lgb.LGBMRegressor, lgb.LGBMRegressor, np.ndarray]:
+    """Fit base models on train_df and strictly chronological stacking + isotonic calibrators on val_df."""
+    def _encode_cls(s: pd.Series) -> np.ndarray:
         vals = s.to_numpy(dtype=float)
-        return np.where(vals > flat_thresh, 1, np.where(vals < -flat_thresh, -1, 0))
+        return np.where(vals > flat_thresh, 2, np.where(vals < -flat_thresh, 0, 1)).astype(int)
 
-    y_train_dir = _encode_dir(train_df["fwd_ret"])
-    y_val_dir = _encode_dir(val_df["fwd_ret"])
-    y_test_dir = _encode_dir(test_df["fwd_ret"])
-    y_hold_dir = _encode_dir(hold_df["fwd_ret"])
-
-    def _to_cls(arr: np.ndarray) -> np.ndarray:
-        return np.where(arr > 0, 2, np.where(arr < 0, 0, 1)).astype(int)
-
-    y_train_cls = _to_cls(y_train_dir)
-    y_val_cls = _to_cls(y_val_dir)
+    y_train_cls = _encode_cls(train_df["fwd_ret"])
+    y_val_cls = _encode_cls(val_df["fwd_ret"])
 
     scaler = StandardScaler()
-    X_train_raw = train_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)
-    X_train = np.clip(scaler.fit_transform(X_train_raw), -5.0, 5.0)
-    X_val = np.clip(scaler.transform(val_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
-    X_test = np.clip(scaler.transform(test_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
-    X_hold = np.clip(scaler.transform(hold_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
+    X_train = np.clip(scaler.fit_transform(train_df[list(feature_cols)].to_numpy(dtype=float)), -5.0, 5.0)
+    X_val = np.clip(scaler.transform(val_df[list(feature_cols)].to_numpy(dtype=float)), -5.0, 5.0)
 
-    # Base models (compact depth + L2/colsample regularization across 36 features)
     min_leaf = max(14, len(train_df) // 40)
     lr_clf = LogisticRegression(C=0.25, max_iter=600, random_state=42).fit(X_train, y_train_cls)
     lgb_clf = lgb.LGBMClassifier(
@@ -372,50 +333,49 @@ def train_short_term_horizon(
         verbose=-1,
     ).fit(X_train, y_train_cls)
 
-    # Additional benchmark comparators (RF & XGBoost) evaluated strictly on unseen test
-    rf_clf = RandomForestClassifier(n_estimators=60, max_depth=4, min_samples_leaf=min_leaf, random_state=42).fit(X_train, y_train_cls)
-    xgb_clf = xgb.XGBClassifier(
-        n_estimators=50,
-        max_depth=3,
-        learning_rate=0.05,
-        subsample=0.85,
-        colsample_bytree=0.85,
-        reg_lambda=2.0,
-        eval_metric="mlogloss",
-        random_state=42,
-    ).fit(X_train, y_train_cls)
+    p_lr_val = lr_clf.predict_proba(X_val)
+    p_lgb_val = lgb_clf.predict_proba(X_val)
+    val_meta_X = np.hstack([p_lr_val, p_lgb_val])
+    val_stacked_oof = 0.5 * p_lr_val + 0.5 * p_lgb_val
 
-    # Chronological out-of-fold meta predictions across validation folds (prevents meta-overfit)
-    val_meta_X = np.hstack([lr_clf.predict_proba(X_val), lgb_clf.predict_proba(X_val)])
-    val_stacked_oof = np.zeros((len(X_val), 3), dtype=float)
-    n_folds = 3
-    fold_bounds = np.linspace(0, len(X_val), n_folds + 1, dtype=int)
-    for f_idx in range(n_folds):
-        s, e = fold_bounds[f_idx], fold_bounds[f_idx + 1]
-        tr_mask = np.ones(len(X_val), dtype=bool)
-        tr_mask[s:e] = False
-        if np.sum(tr_mask) >= 12 and len(np.unique(y_val_cls[tr_mask])) == 3:
-            fold_meta = LogisticRegression(C=0.4, max_iter=300, random_state=42).fit(val_meta_X[tr_mask], y_val_cls[tr_mask])
-            val_stacked_oof[s:e] = fold_meta.predict_proba(val_meta_X[s:e])
-        else:
-            val_stacked_oof[s:e] = 0.5 * lr_clf.predict_proba(X_val[s:e]) + 0.5 * lgb_clf.predict_proba(X_val[s:e])
+    # Strictly chronological internal OOF blocks inside val_df (never peek at future val rows)
+    n_val = len(val_df)
+    if n_val >= max(24, purge * 3 + 12):
+        bounds = np.linspace(0, n_val, 4, dtype=int)
+        for b_idx in (1, 2):
+            s, e = int(bounds[b_idx]), int(bounds[b_idx + 1])
+            tr_end = max(0, s - purge)
+            if tr_end >= 12 and len(np.unique(y_val_cls[:tr_end])) == 3:
+                fold_meta = LogisticRegression(C=0.4, max_iter=300, random_state=42).fit(
+                    val_meta_X[:tr_end], y_val_cls[:tr_end]
+                )
+                val_stacked_oof[s:e] = fold_meta.predict_proba(val_meta_X[s:e])
 
-    meta_clf = LogisticRegression(C=0.4, max_iter=300, random_state=42).fit(val_meta_X, y_val_cls)
+    meta_clf = LogisticRegression(C=0.4, max_iter=300, random_state=42)
+    if len(np.unique(y_val_cls)) >= 2:
+        meta_clf.fit(val_meta_X, y_val_cls)
+    else:
+        meta_clf.coef_ = np.zeros((3, val_meta_X.shape[1]), dtype=float)
+        meta_clf.intercept_ = np.zeros(3, dtype=float)
 
-    # Fit per-class Isotonic calibrators cleanly on out-of-fold stacked validation probabilities
+    # Fit per-class isotonic calibrators strictly on chronological OOF validation probabilities
     isotonic_knots: list[list[list[float]]] = []
     for c in range(3):
-        iso = IsotonicRegression(y_min=0.04, y_max=0.92, out_of_bounds="clip").fit(
-            val_stacked_oof[:, c], (y_val_cls == c).astype(float)
-        )
-        xs = np.asarray(iso.X_thresholds_, dtype=float)
-        ys = np.asarray(iso.y_thresholds_, dtype=float)
+        y_bin = (y_val_cls == c).astype(float)
+        if len(y_bin) >= 2 and len(np.unique(y_bin)) >= 2:
+            iso = IsotonicRegression(y_min=0.04, y_max=0.92, out_of_bounds="clip").fit(
+                val_stacked_oof[:, c], y_bin
+            )
+            xs = np.asarray(iso.X_thresholds_, dtype=float)
+            ys = np.asarray(iso.y_thresholds_, dtype=float)
+        else:
+            xs = np.array([0.05, 0.95])
+            ys = np.array([float(y_bin.mean()), float(y_bin.mean())])
         if len(xs) < 2:
             xs = np.array([0.05, 0.95])
             ys = np.array([0.05, 0.95])
         isotonic_knots.append([[round(float(x), 6), round(float(y), 6)] for x, y in zip(xs, ys)])
 
-    # Compact range and expected return regressors
     ret_reg = lgb.LGBMRegressor(
         n_estimators=20, max_depth=3, num_leaves=7, learning_rate=0.05, min_child_samples=min_leaf, reg_lambda=2.0, random_state=42, verbose=-1
     ).fit(X_train, train_df["fwd_ret"].to_numpy(dtype=float))
@@ -423,7 +383,26 @@ def train_short_term_horizon(
         n_estimators=20, max_depth=3, num_leaves=7, learning_rate=0.05, min_child_samples=min_leaf, reg_lambda=2.0, random_state=42, verbose=-1
     ).fit(X_train, train_df["fwd_rng"].to_numpy(dtype=float))
 
-    # Build portable JSON artifact & verify exact numerical parity on test vectors
+    return scaler, lr_clf, lgb_clf, meta_clf, isotonic_knots, ret_reg, rng_reg, val_stacked_oof
+
+
+def _pack_artifact_weights(
+    *,
+    horizon: ShortTermHorizon,
+    version: str,
+    spec: dict[str, Any],
+    bars_ahead: int,
+    ann_periods: float,
+    flat_thresh: float,
+    feature_cols: tuple[str, ...],
+    scaler: StandardScaler,
+    lr_clf: LogisticRegression,
+    lgb_clf: lgb.LGBMClassifier,
+    meta_clf: LogisticRegression,
+    isotonic_knots: list[list[list[float]]],
+    ret_reg: lgb.LGBMRegressor,
+    rng_reg: lgb.LGBMRegressor,
+) -> dict[str, Any]:
     lgb_dump = lgb_clf.booster_.dump_model()
     ret_dump = ret_reg.booster_.dump_model()
     rng_dump = rng_reg.booster_.dump_model()
@@ -431,19 +410,29 @@ def train_short_term_horizon(
     raw_imp = lgb_clf.feature_importances_.astype(float) + np.sum(np.abs(lr_clf.coef_), axis=0) * 8.0
     imp_sum = float(np.sum(raw_imp)) or 1.0
     feat_importances = {
-        name: round(float(val / imp_sum), 4) for name, val in zip(SHORT_TERM_FEATURES, raw_imp)
+        name: round(float(val / imp_sum), 4) for name, val in zip(feature_cols, raw_imp)
     }
 
-    version = f"{horizon}-lgbm-logreg-iso-{datetime.now(tz=IST).strftime('%Y%m%d%H%M')}"
-    artifact: dict[str, Any] = {
+    # Ensure meta_logreg always exports 3 rows aligned to [DOWN, SIDEWAYS, UP]
+    meta_coef = np.zeros((3, 6), dtype=float)
+    meta_int = np.zeros(3, dtype=float)
+    if hasattr(meta_clf, "classes_"):
+        for r_i, cls_id in enumerate(meta_clf.classes_):
+            meta_coef[int(cls_id)] = meta_clf.coef_[r_i]
+            meta_int[int(cls_id)] = meta_clf.intercept_[r_i]
+    else:
+        meta_coef = meta_clf.coef_
+        meta_int = meta_clf.intercept_
+
+    return {
         "horizon": horizon,
         "model_version": version,
         "holding_label": spec["holding_label"],
         "bar_interval": spec["bar_interval"],
-        "bars_ahead": k,
+        "bars_ahead": bars_ahead,
         "annual_periods": ann_periods,
         "flat_threshold_return": round(flat_thresh, 6),
-        "feature_names": list(SHORT_TERM_FEATURES),
+        "feature_names": list(feature_cols),
         "feature_schema_hash": SHORT_TERM_SCHEMA_HASH,
         "scaler_mean": [round(float(x), 8) for x in scaler.mean_],
         "scaler_std": [round(float(x), 8) for x in scaler.scale_],
@@ -453,8 +442,8 @@ def train_short_term_horizon(
         },
         "lgbm_trees": [_compact_lgbm_tree(t["tree_structure"]) for t in lgb_dump["tree_info"]],
         "meta_logreg": {
-            "coef": [[round(float(v), 8) for v in row] for row in meta_clf.coef_],
-            "intercept": [round(float(v), 8) for v in meta_clf.intercept_],
+            "coef": [[round(float(v), 8) for v in row] for row in meta_coef],
+            "intercept": [round(float(v), 8) for v in meta_int],
         },
         "isotonic_knots": isotonic_knots,
         "ret_trees": [_compact_lgbm_tree(t["tree_structure"]) for t in ret_dump["tree_info"]],
@@ -462,52 +451,279 @@ def train_short_term_horizon(
         "feature_importances": feat_importances,
     }
 
-    # Evaluate using the exact exported artifact functions (single source of truth!)
-    val_probs, _, _ = predict_from_horizon_artifact(artifact, val_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float))
-    test_probs, _, _ = predict_from_horizon_artifact(artifact, test_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float))
-    hold_probs, _, _ = predict_from_horizon_artifact(artifact, hold_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float))
 
-    val_m = compute_calibration_metrics(y_val_dir, val_probs, brier_degradation_limit=0.30, ece_degradation_limit=0.15, leakage_accuracy_limit=leakage_accuracy_limit)
-    test_m = compute_calibration_metrics(y_test_dir, test_probs, brier_degradation_limit=0.30, ece_degradation_limit=0.15, leakage_accuracy_limit=leakage_accuracy_limit)
-    hold_m = compute_calibration_metrics(y_hold_dir, hold_probs, brier_degradation_limit=0.30, ece_degradation_limit=0.15, leakage_accuracy_limit=leakage_accuracy_limit)
+def train_short_term_horizon(
+    df: pd.DataFrame,
+    *,
+    horizon: ShortTermHorizon,
+    mlflow_tracking_uri: Optional[str] = None,
+    leakage_accuracy_limit: float = 0.60,
+    protocol: Optional[EvalProtocol] = None,
+    n_horizons_evaluated: int = 3,
+    n_candidates_tried: int = 1,
+) -> dict[str, Any]:
+    """
+    Chronologically evaluate via expanding-window purged walk-forward (>=5 folds),
+    compare against train-fold climatology with paired moving-block bootstrap BSS CI,
+    evaluate quarantined holdout once, then refit deployment weights on all labeled
+    bars up to the latest bar while keeping stored `metrics` strictly pre-refit OOS.
+    """
+    proto = protocol or load_eval_protocol()
+    spec = SHORT_TERM_SPECS[horizon]
+    k = int(spec["bars_ahead"])
+    ann_periods = float(spec["annual_periods"])
 
-    uniform_probs = np.full((len(test_df), 3), 1.0 / 3.0, dtype=float)
-    base_uniform = compute_calibration_metrics(y_test_dir, uniform_probs, brier_degradation_limit=0.30, ece_degradation_limit=0.15, leakage_accuracy_limit=leakage_accuracy_limit)
+    feat_df = compute_intraday_short_term_features(df, annual_periods=ann_periods)
+    close = feat_df["close"].astype(float)
+    fut_close = close.shift(-k)
+    fwd_ret = (fut_close / close) - 1.0
+    fwd_high = feat_df["high"].astype(float).rolling(k).max().shift(-k)
+    fwd_low = feat_df["low"].astype(float).rolling(k).min().shift(-k)
+    fwd_rng = (fwd_high - fwd_low) / np.maximum(close, 1e-6)
 
-    # Note NoTradeBaseline on balanced labels vs persistence RepeatYesterday vs individual models
-    base_no_trade = compute_calibration_metrics(y_test_dir, NoTradeBaseline().predict_proba_classes(len(test_df)), leakage_accuracy_limit=leakage_accuracy_limit)
-    prior_dirs = np.sign(test_df["ret_1"].to_numpy(dtype=float)).astype(int)
-    base_repeat = compute_calibration_metrics(y_test_dir, BaselineRepeatYesterday().predict_from_last_direction(prior_dirs), leakage_accuracy_limit=leakage_accuracy_limit)
-    rf_m = compute_calibration_metrics(y_test_dir, rf_clf.predict_proba(X_test), leakage_accuracy_limit=leakage_accuracy_limit)
-    xgb_m = compute_calibration_metrics(y_test_dir, xgb_clf.predict_proba(X_test), leakage_accuracy_limit=leakage_accuracy_limit)
-    lgb_m = compute_calibration_metrics(y_test_dir, lgb_clf.predict_proba(X_test), leakage_accuracy_limit=leakage_accuracy_limit)
-    lr_m = compute_calibration_metrics(y_test_dir, lr_clf.predict_proba(X_test), leakage_accuracy_limit=leakage_accuracy_limit)
+    feat_df["fwd_ret"] = fwd_ret
+    feat_df["fwd_rng"] = fwd_rng
+    labeled = feat_df.iloc[26:].dropna(subset=["fwd_ret", "fwd_rng", *SHORT_TERM_FEATURES]).reset_index(drop=True)
+    n = len(labeled)
+    if n < 120:
+        raise ValueError(f"Need at least 120 labeled bars for {horizon}, got {n}")
 
-    # Also evaluate multi-class Brier score properly (note compute_calibration_metrics returns MSE over class matrix scaled by 3? No, np.mean((y-p)**2) is mean per cell, standard multiclass Brier is sum over classes = 3 * mean; use consistent relative comparison!)
-    promoted = (
-        not test_m.suspected_leakage
-        and not hold_m.suspected_leakage
-        and not test_m.calibration_degraded
-        and test_m.brier_score <= min(base_no_trade.brier_score, base_repeat.brier_score, base_uniform.brier_score + 0.01)
+    purge = max(k + proto.min_purge_offset, k + 2)
+    embargo = max(proto.min_embargo_bars, 1)
+    folds, holdout_idx = expanding_walk_forward_folds(
+        n,
+        bars_ahead=k,
+        n_folds=proto.min_folds,
+        purge_gap=purge,
+        embargo=embargo,
+        val_frac_of_dev_fold=proto.val_frac_of_dev_fold,
+        holdout_frac=proto.holdout_frac,
+        min_train_rows=30,
+        min_val_rows=18,
+        min_test_rows=12,
+    )
+    dev_end = int(holdout_idx[0]) if len(holdout_idx) > 0 else n
+    dev_df = labeled.iloc[:dev_end].copy()
+    hold_df = labeled.iloc[holdout_idx].copy()
+
+    # Leakage canary on development matrix only
+    canary = check_feature_leakage_canary(
+        dev_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float),
+        dev_df["fwd_ret"].to_numpy(dtype=float),
+        list(SHORT_TERM_FEATURES),
+        corr_threshold=proto.canary_corr_threshold,
+        single_feature_bss_threshold=proto.canary_single_feature_bss_threshold,
     )
 
-    if test_m.suspected_leakage or hold_m.suspected_leakage:
-        promo_reason = f"REJECTED: directional_accuracy > {int(leakage_accuracy_limit * 100)}% leakage guardrail"
-    elif test_m.calibration_degraded:
-        promo_reason = f"DEGRADED_FAIL_CLOSED: test_brier={test_m.brier_score:.4f}, test_ece={test_m.ece:.4f}"
-    elif not promoted:
-        promo_reason = (
-            f"HOLD_BENCHMARK: test_brier={test_m.brier_score:.4f} vs uniform={base_uniform.brier_score:.4f}, ece={test_m.ece:.4f}"
+    oof_y_parts: list[np.ndarray] = []
+    oof_p_parts: list[np.ndarray] = []
+    oof_c_parts: list[np.ndarray] = []
+    oof_ret1_parts: list[np.ndarray] = []
+    fold_metrics: list[dict[str, Any]] = []
+    fold_bss_values: list[float] = []
+    last_val_y_dir = np.array([], dtype=int)
+    last_val_probs = np.zeros((0, 3), dtype=float)
+    last_benchmarks: dict[str, Any] = {}
+
+    for fold in folds:
+        tr_df = labeled.iloc[fold.train_idx].copy()
+        va_df = labeled.iloc[fold.val_idx].copy()
+        te_df = labeled.iloc[fold.test_idx].copy()
+        verify_temporal_order(tr_df["event_time"], va_df["event_time"], te_df["event_time"])
+
+        # Fit deadband quantile strictly on this fold's training slice (zero leakage)
+        f_thresh = max(0.0004, float(np.quantile(np.abs(tr_df["fwd_ret"].to_numpy()), proto.train_abs_return_quantile)))
+        scaler, lr_c, lgb_c, meta_c, iso_k, ret_r, rng_r, val_oof_p = _fit_short_term_models(
+            tr_df, va_df, flat_thresh=f_thresh, purge=purge, feature_cols=SHORT_TERM_FEATURES
         )
-    else:
-        promo_reason = "PROMOTED: beats baselines out-of-sample, well-calibrated, passes 60% leakage gate"
+        fold_art = _pack_artifact_weights(
+            horizon=horizon,
+            version=f"{horizon}-fold-{fold.fold_index}",
+            spec=spec,
+            bars_ahead=k,
+            ann_periods=ann_periods,
+            flat_thresh=f_thresh,
+            feature_cols=SHORT_TERM_FEATURES,
+            scaler=scaler,
+            lr_clf=lr_c,
+            lgb_clf=lgb_c,
+            meta_clf=meta_c,
+            isotonic_knots=iso_k,
+            ret_reg=ret_r,
+            rng_reg=rng_r,
+        )
+        te_probs, _, _ = predict_from_horizon_artifact(fold_art, te_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float))
+        y_te_dir = np.where(te_df["fwd_ret"].to_numpy() > f_thresh, 1, np.where(te_df["fwd_ret"].to_numpy() < -f_thresh, -1, 0))
+        y_trva_dir = np.where(
+            np.concatenate([tr_df["fwd_ret"].to_numpy(), va_df["fwd_ret"].to_numpy()]) > f_thresh,
+            1,
+            np.where(np.concatenate([tr_df["fwd_ret"].to_numpy(), va_df["fwd_ret"].to_numpy()]) < -f_thresh, -1, 0),
+        )
+        c_te = climatology_probs(y_trva_dir, len(te_df))
+
+        bm = multiclass_brier_sum(y_te_dir, te_probs)
+        bc = multiclass_brier_sum(y_te_dir, c_te)
+        f_bss = float(1.0 - bm / max(bc, 1e-12))
+        fold_bss_values.append(f_bss)
+        fold_metrics.append(
+            {
+                "fold": fold.fold_index,
+                "n_train": int(len(tr_df)),
+                "n_val": int(len(va_df)),
+                "n_test": int(len(te_df)),
+                "flat_threshold_return": round(f_thresh, 6),
+                "brier_model_sum": round(bm, 6),
+                "brier_clim_sum": round(bc, 6),
+                "bss": round(f_bss, 6),
+                "train_end": str(tr_df["event_time"].iloc[-1]),
+                "test_start": str(te_df["event_time"].iloc[0]),
+                "test_end": str(te_df["event_time"].iloc[-1]),
+            }
+        )
+        oof_y_parts.append(y_te_dir)
+        oof_p_parts.append(te_probs)
+        oof_c_parts.append(c_te)
+        oof_ret1_parts.append(te_df["ret_1"].to_numpy(dtype=float))
+        last_val_y_dir = np.where(va_df["fwd_ret"].to_numpy() > f_thresh, 1, np.where(va_df["fwd_ret"].to_numpy() < -f_thresh, -1, 0))
+        last_val_probs = val_oof_p
+
+        if fold.fold_index == len(folds) - 1:
+            X_tr_last = np.clip(scaler.transform(tr_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
+            X_te_last = np.clip(scaler.transform(te_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float)), -5.0, 5.0)
+            y_tr_cls = np.where(tr_df["fwd_ret"].to_numpy() > f_thresh, 2, np.where(tr_df["fwd_ret"].to_numpy() < -f_thresh, 0, 1)).astype(int)
+            min_leaf = max(14, len(tr_df) // 40)
+            rf_clf = RandomForestClassifier(n_estimators=60, max_depth=4, min_samples_leaf=min_leaf, random_state=42).fit(X_tr_last, y_tr_cls)
+            xgb_clf = xgb.XGBClassifier(
+                n_estimators=50, max_depth=3, learning_rate=0.05, subsample=0.85, colsample_bytree=0.85, reg_lambda=2.0, eval_metric="mlogloss", random_state=42
+            ).fit(X_tr_last, y_tr_cls)
+            last_benchmarks = {
+                "random_forest": _metrics_dict(compute_calibration_metrics(y_te_dir, rf_clf.predict_proba(X_te_last), leakage_accuracy_limit=leakage_accuracy_limit)),
+                "xgboost": _metrics_dict(compute_calibration_metrics(y_te_dir, xgb_clf.predict_proba(X_te_last), leakage_accuracy_limit=leakage_accuracy_limit)),
+                "lightgbm": _metrics_dict(compute_calibration_metrics(y_te_dir, lgb_c.predict_proba(X_te_last), leakage_accuracy_limit=leakage_accuracy_limit)),
+                "logreg": _metrics_dict(compute_calibration_metrics(y_te_dir, lr_c.predict_proba(X_te_last), leakage_accuracy_limit=leakage_accuracy_limit)),
+            }
+
+    pooled_y = np.concatenate(oof_y_parts)
+    pooled_p = np.vstack(oof_p_parts)
+    pooled_c = np.vstack(oof_c_parts)
+    pooled_ret1 = np.concatenate(oof_ret1_parts)
+
+    oos_summary = evaluate_oos_predictions(
+        y_true_dir=pooled_y,
+        probs_model=pooled_p,
+        probs_climatology=pooled_c,
+        bars_ahead=k,
+        fold_bss_values=fold_bss_values,
+        protocol=proto,
+        n_horizons_evaluated=n_horizons_evaluated,
+    )
+
+    val_m = compute_calibration_metrics(last_val_y_dir, last_val_probs, brier_degradation_limit=proto.legacy_brier_mean_limit, ece_degradation_limit=proto.legacy_ece_limit, leakage_accuracy_limit=leakage_accuracy_limit)
+    test_m = compute_calibration_metrics(pooled_y, pooled_p, brier_degradation_limit=proto.legacy_brier_mean_limit, ece_degradation_limit=proto.legacy_ece_limit, leakage_accuracy_limit=leakage_accuracy_limit)
+    base_clim = compute_calibration_metrics(pooled_y, pooled_c, brier_degradation_limit=proto.legacy_brier_mean_limit, ece_degradation_limit=proto.legacy_ece_limit, leakage_accuracy_limit=leakage_accuracy_limit)
+    base_uniform = compute_calibration_metrics(pooled_y, np.full((len(pooled_y), 3), 1.0 / 3.0), leakage_accuracy_limit=leakage_accuracy_limit)
+    base_no_trade = compute_calibration_metrics(pooled_y, NoTradeBaseline().predict_proba_classes(len(pooled_y)), leakage_accuracy_limit=leakage_accuracy_limit)
+    base_repeat = compute_calibration_metrics(pooled_y, BaselineRepeatYesterday().predict_from_last_direction(np.sign(pooled_ret1).astype(int)), leakage_accuracy_limit=leakage_accuracy_limit)
+
+    # Single quarantined holdout evaluation using pre-holdout candidate
+    dev_val_len = max(18, int(round(len(dev_df) * proto.val_frac_of_dev_fold)))
+    dev_tr_end = max(30, len(dev_df) - purge - dev_val_len)
+    dev_tr_df = dev_df.iloc[:dev_tr_end].copy()
+    dev_va_df = dev_df.iloc[dev_tr_end + purge :].copy()
+    dev_thresh = max(0.0004, float(np.quantile(np.abs(dev_tr_df["fwd_ret"].to_numpy()), proto.train_abs_return_quantile)))
+    p_sc, p_lr, p_lgb, p_meta, p_iso, p_ret, p_rng, _ = _fit_short_term_models(
+        dev_tr_df, dev_va_df, flat_thresh=dev_thresh, purge=purge, feature_cols=SHORT_TERM_FEATURES
+    )
+    pre_hold_art = _pack_artifact_weights(
+        horizon=horizon,
+        version=f"{horizon}-pre-holdout",
+        spec=spec,
+        bars_ahead=k,
+        ann_periods=ann_periods,
+        flat_thresh=dev_thresh,
+        feature_cols=SHORT_TERM_FEATURES,
+        scaler=p_sc,
+        lr_clf=p_lr,
+        lgb_clf=p_lgb,
+        meta_clf=p_meta,
+        isotonic_knots=p_iso,
+        ret_reg=p_ret,
+        rng_reg=p_rng,
+    )
+    hold_probs, _, _ = predict_from_horizon_artifact(pre_hold_art, hold_df[list(SHORT_TERM_FEATURES)].to_numpy(dtype=float))
+    y_hold_dir = np.where(hold_df["fwd_ret"].to_numpy() > dev_thresh, 1, np.where(hold_df["fwd_ret"].to_numpy() < -dev_thresh, -1, 0))
+    y_dev_dir = np.where(dev_df["fwd_ret"].to_numpy() > dev_thresh, 1, np.where(dev_df["fwd_ret"].to_numpy() < -dev_thresh, -1, 0))
+    c_hold = climatology_probs(y_dev_dir, len(hold_df))
+    hold_eval_oos = evaluate_oos_predictions(
+        y_true_dir=y_hold_dir,
+        probs_model=hold_probs,
+        probs_climatology=c_hold,
+        bars_ahead=k,
+        fold_bss_values=[float(1.0 - multiclass_brier_sum(y_hold_dir, hold_probs) / max(multiclass_brier_sum(y_hold_dir, c_hold), 1e-12))],
+        protocol=proto,
+        n_horizons_evaluated=n_horizons_evaluated,
+    )
+    hold_m = compute_calibration_metrics(y_hold_dir, hold_probs, brier_degradation_limit=proto.legacy_brier_mean_limit, ece_degradation_limit=proto.legacy_ece_limit, leakage_accuracy_limit=leakage_accuracy_limit)
+
+    # Final deployment artifact refit on ALL labeled bars up to latest bar with frozen hyperparameters
+    full_val_len = max(18, int(round(n * proto.val_frac_of_dev_fold)))
+    full_tr_end = max(30, n - purge - full_val_len)
+    full_tr_df = labeled.iloc[:full_tr_end].copy()
+    full_va_df = labeled.iloc[full_tr_end + purge :].copy()
+    full_thresh = max(0.0004, float(np.quantile(np.abs(full_tr_df["fwd_ret"].to_numpy()), proto.train_abs_return_quantile)))
+    f_sc, f_lr, f_lgb, f_meta, f_iso, f_ret, f_rng, _ = _fit_short_term_models(
+        full_tr_df, full_va_df, flat_thresh=full_thresh, purge=purge, feature_cols=SHORT_TERM_FEATURES
+    )
+
+    version = f"{horizon}-lgbm-logreg-iso-{datetime.now(tz=IST).strftime('%Y%m%d%H%M')}"
+    artifact = _pack_artifact_weights(
+        horizon=horizon,
+        version=version,
+        spec=spec,
+        bars_ahead=k,
+        ann_periods=ann_periods,
+        flat_thresh=full_thresh,
+        feature_cols=SHORT_TERM_FEATURES,
+        scaler=f_sc,
+        lr_clf=f_lr,
+        lgb_clf=f_lgb,
+        meta_clf=f_meta,
+        isotonic_knots=f_iso,
+        ret_reg=f_ret,
+        rng_reg=f_rng,
+    )
+
+    promoted, status, promo_reason = evaluate_promotion_decision(
+        oos_summary=oos_summary,
+        leakage_detected=bool(canary["leakage_detected"]),
+        protocol=proto,
+    )
+
+    warnings: list[str] = []
+    if test_m.suspected_leakage or hold_m.suspected_leakage:
+        warnings.append(
+            f"ACCURACY_WARNING: directional_accuracy > {int(leakage_accuracy_limit * 100)}% (test={test_m.directional_accuracy:.2%}, hold={hold_m.directional_accuracy:.2%})"
+        )
+    if canary["leakage_detected"]:
+        warnings.append(f"LEAKAGE_CANARY: flagged {canary['flagged_features']}")
 
     run_id: Optional[str] = None
     if mlflow_tracking_uri:
         mlflow.set_tracking_uri(mlflow_tracking_uri)
         mlflow.set_experiment(f"nifty_fno_short_term_{horizon}")
         with mlflow.start_run(run_name=version) as run:
-            mlflow.log_params({"horizon": horizon, "bars": n, "flat_thresh": flat_thresh, "promoted": promoted})
+            mlflow.log_params(
+                {
+                    "horizon": horizon,
+                    "bars": n,
+                    "flat_thresh": full_thresh,
+                    "promoted": promoted,
+                    "status": status,
+                    "skill_verdict": oos_summary["skill_verdict"],
+                    "protocol_version": proto.protocol_version,
+                    "folds_evaluated": oos_summary["folds_evaluated"],
+                }
+            )
             mlflow.log_metrics(
                 {
                     "test_brier": test_m.brier_score,
@@ -515,39 +731,92 @@ def train_short_term_horizon(
                     "test_accuracy": test_m.directional_accuracy,
                     "holdout_accuracy": hold_m.directional_accuracy,
                     "holdout_brier": hold_m.brier_score,
-                    "baseline_no_trade_brier": base_no_trade.brier_score,
+                    "bss": float(oos_summary["bss"]),
+                    "bss_ci_low": float(oos_summary["bss_ci_low"]),
+                    "n_oos": float(oos_summary["n_oos"]),
                 }
             )
             run_id = run.info.run_id
 
+    now_ist = datetime.now(tz=IST).isoformat()
     artifact["promoted"] = promoted
+    artifact["status"] = status
+    artifact["skill_verdict"] = oos_summary["skill_verdict"]
     artifact["promotion_reason"] = promo_reason
+    artifact["evaluation_protocol_version"] = proto.protocol_version
+    artifact["bss"] = oos_summary["bss"]
+    artifact["bss_ci_low"] = oos_summary["bss_ci_low"]
+    artifact["bss_ci_high"] = oos_summary["bss_ci_high"]
+    artifact["n_oos"] = oos_summary["n_oos"]
+    artifact["n_eff"] = oos_summary["n_eff"]
+    artifact["folds_evaluated"] = oos_summary["folds_evaluated"]
+    artifact["fold_metrics"] = fold_metrics
+    artifact["non_flat_metrics"] = oos_summary["non_flat"]
+    artifact["per_class_ece"] = oos_summary["per_class_ece"]
+    artifact["n_candidates_tried"] = int(n_candidates_tried)
+    artifact["warnings"] = warnings
+    artifact["leakage_canary"] = canary
+    artifact["fit_window"] = {
+        "deployment_train_rows": int(len(full_tr_df)),
+        "deployment_val_rows": int(len(full_va_df)),
+        "start_ist": str(labeled["event_time"].iloc[0]),
+        "end_ist": str(labeled["event_time"].iloc[-1]),
+        "dev_end_ist": str(dev_df["event_time"].iloc[-1]),
+        "holdout_start_ist": str(hold_df["event_time"].iloc[0]),
+        "holdout_end_ist": str(hold_df["event_time"].iloc[-1]),
+        "purge_gap": purge,
+        "embargo": embargo,
+    }
+    artifact["holdout_evaluations"] = [
+        {
+            "evaluated_at_ist": now_ist,
+            "model_version": version,
+            "sample_count": int(len(hold_df)),
+            "multiclass_brier_sum": hold_eval_oos["multiclass_brier_sum"],
+            "climatology_brier_sum": hold_eval_oos["climatology_brier_sum"],
+            "bss": hold_eval_oos["bss"],
+            "bss_ci_low": hold_eval_oos["bss_ci_low"],
+            "bss_ci_high": hold_eval_oos["bss_ci_high"],
+            "directional_accuracy": hold_eval_oos["directional_accuracy"],
+            "per_class_ece": hold_eval_oos["per_class_ece"],
+            "non_flat": hold_eval_oos["non_flat"],
+        }
+    ]
     artifact["mlflow_run_id"] = run_id
-    artifact["trained_at_ist"] = datetime.now(tz=IST).isoformat()
+    artifact["trained_at_ist"] = now_ist
     artifact["data_window"] = {
         "bars_total": int(len(df)),
         "labeled_samples": int(n),
         "start_ist": str(feat_df["event_time"].iloc[0]),
         "end_ist": str(feat_df["event_time"].iloc[-1]),
-        "train_count": int(len(train_df)),
-        "val_count": int(len(val_df)),
-        "test_count": int(len(test_df)),
+        "train_count": int(len(full_tr_df)),
+        "val_count": int(len(full_va_df)),
+        "test_count": int(len(pooled_y)),
         "holdout_count": int(len(hold_df)),
     }
     artifact["metrics"] = {
         "validation": _metrics_dict(val_m),
         "test": _metrics_dict(test_m),
         "holdout": _metrics_dict(hold_m),
+        "oos_evaluation": oos_summary,
         "benchmarks": {
+            "climatology": _metrics_dict(base_clim),
             "uniform_prior": _metrics_dict(base_uniform),
             "no_trade": _metrics_dict(base_no_trade),
             "repeat_last": _metrics_dict(base_repeat),
-            "logreg": _metrics_dict(lr_m),
-            "random_forest": _metrics_dict(rf_m),
-            "xgboost": _metrics_dict(xgb_m),
-            "lightgbm": _metrics_dict(lgb_m),
+            **last_benchmarks,
         },
     }
+    artifact["artifact_checksum"] = compute_artifact_checksum(
+        {
+            "scaler_mean": artifact["scaler_mean"],
+            "scaler_std": artifact["scaler_std"],
+            "logreg": artifact["logreg"],
+            "lgbm_trees": artifact["lgbm_trees"],
+            "meta_logreg": artifact["meta_logreg"],
+            "isotonic_knots": artifact["isotonic_knots"],
+        }
+    )
     return artifact
 
 

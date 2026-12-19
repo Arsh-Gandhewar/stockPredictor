@@ -7,6 +7,9 @@ import numpy as np
 import pandas as pd
 
 
+from nifty_fno.ml.evaluation import ModelMetadata
+
+
 @dataclass(frozen=True)
 class PositioningForecast:
     oi_shift_probability: float
@@ -38,8 +41,13 @@ class PositioningPredictor:
         self.fitted = False
         self.mean_pcr = 1.0
         self.std_pcr = 0.2
+        self._fit_sample_count: int = 0
+        self._training_period: Optional[str] = None
 
     def fit(self, df: pd.DataFrame, target_col: str = "oi_shift_label") -> "PositioningPredictor":
+        self._fit_sample_count = int(len(df))
+        if "event_time" in df.columns and len(df) > 0:
+            self._training_period = f"{df['event_time'].iloc[0]} -> {df['event_time'].iloc[-1]}"
         avail = [c for c in self.POSITION_FEATURES if c in df.columns]
         X = df[avail].astype(float).fillna(0.0).to_numpy() if avail else np.zeros((len(df), 1))
         if "pcr_oi" in df.columns:
@@ -99,3 +107,20 @@ class PositioningPredictor:
             cusum_changepoint_detected=cp_flag,
             anomaly_zscore=round(zscore, 4),
         )
+
+    def get_metadata(self) -> dict[str, object]:
+        return ModelMetadata(
+            model_name="PositioningPredictor",
+            training_status="FITTED" if self.fitted else "HEURISTIC_FALLBACK",
+            sample_count=self._fit_sample_count,
+            training_period=self._training_period,
+            feature_schema_version="positioning-v1",
+            model_version="lgbm-cusum-positioning-v1" if self.fitted else None,
+            calibration_status="UNVERIFIED",
+            using_fallback=not self.fitted,
+            notes=(
+                "Supervised OI shift classifier not fitted; using CUSUM/z-score heuristic."
+                if not self.fitted
+                else None
+            ),
+        ).to_dict()
