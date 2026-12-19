@@ -84,11 +84,6 @@ def test_regression_d2_chronological_multi_fold_and_horizon_purge() -> None:
     assert "HORIZON_CONFIGS" in src or "purge_bars" in src
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D3: service._horizon_bars_ahead and HORIZON_CONFIGS diverge from canonical bar specs and TS HORIZON_SPECS",
-)
 def test_regression_d3_canonical_horizon_parity() -> None:
     assert not hasattr(PlatformOrchestrator, "_horizon_bars_ahead"), (
         "Legacy diverging service._horizon_bars_ahead still exists"
@@ -98,11 +93,6 @@ def test_regression_d3_canonical_horizon_parity() -> None:
     assert HORIZON_CONFIGS["7d"].holding_label == "5 trading days (~1 week)"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D4: _bootstrap_historical_candles injects seeded synthetic bars even when is_demo=False",
-)
 def test_regression_d4_no_synthetic_padding_outside_demo(tmp_path: Path) -> None:
     empty_replay = tmp_path / "empty_replay"
     empty_replay.mkdir(parents=True, exist_ok=True)
@@ -121,11 +111,6 @@ def test_regression_d4_no_synthetic_padding_outside_demo(tmp_path: Path) -> None
     assert len(orch._dir_models) == 0, "Non-demo empty history must not fit operational horizon models"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D5: build_horizon_dataset shifts intraday targets across the 15:30 -> 09:15 IST overnight gap",
-)
 def test_regression_d5_intraday_labels_do_not_cross_sessions() -> None:
     day1 = [datetime(2026, 12, 15, 9, 15, tzinfo=IST) + timedelta(minutes=15 * i) for i in range(25)]
     day2 = [datetime(2026, 12, 16, 9, 15, tzinfo=IST) + timedelta(minutes=15 * i) for i in range(10)]
@@ -148,11 +133,6 @@ def test_regression_d5_intraday_labels_do_not_cross_sessions() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D6: build_horizon_dataset defaults fixed 0.0012 deadband causing extreme class collapse on daily bars",
-)
 def test_regression_d6_daily_deadband_scales_without_fixed_0012() -> None:
     # Construct 120 daily sessions: 35% mild days (<= 0.35% move) + 65% directional days (~0.9% move)
     t0 = datetime(2026, 1, 1, 15, 30, tzinfo=IST)
@@ -229,11 +209,6 @@ def test_regression_d8a_signal_requires_verified_skill_and_removes_linear_tilt()
     assert sig.action == "NO_TRADE"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D8b: select_option_contract fabricates bid=ltp*0.996, ask=ltp*1.004, and iv=0.14 when missing",
-)
 def test_regression_d8b_no_fabricated_option_quotes_or_iv() -> None:
     ts = datetime(2026, 12, 16, 10, 15, tzinfo=IST)
     exp = date(2026, 12, 22)
@@ -259,11 +234,6 @@ def test_regression_d8b_no_fabricated_option_quotes_or_iv() -> None:
     assert contract is None, "Contracts missing bid/ask/iv must be rejected, not fabricated"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D8c: get_market_overview returns 5 hardcoded constituent observations without real constituent feed",
-)
 def test_regression_d8c_no_hardcoded_breadth_when_constituents_unavailable(tmp_path: Path) -> None:
     settings = AppSettings(
         data_provider="replay",

@@ -22,6 +22,7 @@ from nifty_fno.analytics import (
     summarize_active_chart_patterns,
 )
 from nifty_fno.analytics.breadth import ConstituentTickInput
+from nifty_fno.analytics.pit_validation import validate_ohlcv_pit_frame
 from nifty_fno.backtest import HistoricalOptionBar, OptionsBacktestEngine, SimulatedOptionSignal
 from nifty_fno.calendar_rules import NSEExpiryCalendar
 from nifty_fno.chat import ModelPredictionChatbot
@@ -69,6 +70,9 @@ class PlatformOrchestrator:
         self.data_mode: Literal["DEMO", "REPLAY", "LIVE"] = (
             "DEMO" if self.is_demo else ("REPLAY" if settings.data_provider == "replay" else "LIVE")
         )
+        self.data_provenance: Literal["SYNTHETIC_DEMO", "REPLAY", "AUTHORIZED_HISTORICAL", "LIVE", "UNAVAILABLE"] = (
+            "SYNTHETIC_DEMO" if self.is_demo else ("REPLAY" if settings.data_provider == "replay" else "LIVE")
+        )
         self.stream = LiveStreamManager(provider=self.adapter.adapter_name, is_demo=self.is_demo)
         self.signal_engine = SignalEngine(rules=self.rules)
         self.paper_ledger = PaperTradingLedger(rules=self.rules)
@@ -79,21 +83,24 @@ class PlatformOrchestrator:
             gemini_model=settings.gemini_model,
         )
 
+        self._latest_constituent_ticks: list[ConstituentTickInput] = []
         self._candles_df = self._bootstrap_historical_candles()
-        self._indicators_df = compute_technical_indicators(self._candles_df)
-        self._regime_clf = MarketRegimeClassifier().fit(self._indicators_df)
-        self._vol_forecaster = VolatilityForecaster().fit(self._indicators_df)
-        self._pos_predictor = PositioningPredictor().fit(self._indicators_df)
-        self._dir_models: dict[str, DirectionPredictor] = self._fit_horizon_models()
+        if not self.is_demo and self._candles_df.empty:
+            self.data_provenance = "UNAVAILABLE"
+        self._indicators_df = (
+            compute_technical_indicators(self._candles_df)
+            if not self._candles_df.empty
+            else pd.DataFrame(columns=["event_time", "known_at", "open", "high", "low", "close", "volume"])
+        )
         self._short_term_bundle: Optional[dict[str, Any]] = self._load_short_term_bundle()
         self._short_term_15m_df: Optional[pd.DataFrame] = self._load_short_term_csv("nsei_15m_train_archive.csv")
         self._short_term_60m_df: Optional[pd.DataFrame] = self._load_short_term_csv("nsei_60m_train_archive.csv")
+        self._regime_clf = MarketRegimeClassifier().fit(self._indicators_df) if len(self._indicators_df) >= 20 else MarketRegimeClassifier()
+        self._vol_forecaster = VolatilityForecaster().fit(self._indicators_df) if len(self._indicators_df) >= 30 else VolatilityForecaster()
+        self._pos_predictor = PositioningPredictor().fit(self._indicators_df) if len(self._indicators_df) >= 20 else PositioningPredictor()
+        self._dir_models: dict[str, DirectionPredictor] = self._fit_horizon_models()
         self._signal_history: dict[str, GeneratedSignal] = {}
         self._calibration_degraded_override: dict[str, bool] = {}
-
-    @staticmethod
-    def _horizon_bars_ahead(h: str) -> int:
-        return 1 if h in ("1m", "5m", "intraday", "1d") else (2 if h in ("15m", "30m", "3d") else 3)
 
     def _trained_artifacts_dir(self) -> Path:
         return self.settings.service_root / "data" / "trained"
@@ -139,6 +146,10 @@ class PlatformOrchestrator:
             self._short_term_15m_df = self._load_short_term_csv("nsei_15m_train_archive.csv")
             self._short_term_60m_df = self._load_short_term_csv("nsei_60m_train_archive.csv")
         else:
+            if self.data_provenance == "SYNTHETIC_DEMO" and not self.is_demo:
+                raise RuntimeError("SYNTHETIC_DEMO data is blocked from non-demo model training.")
+            if not self.is_demo and (self._short_term_15m_df is None or self._short_term_60m_df is None):
+                raise RuntimeError("Real 15m/60m historical archives are required for non-demo short-term training.")
             src_15 = self._short_term_15m_df if (not self.is_demo and self._short_term_15m_df is not None and len(self._short_term_15m_df) >= 150) else self._candles_df
             src_60 = self._short_term_60m_df if (not self.is_demo and self._short_term_60m_df is not None and len(self._short_term_60m_df) >= 150) else self._candles_df
             bundle = train_and_export_short_term_bundle(
@@ -172,8 +183,8 @@ class PlatformOrchestrator:
                         "volume": int(float(r.get("volume") or 50000)),
                     }
                 )
-        # Ensure minimum causal history window exists cleanly in replay/demo mode for indicator/model warm-up
-        if len(rows) < 90:
+        # Gate synthetic random-walk warm-up strictly on explicit demo mode
+        if len(rows) < 90 and self.is_demo:
             rng = np.random.default_rng(42)
             base_px = rows[0]["open"] if rows else 24650.0
             start_dt = (
@@ -204,6 +215,8 @@ class PlatformOrchestrator:
                     }
                 )
             rows = synth + rows
+        if not rows:
+            return pd.DataFrame(columns=["event_time", "known_at", "open", "high", "low", "close", "volume"])
         df = pd.DataFrame(rows).drop_duplicates(subset=["event_time"]).sort_values("event_time").reset_index(drop=True)
         return df if parquet_df.empty else df
 
@@ -220,15 +233,23 @@ class PlatformOrchestrator:
             "rvol",
             "mtf_trend_alignment",
         ]
+        min_rows = 25 if self.is_demo else 120
         for h in HORIZONS:
-            bars_ahead = self._horizon_bars_ahead(h)
-            ds = build_horizon_dataset(
-                self._indicators_df,
-                horizon=h,
-                flat_threshold_return=0.001,
-                bars_ahead_override=bars_ahead,
-            )
-            if len(ds) >= 25:
+            spec = HORIZON_CONFIGS[h]
+            if self.is_demo:
+                src_df = self._indicators_df
+            elif self.settings.data_provider != "replay" and spec.bar_interval == "15m" and self._short_term_15m_df is not None and len(self._short_term_15m_df) >= min_rows:
+                src_df = compute_technical_indicators(self._short_term_15m_df)
+            elif self.settings.data_provider != "replay" and spec.bar_interval == "60m" and self._short_term_60m_df is not None and len(self._short_term_60m_df) >= min_rows:
+                src_df = compute_technical_indicators(self._short_term_60m_df)
+            elif self.settings.data_provider == "replay" and not self._indicators_df.empty and len(self._indicators_df) >= min_rows:
+                src_df = self._indicators_df
+            else:
+                src_df = pd.DataFrame()
+            if src_df.empty or len(src_df) < min_rows:
+                continue
+            ds = build_horizon_dataset(src_df, horizon=h)
+            if len(ds) >= min_rows:
                 m = DirectionPredictor(horizon=h, model_kind="lightgbm", feature_cols=fcols)
                 m.fit(ds.iloc[:-5])
                 models[h] = m
@@ -248,7 +269,11 @@ class PlatformOrchestrator:
         chain = self.adapter.fetch_option_chain(expiry, as_of=as_of)
         fut = self.adapter.fetch_futures_quote(expiry, as_of=as_of)
         self.stream.process_tick(symbol_key=fut.trading_symbol, event_time=fut.event_time, known_at=fut.known_at)
-        spot_px = fut.spot_price if fut.spot_price is not None else float(self._indicators_df["close"].iloc[-1])
+        spot_px = (
+            fut.spot_price
+            if fut.spot_price is not None
+            else (float(self._indicators_df["close"].iloc[-1]) if not self._indicators_df.empty else fut.ltp)
+        )
         return as_of, expiry, chain, spot_px, fut.ltp
 
     def get_market_overview(self) -> dict[str, Any]:
@@ -259,14 +284,8 @@ class PlatformOrchestrator:
         reg = self._regime_clf.predict_latest(self._indicators_df)
         chain_ana = analyze_option_chain(chain, as_of_ist=as_of) if chain else None
 
-        constituents = [
-            ConstituentTickInput("HDFCBANK", "Financials", 0.45, 11.09, True, True, as_of),
-            ConstituentTickInput("ICICIBANK", "Financials", 0.30, 9.99, True, True, as_of),
-            ConstituentTickInput("RELIANCE", "Energy", -0.25, 7.65, False, False, as_of),
-            ConstituentTickInput("INFY", "IT", 0.62, 3.46, True, True, as_of),
-            ConstituentTickInput("LT", "Industrials", 0.18, 4.07, True, False, as_of),
-        ]
-        breadth = compute_market_breadth(constituents, as_of_ist=as_of)
+        constituents = [c for c in self._latest_constituent_ticks if c.known_at <= as_of]
+        breadth = compute_market_breadth(constituents, as_of_ist=as_of, expected_count=50, max_age_sec=300.0)
         events = load_dated_macro_events(self.rules, decision_time=as_of)
 
         candles = [
@@ -302,6 +321,9 @@ class PlatformOrchestrator:
                 "trend_score": reg.trend_score,
             },
             "breadth": {
+                "status": breadth.status,
+                "coverage_count": breadth.coverage_count,
+                "expected_count": breadth.expected_count,
                 "advancing": breadth.advancing,
                 "declining": breadth.declining,
                 "unchanged": breadth.unchanged,
@@ -310,9 +332,13 @@ class PlatformOrchestrator:
                 "pct_above_vwap": breadth.pct_above_vwap,
                 "heavyweight_contributions_pct": breadth.heavyweight_contributions_pct,
                 "sector_returns_pct": breadth.sector_returns_pct,
-                "note": "Demo/sample constituent weights until live constituent quote feed configured"
-                if self.data_mode != "LIVE"
-                else "Live feed",
+                "note": (
+                    "No authentic constituent ticks available; breadth marked UNAVAILABLE."
+                    if breadth.status == "UNAVAILABLE"
+                    else f"Partial constituent coverage ({breadth.coverage_count}/{breadth.expected_count})"
+                    if breadth.status == "DEGRADED"
+                    else "Full constituent feed"
+                ),
             },
             "options_summary": {
                 "atm_strike": chain_ana.atm_strike if chain_ana else None,
@@ -444,7 +470,22 @@ class PlatformOrchestrator:
             target_strike = match.strike
 
         dte_days, t_yr = compute_dte_years(as_of, expiry)
-        iv = match.iv if match and match.iv else 0.14
+        if not match or match.iv is None or match.iv <= 0:
+            return {
+                "as_of_ist": as_of.isoformat(),
+                "available": False,
+                "status": "INSUFFICIENT_DATA",
+                "reason": "Missing authentic implied volatility; model will not fabricate IV=0.14.",
+                "strike": target_strike,
+                "option_type": option_type,
+                "expiry_date": expiry.isoformat(),
+                "dte_days": round(dte_days, 3),
+                "iv": None,
+                "greeks": None,
+                "benchmark_vs_market": None,
+                "scenarios": [],
+            }
+        iv = float(match.iv)
         greeks = black76_greeks(
             futures_price=fut_px,
             strike=target_strike,
@@ -573,13 +614,85 @@ class PlatformOrchestrator:
                 model = self._dir_models.get(h)
                 if model is not None:
                     dir_fc = model.predict(latest_row)[0]
+                    model_ver = f"{h}-{dir_fc.model_family}-v1"
+                    default_degraded = False
+                    pred_available = True
                 else:
-                    dir_fc = DirectionForecast(h, "baseline_no_trade", 0.30, 0.30, 0.40, 0.0, vol_fc.quantile_range_p50)
-                model_ver = f"{h}-{dir_fc.model_family}-v1"
-                default_degraded = False
+                    dir_fc = None
+                    model_ver = f"{h}-unavailable"
+                    default_degraded = True
+                    pred_available = False
+
+            if st_art is not None:
+                pred_available = True
 
             degraded = self._calibration_degraded_override.get(h, default_degraded)
             pred_id = f"pred-{h}-{as_of.strftime('%Y%m%d%H%M')}"
+
+            if not pred_available or dir_fc is None:
+                predictions_out.append(
+                    {
+                        "prediction_id": pred_id,
+                        "horizon": h,
+                        "holding_label": HORIZON_CONFIGS[h].holding_label,
+                        "decision_time": as_of.isoformat(),
+                        "available": False,
+                        "status": "INSUFFICIENT_DATA",
+                        "prob_up": None,
+                        "prob_down": None,
+                        "prob_sideways": None,
+                        "expected_return": None,
+                        "expected_range_pct": None,
+                        "expected_range_pts": None,
+                        "volatility_forecast": vol_fc.blended_annual_vol,
+                        "confidence": None,
+                        "regime": reg.label,
+                        "model_version": model_ver,
+                        "calibration_degraded": True,
+                        "data_mode": self.data_mode,
+                        "data_provenance": self.data_provenance,
+                        "is_demo": self.is_demo,
+                    }
+                )
+                signals_out.append(
+                    {
+                        "signal_id": f"sig-insuff-{h}-{as_of.strftime('%Y%m%d%H%M')}",
+                        "prediction_id": pred_id,
+                        "decision_time": as_of.isoformat(),
+                        "expires_at": (as_of + timedelta(minutes=max(5, HORIZON_CONFIGS[h].minutes))).isoformat(),
+                        "horizon": h,
+                        "action": "NO_TRADE",
+                        "underlying_price": spot_px,
+                        "instrument": None,
+                        "option_type": None,
+                        "strike": None,
+                        "expiry_date": None,
+                        "entry_low": None,
+                        "entry_high": None,
+                        "stop_loss": None,
+                        "target_1": None,
+                        "target_2": None,
+                        "holding_period_label": HORIZON_CONFIGS[h].holding_label,
+                        "prob_up": None,
+                        "prob_down": None,
+                        "prob_sideways": None,
+                        "prob_target_before_sl": None,
+                        "expected_gross_return": None,
+                        "expected_net_return": 0.0,
+                        "estimated_costs_inr": 0.0,
+                        "max_capital_exposure_inr": 0.0,
+                        "regime": reg.label,
+                        "iv_condition": vol_fc.vol_regime_signal,
+                        "confidence": None,
+                        "model_version": model_ver,
+                        "feature_hash": feat.feature_hash,
+                        "reasons": ["INSUFFICIENT_DATA: No trained model available for this horizon bar interval."],
+                        "invalidation_conditions": ["Train validated model with sufficient real historical bars."],
+                        "is_demo": self.is_demo,
+                        "data_mode": self.data_mode,
+                    }
+                )
+                continue
 
             predictions_out.append(
                 {
@@ -587,6 +700,8 @@ class PlatformOrchestrator:
                     "horizon": h,
                     "holding_label": HORIZON_CONFIGS[h].holding_label,
                     "decision_time": as_of.isoformat(),
+                    "available": True,
+                    "status": "AVAILABLE",
                     "prob_up": dir_fc.prob_up,
                     "prob_down": dir_fc.prob_down,
                     "prob_sideways": dir_fc.prob_sideways,
@@ -599,6 +714,7 @@ class PlatformOrchestrator:
                     "model_version": model_ver,
                     "calibration_degraded": degraded,
                     "data_mode": self.data_mode,
+                    "data_provenance": self.data_provenance,
                     "is_demo": self.is_demo,
                 }
             )
@@ -774,9 +890,7 @@ class PlatformOrchestrator:
                 continue
 
             m = self._dir_models.get(h)
-            eval_df = build_horizon_dataset(
-                self._indicators_df, horizon=h, bars_ahead_override=self._horizon_bars_ahead(h)
-            ).tail(25)
+            eval_df = build_horizon_dataset(self._indicators_df, horizon=h).tail(25) if not self._indicators_df.empty else pd.DataFrame()
             if m is not None and len(eval_df) >= 5:
                 probs = m.predict_proba_ordered(eval_df)
                 y_dir = eval_df["target_direction"].astype(int).to_numpy()
@@ -811,9 +925,11 @@ class PlatformOrchestrator:
         m = self.stream.metrics
         total = max(1, m.total_events_received)
         missing_pct = round((m.missing_gaps_detected / total) * 100.0, 2)
+        pit = validate_ohlcv_pit_frame(self._candles_df)
         return {
             "provider": m.provider,
             "data_mode": self.data_mode,
+            "data_provenance": self.data_provenance,
             "is_demo": m.is_demo,
             "connection_state": m.connection_state,
             "reconnect_count": m.reconnect_count,
@@ -823,6 +939,19 @@ class PlatformOrchestrator:
             "duplicates_suppressed": m.duplicates_suppressed,
             "out_of_order_events": m.out_of_order_events,
             "stale_quotes_detected": m.stale_quotes_detected,
+            "pit_validation": {
+                "valid": pit.valid,
+                "row_count": pit.row_count,
+                "duplicates": pit.duplicates_count,
+                "out_of_order": pit.out_of_order_count,
+                "invalid_ohlc": pit.invalid_ohlc_count,
+                "issues": pit.issues,
+            },
+            "bar_counts_by_interval": {
+                "base": int(len(self._candles_df)),
+                "15m": int(len(self._short_term_15m_df)) if self._short_term_15m_df is not None else 0,
+                "60m": int(len(self._short_term_60m_df)) if self._short_term_60m_df is not None else 0,
+            },
             "database_backend": "sqlite" if self.settings.database_url.startswith("sqlite") else "postgresql",
             "cache_backend": self.cache.backend_name,
             "model_inference_status": "READY" if len(self._dir_models) > 0 else "DEGRADED",

@@ -33,6 +33,7 @@ from nifty_fno.ml.evaluation import (
     multiclass_brier_sum,
     verify_temporal_order,
 )
+from nifty_fno.ml.horizons import compute_session_aware_forward_labels, fit_deadband_threshold
 from nifty_fno.ml.model_direction import BaselineRepeatYesterday, NoTradeBaseline
 from nifty_fno.ml.model_ensemble import CalibrationMetrics, compute_calibration_metrics
 from nifty_fno.models.time_contracts import IST, ensure_ist
@@ -474,15 +475,12 @@ def train_short_term_horizon(
     ann_periods = float(spec["annual_periods"])
 
     feat_df = compute_intraday_short_term_features(df, annual_periods=ann_periods)
-    close = feat_df["close"].astype(float)
-    fut_close = close.shift(-k)
-    fwd_ret = (fut_close / close) - 1.0
-    fwd_high = feat_df["high"].astype(float).rolling(k).max().shift(-k)
-    fwd_low = feat_df["low"].astype(float).rolling(k).min().shift(-k)
-    fwd_rng = (fwd_high - fwd_low) / np.maximum(close, 1e-6)
-
-    feat_df["fwd_ret"] = fwd_ret
-    feat_df["fwd_rng"] = fwd_rng
+    # Strict session-aware forward labels (drops end-of-day bars crossing 15:30 -> 09:15 IST)
+    sess_lbl = compute_session_aware_forward_labels(feat_df, bars_ahead=k, is_intraday=True)
+    feat_df["fwd_ret"] = sess_lbl["target_return"].to_numpy(dtype=float)
+    feat_df["fwd_rng"] = sess_lbl["target_range_pct"].to_numpy(dtype=float)
+    feat_df["target_start_time"] = sess_lbl["target_start_time"]
+    feat_df["target_end_time"] = sess_lbl["target_end_time"]
     labeled = feat_df.iloc[26:].dropna(subset=["fwd_ret", "fwd_rng", *SHORT_TERM_FEATURES]).reset_index(drop=True)
     n = len(labeled)
     if n < 120:
@@ -531,8 +529,8 @@ def train_short_term_horizon(
         te_df = labeled.iloc[fold.test_idx].copy()
         verify_temporal_order(tr_df["event_time"], va_df["event_time"], te_df["event_time"])
 
-        # Fit deadband quantile strictly on this fold's training slice (zero leakage)
-        f_thresh = max(0.0004, float(np.quantile(np.abs(tr_df["fwd_ret"].to_numpy()), proto.train_abs_return_quantile)))
+        # Fit deadband quantile strictly on this fold's training slice via shared helper
+        f_thresh = fit_deadband_threshold(tr_df["fwd_ret"].to_numpy(), quantile=proto.train_abs_return_quantile, min_floor=proto.min_floor_return)
         scaler, lr_c, lgb_c, meta_c, iso_k, ret_r, rng_r, val_oof_p = _fit_short_term_models(
             tr_df, va_df, flat_thresh=f_thresh, purge=purge, feature_cols=SHORT_TERM_FEATURES
         )
@@ -630,7 +628,7 @@ def train_short_term_horizon(
     dev_tr_end = max(30, len(dev_df) - purge - dev_val_len)
     dev_tr_df = dev_df.iloc[:dev_tr_end].copy()
     dev_va_df = dev_df.iloc[dev_tr_end + purge :].copy()
-    dev_thresh = max(0.0004, float(np.quantile(np.abs(dev_tr_df["fwd_ret"].to_numpy()), proto.train_abs_return_quantile)))
+    dev_thresh = fit_deadband_threshold(dev_tr_df["fwd_ret"].to_numpy(), quantile=proto.train_abs_return_quantile, min_floor=proto.min_floor_return)
     p_sc, p_lr, p_lgb, p_meta, p_iso, p_ret, p_rng, _ = _fit_short_term_models(
         dev_tr_df, dev_va_df, flat_thresh=dev_thresh, purge=purge, feature_cols=SHORT_TERM_FEATURES
     )
@@ -670,7 +668,7 @@ def train_short_term_horizon(
     full_tr_end = max(30, n - purge - full_val_len)
     full_tr_df = labeled.iloc[:full_tr_end].copy()
     full_va_df = labeled.iloc[full_tr_end + purge :].copy()
-    full_thresh = max(0.0004, float(np.quantile(np.abs(full_tr_df["fwd_ret"].to_numpy()), proto.train_abs_return_quantile)))
+    full_thresh = fit_deadband_threshold(full_tr_df["fwd_ret"].to_numpy(), quantile=proto.train_abs_return_quantile, min_floor=proto.min_floor_return)
     f_sc, f_lr, f_lgb, f_meta, f_iso, f_ret, f_rng, _ = _fit_short_term_models(
         full_tr_df, full_va_df, flat_thresh=full_thresh, purge=purge, feature_cols=SHORT_TERM_FEATURES
     )

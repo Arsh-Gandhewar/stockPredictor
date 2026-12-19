@@ -66,7 +66,10 @@ def test_all_9_horizons_and_purged_walk_forward_no_overlap() -> None:
     df = _synthetic_feature_frame(140)
     for h in HORIZONS:
         labeled = build_horizon_dataset(df, horizon=h)
-        assert len(labeled) > 100
+        # Session-aware intraday filtering drops the last `bars_ahead` bars of each 10-bar day
+        # (so `intraday` k=5 yields 14 * 5 = 70 valid within-session rows instead of overnight gap rows)
+        min_expected = 60 if h == "intraday" else 100
+        assert len(labeled) > min_expected
         assert (labeled["target_horizon"] == h).all()
         assert set(labeled["target_direction"].unique()).issubset({-1, 0, 1})
 

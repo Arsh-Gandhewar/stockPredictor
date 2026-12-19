@@ -229,7 +229,20 @@ function buildCausalFeatureSeries(bars: OhlcBar[], spec: HorizonSpec): {
   const startIdx = 22;
   const endIdx = n - 1 - spec.barsAhead;
 
+  const istDateFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const isIntraday = spec.barSource !== '1d';
+  const sessionDateStr = (epochSec: number): string => istDateFmt.format(new Date(epochSec * 1000));
+
   for (let i = startIdx; i <= endIdx; i++) {
+    if (isIntraday && sessionDateStr(bars[i].time) !== sessionDateStr(bars[i + spec.barsAhead].time)) {
+      // Drop end-of-day intraday labels crossing the 15:30 -> 09:15 IST overnight gap
+      continue;
+    }
     const f = makeFeatureVec(i);
     const futureClose = bars[i + spec.barsAhead].close;
     const fwdRet = (futureClose - bars[i].close) / Math.max(bars[i].close, 1e-6);
@@ -805,22 +818,26 @@ export function runWalkForwardQuantBundle(params: {
         .filter((x) => {
           const leg = x.leg;
           if (!leg || !leg.ltp || leg.ltp < 15 || (leg.oi ?? 0) < 500) return false;
-          const absD = Math.abs(leg.delta ?? 0.5);
+          // Strict authentic quote & Greek requirement (no fabricated bid/ask/delta/IV)
+          if (!leg.bid || !leg.ask || leg.bid <= 0 || leg.ask < leg.bid) return false;
+          if (leg.iv === null || leg.iv === undefined || leg.iv <= 0) return false;
+          if (leg.delta === null || leg.delta === undefined) return false;
+          const absD = Math.abs(leg.delta);
           if (absD < 0.35 || absD > 0.65) return false;
-          if (leg.bid && leg.ask && (leg.ask - leg.bid) / leg.ltp > 0.035) return false;
+          if ((leg.ask - leg.bid) / leg.ask > 0.035) return false;
           return true;
         })
-        .sort((a, b) => Math.abs(Math.abs(a.leg!.delta ?? 0.5) - 0.5) - Math.abs(Math.abs(b.leg!.delta ?? 0.5) - 0.5));
+        .sort((a, b) => Math.abs(Math.abs(a.leg!.delta!) - 0.5) - Math.abs(Math.abs(b.leg!.delta!) - 0.5));
 
       const chosen = candidates[0];
-      if (!chosen || !chosen.leg) {
-        reasons.push(`NO_TRADE: No liquid ${bias} contract passed delta (0.35–0.65), OI (>=500), and spread (<=3.5%) filters.`);
-        invalidations.push('Spread expansion or thin strike liquidity invalidates entry.');
+      if (!chosen || !chosen.leg || !chosen.leg.bid || !chosen.leg.ask || typeof chosen.leg.delta !== 'number') {
+        reasons.push(`NO_TRADE: No authentic quoted liquid ${bias} contract passed bid/ask, IV, delta (0.35–0.65), OI (>=500), and spread (<=3.5%) filters.`);
+        invalidations.push('Missing quotes, spread expansion, or thin strike liquidity invalidates entry.');
       } else {
         const leg = chosen.leg;
-        const askPx = leg.ask && leg.ask > 0 ? leg.ask : leg.ltp!;
-        const bidPx = leg.bid && leg.bid > 0 ? leg.bid : leg.ltp! * 0.99;
-        const deltaAbs = Math.abs(leg.delta ?? 0.5);
+        const askPx = chosen.leg.ask!;
+        const bidPx = chosen.leg.bid!;
+        const deltaAbs = Math.abs(chosen.leg.delta!);
         const movePts = spotPx * rangePct;
         const projGain = Math.max(askPx * 0.08, deltaAbs * movePts * 0.72);
         const projRisk = Math.max(askPx * 0.06, deltaAbs * movePts * 0.48);

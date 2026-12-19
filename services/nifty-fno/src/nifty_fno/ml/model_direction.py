@@ -5,6 +5,7 @@ from typing import Literal, Optional
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
@@ -106,7 +107,9 @@ class DirectionPredictor:
         self._present_classes = unique_cls
         y_encoded = np.array([unique_cls.index(v) for v in y_dir], dtype=int)
 
-        if self.model_kind == "logistic_regression":
+        if len(unique_cls) < 2:
+            self.clf = DummyClassifier(strategy="constant", constant=y_encoded[0])
+        elif self.model_kind == "logistic_regression":
             self.clf = LogisticRegression(max_iter=500, random_state=self.random_state)
         elif self.model_kind == "random_forest":
             self.clf = RandomForestClassifier(

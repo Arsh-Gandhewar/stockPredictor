@@ -506,8 +506,8 @@ function fillBlack76GreeksIfMissing(
 ): NormalizedOptionLeg | null {
   if (!leg) return null;
   if (leg.delta !== null && leg.gamma !== null) return leg;
-  const iv = leg.iv ?? (vixVal ? vixVal / 100 : 0.14);
-  if (spotPx <= 0) return leg;
+  const iv = leg.iv ?? (vixVal && vixVal > 0 ? vixVal / 100 : null);
+  if (spotPx <= 0 || iv === null) return leg;
   const g = computeBlack76(spotPx, strike, tYr, 0.065, iv, optType);
   return {
     ...leg,
@@ -1282,7 +1282,26 @@ export async function handleVercelFnoRequest(
       const matchedLeg = matchedRow ? matchedRow[optType] : null;
       const dteDays = Math.max(0.25, (new Date(`${expiryDate}T15:30:00+05:30`).getTime() - Date.now()) / 86400000);
       const tYr = dteDays / 365;
-      const ivDecimal = matchedLeg?.iv ?? (vixVal ? vixVal / 100 : 0.14);
+      const ivDecimal = matchedLeg?.iv ?? (vixVal && vixVal > 0 ? vixVal / 100 : null);
+      if (ivDecimal === null || ivDecimal <= 0) {
+        return {
+          status: 200,
+          body: {
+            as_of_ist: asOfIst,
+            available: false,
+            status: 'INSUFFICIENT_DATA',
+            reason: 'Missing authentic implied volatility and India VIX; refusing fabricated IV=0.14.',
+            strike: reqStrike,
+            option_type: optType,
+            expiry_date: bundle.expiryUsed,
+            dte_days: +dteDays.toFixed(2),
+            iv: null,
+            greeks: null,
+            benchmark_vs_market: null,
+            scenarios: [],
+          },
+        };
+      }
       const g = computeBlack76(spotPx || reqStrike, reqStrike, tYr, 0.065, ivDecimal, optType);
       const entryBase = matchedLeg?.ltp ?? g.theoretical_price;
       const marketMid =
