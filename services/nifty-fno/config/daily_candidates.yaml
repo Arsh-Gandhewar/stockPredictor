@@ -1,0 +1,81 @@
+# Pre-registered Daily Candidate Learners & Feature Sets (Phase 8 — R1, R5)
+# Frozen and committed BEFORE running any Phase 8 outer-OOS evaluation.
+schema_version: "daily-candidates-v1"
+protocol_version: "1.1.0"
+random_state: 42
+
+learners:
+  logreg_l2:
+    role: "PRIMARY"
+    impute: "train_median"
+    winsorize_quantiles: [0.01, 0.99]
+    standardize: true
+    C_grid: [0.01, 0.05, 0.2]
+    shrink_lambda_grid: [0.0, 0.25, 0.5, 0.75]
+    max_iter: 500
+  lgbm_small:
+    role: "PRIMARY"
+    params:
+      num_leaves: 4
+      max_depth: 2
+      min_child_samples: 50
+      learning_rate: 0.03
+      n_estimators: 100
+      subsample: 0.7
+      subsample_freq: 1
+      colsample_bytree: 0.7
+      reg_lambda: 10.0
+      random_state: 42
+      verbose: -1
+    shrink_lambda_grid: [0.0, 0.25, 0.5, 0.75]
+  legacy_lgbm:
+    role: "DIAGNOSTIC"
+    note: "Round 1 default DirectionPredictor(model_kind='lightgbm'); kept solely to quantify overfit gap."
+
+feature_sets:
+  price_only:
+    - ret_1
+    - ret_3
+    - ret_5
+    - ema_gap_20
+    - rsi_14_z
+    - atr_pct
+  price_plus_context:
+    # Stationary VIX transforms + calendar + global cues (zero NSE F&O microstructure columns)
+    - ret_1
+    - ret_3
+    - ret_5
+    - ema_gap_20
+    - rsi_14_z
+    - atr_pct
+    - vix_pctile_252d
+    - vix_chg_5d
+    - is_expiry_day
+    - event_within_48h
+    - sp500_overnight_ret
+    - usdinr_ret_1d
+    - brent_ret_1d
+  price_plus_context_raw_vix_dte:
+    # Diagnostic ablation adding raw non-stationary vix_level and dte_days
+    - ret_1
+    - ret_3
+    - ret_5
+    - ema_gap_20
+    - rsi_14_z
+    - atr_pct
+    - vix_level
+    - vix_pctile_252d
+    - vix_chg_5d
+    - dte_days
+    - is_expiry_day
+    - event_within_48h
+    - sp500_overnight_ret
+    - usdinr_ret_1d
+    - brent_ret_1d
+  price_plus_context_plus_patterns:
+    # Includes 22 causal chart-pattern flags appended at runtime
+    base: "price_plus_context"
+    include_chart_patterns: true
+
+horizons: ["1d", "3d", "7d"]
+min_feature_coverage_frac: 0.90  # Real NSE columns usable only when >= 90% populated
