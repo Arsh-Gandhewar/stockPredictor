@@ -36,9 +36,17 @@ from nifty_fno.ml.model_ensemble import (
 )
 from nifty_fno.ml.model_news import FinancialNewsAnalyzer, NewsAnalysisOutput
 from nifty_fno.ml.model_positioning import PositioningForecast, PositioningPredictor
-from nifty_fno.ml.model_premium import OptionPremiumForecast, OptionPremiumPredictor
+from nifty_fno.ml.model_premium import BarrierHitEstimate, OptionPremiumForecast, OptionPremiumPredictor
 from nifty_fno.ml.model_regime import MarketRegimeClassifier, RegimeForecast
 from nifty_fno.ml.model_volatility import VolatilityForecast, VolatilityForecaster
+from nifty_fno.ml.targets import (
+    TargetEvalResult,
+    build_realized_range_target,
+    build_tradeable_move_labels,
+    build_triple_barrier_labels,
+    estimate_option_breakeven_return,
+    evaluate_alternative_targets,
+)
 from nifty_fno.ml.short_term_trainer import (
     SHORT_TERM_FEATURES,
     SHORT_TERM_HORIZONS,

@@ -736,6 +736,8 @@ class PlatformOrchestrator:
                 feature_hash=feat.feature_hash,
                 data_is_stale=self.stream.metrics.stale_quotes_detected > 0 and self.stream.metrics.accepted_events == 0,
                 calibration_degraded=degraded,
+                skill_verdict=str(st_art.get("skill_verdict", "NO_SKILL")) if st_art is not None else "NO_SKILL",
+                barrier_estimate=None,
                 is_demo=self.is_demo,
             )
             self._signal_history[sig.signal_id] = sig
@@ -774,6 +776,9 @@ class PlatformOrchestrator:
                     "reasons": sig.reasons,
                     "invalidation_conditions": sig.invalidation_conditions,
                     "is_demo": sig.is_demo,
+                    "skill_verdict": sig.skill_verdict,
+                    "expected_value_inr": sig.expected_value_inr,
+                    "ev_lower_bound_inr": sig.ev_lower_bound_inr,
                     "data_mode": self.data_mode,
                 }
             )

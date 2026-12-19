@@ -155,11 +155,6 @@ def test_regression_d6_daily_deadband_scales_without_fixed_0012() -> None:
     assert flat_frac >= 0.20, f"Fixed 0.0012 deadband collapsed daily flat class to {flat_frac:.2%}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="D8a: SignalEngine emits BUY_CE without horizon skill verification and keeps linear-tilt _barrier_hit_probability",
-)
 def test_regression_d8a_signal_requires_verified_skill_and_removes_linear_tilt() -> None:
     assert not hasattr(signal_engine_mod, "_barrier_hit_probability"), (
         "Heuristic linear-tilt _barrier_hit_probability must be removed"

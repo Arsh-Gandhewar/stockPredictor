@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-import math
 from typing import Literal, Optional
 import uuid
 
@@ -11,7 +10,7 @@ from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.ml.horizons import HORIZON_CONFIGS
 from nifty_fno.ml.model_direction import DirectionForecast
 from nifty_fno.ml.model_positioning import PositioningForecast
-from nifty_fno.ml.model_premium import OptionPremiumPredictor
+from nifty_fno.ml.model_premium import BarrierHitEstimate, OptionPremiumPredictor
 from nifty_fno.ml.model_regime import RegimeForecast
 from nifty_fno.ml.model_volatility import VolatilityForecast
 from nifty_fno.models.market_records import OptionChainMinuteRecord
@@ -69,26 +68,13 @@ class GeneratedSignal:
     reasons: list[str] = field(default_factory=list)
     invalidation_conditions: list[str] = field(default_factory=list)
     is_demo: bool = False
-
-
-def _barrier_hit_probability(
-    *,
-    entry: float,
-    target: float,
-    stop: float,
-    calibrated_dir_prob: float,
-) -> float:
-    """Estimate conservative P(Target before SL) grounded on risk/reward geometry & calibrated direction edge."""
-    reward_dist = max(1e-6, target - entry)
-    risk_dist = max(1e-6, entry - stop)
-    # Random-walk symmetric barrier hit is risk / (risk + reward); tilt linearly with calibrated edge
-    symmetric_p = risk_dist / (risk_dist + reward_dist)
-    edge_tilt = (calibrated_dir_prob - 0.5) * 0.65
-    return round(float(min(0.85, max(0.05, symmetric_p + edge_tilt))), 4)
+    skill_verdict: str = "NO_SKILL"
+    expected_value_inr: Optional[float] = None
+    ev_lower_bound_inr: Optional[float] = None
 
 
 class SignalEngine:
-    """Combines Models A-G, option chain liquidity, costs, and fail-closed safety gates."""
+    """Combines Models A-G, horizon skill verification, verified barrier-hit EV, and fail-closed safety gates."""
 
     def __init__(
         self,
@@ -120,6 +106,8 @@ class SignalEngine:
         data_is_stale: bool = False,
         feed_disconnected: bool = False,
         calibration_degraded: bool = False,
+        skill_verdict: str = "NO_SKILL",
+        barrier_estimate: Optional[BarrierHitEstimate] = None,
         is_demo: bool = False,
         lots: int = 1,
     ) -> GeneratedSignal:
@@ -161,11 +149,14 @@ class SignalEngine:
                 model_version=model_version,
                 feature_hash=feature_hash,
                 reasons=reasons,
-                invalidation_conditions=extra_invalidations or ["Wait for reliable edge & clean feeds."],
+                invalidation_conditions=extra_invalidations or ["Wait for verified edge & clean feeds."],
                 is_demo=is_demo,
+                skill_verdict=skill_verdict,
+                expected_value_inr=None,
+                ev_lower_bound_inr=None,
             )
 
-        # Gate 1: Hard operational & calibration safety checks
+        # Gate 1: Hard operational, skill-verification & calibration safety checks
         blockers: list[str] = []
         if feed_disconnected:
             blockers.append("BLOCKED: Market data feed disconnected.")
@@ -173,6 +164,11 @@ class SignalEngine:
             blockers.append("BLOCKED: Market quotes failed freshness SLA (stale).")
         if calibration_degraded:
             blockers.append("BLOCKED: Model probability calibration degraded (circuit breaker active).")
+        if skill_verdict != "VERIFIED_SKILL":
+            blockers.append(
+                f"NO_DEMONSTRATED_SKILL: Horizon '{horizon}' skill_verdict='{skill_verdict}' "
+                "(requires VERIFIED_SKILL under pre-registered evaluation protocol)."
+            )
         if not chain or chain_analytics is None:
             blockers.append("BLOCKED: Option chain snapshot incomplete or empty.")
         if blockers:
@@ -203,7 +199,7 @@ class SignalEngine:
                 ]
             )
 
-        # Gate 3: Liquid contract selection (Delta, Spread, Volume, OI, DTE)
+        # Gate 3: Liquid contract selection (Delta, Spread, Volume, OI, DTE, authentic quotes)
         contract, sel_rejections = select_option_contract(
             chain=chain,
             option_type=opt_type,
@@ -213,11 +209,50 @@ class SignalEngine:
         if contract is None:
             return _no_trade([f"NO_TRADE: No liquid {opt_type} contract qualified: {'; '.join(sel_rejections)}"])
 
-        # Gate 4: Model D option premium forecast, realistic ask entry, SL/Targets & Dated Costs
+        # Gate 4: Verified barrier-hit estimator (no linear-tilt heuristic permitted)
+        holding_days = max(1.0 / 24.0, spec.minutes / (24.0 * 60.0))
+        effective_barrier = (
+            barrier_estimate
+            if barrier_estimate is not None
+            else self.premium_predictor.estimate_barrier_and_quantiles(
+                current_premium=contract.ask,
+                forecast_underlying_move_pts=signed_move_pts,
+                forecast_iv_shift=(volatility.blended_annual_vol - contract.iv) * 0.25,
+                delta=contract.delta,
+                gamma=contract.gamma,
+                theta_daily=contract.theta_daily,
+                vega_1pct=contract.vega_1pct,
+                dte_days=contract.dte_days,
+                holding_days=holding_days,
+                bid_ask_spread_pct=contract.spread_pct,
+            )
+        )
+        if (
+            not effective_barrier.available
+            or effective_barrier.p_t1 is None
+            or effective_barrier.p_sl is None
+            or effective_barrier.p_timeout is None
+        ):
+            return _no_trade(
+                [
+                    f"NO_TRADE: Verified barrier-hit estimator unavailable "
+                    f"({effective_barrier.reason or effective_barrier.source}); heuristic linear-tilt disabled."
+                ]
+            )
+
+        p_t1 = float(effective_barrier.p_t1)
+        p_sl = float(effective_barrier.p_sl)
+        p_to = float(effective_barrier.p_timeout)
+        prob_sum = p_t1 + p_sl + p_to
+        if min(p_t1, p_sl, p_to) < 0.0 or abs(prob_sum - 1.0) > 0.05:
+            return _no_trade([f"NO_TRADE: Invalid barrier probabilities (sum={prob_sum:.4f})."])
+        p_t1, p_sl, p_to = p_t1 / prob_sum, p_sl / prob_sum, p_to / prob_sum
+
+        # Gate 5: Executable Ask entry, range/Greek-informed SL & targets, and TRUE EV (zero spread double-counting)
         entry_px = contract.ask
         entry_low = round(min(contract.ltp, contract.ask), 2)
         entry_high = round(contract.ask, 2)
-        holding_days = max(1.0 / 24.0, spec.minutes / (24.0 * 60.0))
+        spread_abs = max(0.0, contract.ask - contract.bid)
 
         prem_fc = self.premium_predictor.predict(
             current_premium=entry_px,
@@ -232,7 +267,10 @@ class SignalEngine:
             bid_ask_spread_pct=contract.spread_pct,
         )
 
-        sl_dist = max(4.0, round(entry_px * self.thresholds.sl_atr_option_fraction, 2))
+        # Anchor SL distance on fraction of premium bounded by underlying range * |delta|
+        u_range_pts = max(0.0, abs(volatility.expected_range_high_pct - volatility.expected_range_low_pct) * underlying_price * 0.5) if hasattr(volatility, "expected_range_high_pct") else 0.0
+        greek_sl = abs(contract.delta) * u_range_pts if u_range_pts > 0 else 0.0
+        sl_dist = max(4.0, round(max(entry_px * self.thresholds.sl_atr_option_fraction, greek_sl * 0.45), 2))
         stop_loss = round(max(1.0, entry_px - sl_dist), 2)
         raw_upside = max(sl_dist * self.thresholds.t1_multiplier, prem_fc.predicted_premium - entry_px)
         target_1 = round(entry_px + raw_upside, 2)
@@ -242,41 +280,86 @@ class SignalEngine:
         if rr < self.thresholds.min_risk_reward_ratio:
             return _no_trade([f"NO_TRADE: Risk/reward {rr:.2f} below minimum {self.thresholds.min_risk_reward_ratio:.2f}."])
 
-        charges = compute_fno_charges(
+        qty = contract.lot_size * lots
+        capital_exposure = entry_px * qty
+
+        # Statutory charges only (`slippage_bps_per_side=0.0`) because Ask entry and Bid exits already price the spread.
+        chg_t1 = compute_fno_charges(
             as_of_date=dt_ist.date(),
             rules=self.rules,
             instrument_kind="OPTIDX",
             lots=lots,
             entry_price=entry_px,
             exit_price=target_1,
+            slippage_bps_per_side=0.0,
             lot_size_override=contract.lot_size,
         )
-        gross_pnl_inr = (target_1 - entry_px) * contract.lot_size * lots
-        net_pnl_inr = gross_pnl_inr - charges.total_charges_and_slippage_inr
-        capital_exposure = entry_px * contract.lot_size * lots
-        exp_gross_ret = gross_pnl_inr / max(capital_exposure, 1e-6)
-        exp_net_ret = net_pnl_inr / max(capital_exposure, 1e-6)
+        chg_sl = compute_fno_charges(
+            as_of_date=dt_ist.date(),
+            rules=self.rules,
+            instrument_kind="OPTIDX",
+            lots=lots,
+            entry_price=entry_px,
+            exit_price=stop_loss,
+            slippage_bps_per_side=0.0,
+            lot_size_override=contract.lot_size,
+        )
+        to_mid = (
+            effective_barrier.timeout_exit_premium
+            if effective_barrier.timeout_exit_premium is not None
+            else (effective_barrier.p50_premium if effective_barrier.p50_premium is not None else entry_px)
+        )
+        timeout_exit_bid = round(max(0.05, to_mid - spread_abs), 2)
+        chg_to = compute_fno_charges(
+            as_of_date=dt_ist.date(),
+            rules=self.rules,
+            instrument_kind="OPTIDX",
+            lots=lots,
+            entry_price=entry_px,
+            exit_price=timeout_exit_bid,
+            slippage_bps_per_side=0.0,
+            lot_size_override=contract.lot_size,
+        )
 
-        if net_pnl_inr <= 0 or exp_net_ret < self.thresholds.min_expected_net_return_pct:
+        net_win_inr = (target_1 - entry_px) * qty - chg_t1.total_charges_only_inr
+        net_loss_abs_inr = (entry_px - stop_loss) * qty + chg_sl.total_charges_only_inr
+        net_timeout_pnl_inr = (timeout_exit_bid - entry_px) * qty - chg_to.total_charges_only_inr
+
+        expected_charges_inr = (
+            p_t1 * chg_t1.total_charges_only_inr
+            + p_sl * chg_sl.total_charges_only_inr
+            + p_to * chg_to.total_charges_only_inr
+        )
+        expected_gross_inr = (
+            p_t1 * (target_1 - entry_px) * qty
+            - p_sl * (entry_px - stop_loss) * qty
+            + p_to * (timeout_exit_bid - entry_px) * qty
+        )
+        ev_inr = p_t1 * net_win_inr - p_sl * net_loss_abs_inr + p_to * net_timeout_pnl_inr
+        if effective_barrier.ev_lower_bound_inr is not None:
+            ev_lower_bound = float(effective_barrier.ev_lower_bound_inr)
+        elif effective_barrier.prob_std_error is not None:
+            ev_lower_bound = ev_inr - 1.96 * float(effective_barrier.prob_std_error) * (net_win_inr + net_loss_abs_inr)
+        else:
+            ev_lower_bound = ev_inr
+
+        exp_gross_ret = expected_gross_inr / max(capital_exposure, 1e-6)
+        exp_net_ret = ev_inr / max(capital_exposure, 1e-6)
+
+        if ev_lower_bound <= 0.0 or exp_net_ret < self.thresholds.min_expected_net_return_pct:
             return _no_trade(
                 [
-                    f"NO_TRADE: Expected net return {exp_net_ret:.2%} after INR {charges.total_charges_and_slippage_inr:.2f} "
-                    "costs+slippage fails positive-expectancy gate."
+                    f"NON_POSITIVE_EV: True EV=INR {ev_inr:.2f} (lower bound=INR {ev_lower_bound:.2f}, "
+                    f"net_ret={exp_net_ret:.2%}) after INR {expected_charges_inr:.2f} dated statutory charges "
+                    "and ask/bid spread fails EV > 0 gate."
                 ]
             )
 
-        p_t1_before_sl = _barrier_hit_probability(
-            entry=entry_px,
-            target=target_1,
-            stop=stop_loss,
-            calibrated_dir_prob=dir_prob,
-        )
-
         reasons = [
-            f"Model A calibrated P({opt_type} direction)={dir_prob:.2%} over {horizon}",
+            f"Horizon '{horizon}' skill_verdict={skill_verdict}; Model A calibrated P({opt_type})={dir_prob:.2%}",
+            f"Barrier probs ({effective_barrier.source}): P(T1)={p_t1:.2%}, P(SL)={p_sl:.2%}, P(TO)={p_to:.2%}",
             f"Regime={regime.label} (conf={regime.confidence:.2f}), Vol={iv_cond} (forecast={volatility.blended_annual_vol:.1%})",
-            f"Positioning={positioning.predicted_regime} (PCR={chain_analytics.pcr_oi}), Spread={contract.spread_pct:.2%}",
-            f"Expected Net={exp_net_ret:.2%} after INR {charges.total_charges_and_slippage_inr:.2f} dated NSE charges+slippage",
+            f"True EV=INR {ev_inr:.2f} (LB=INR {ev_lower_bound:.2f}, {exp_net_ret:.2%}) after INR {expected_charges_inr:.2f} dated NSE charges (zero spread double-count)",
         ]
         invalidations = [
             f"Exit if option closes below SL INR {stop_loss:.2f}",
@@ -308,10 +391,10 @@ class SignalEngine:
             prob_up=direction.prob_up,
             prob_down=direction.prob_down,
             prob_sideways=direction.prob_sideways,
-            prob_target_before_sl=p_t1_before_sl,
+            prob_target_before_sl=round(p_t1, 4),
             expected_gross_return=round(exp_gross_ret, 5),
             expected_net_return=round(exp_net_ret, 5),
-            estimated_costs_inr=round(charges.total_charges_and_slippage_inr, 2),
+            estimated_costs_inr=round(expected_charges_inr, 2),
             max_capital_exposure_inr=round(capital_exposure, 2),
             regime=regime.label,
             iv_condition=iv_cond,
@@ -321,4 +404,7 @@ class SignalEngine:
             reasons=reasons,
             invalidation_conditions=invalidations,
             is_demo=is_demo,
+            skill_verdict=skill_verdict,
+            expected_value_inr=round(ev_inr, 2),
+            ev_lower_bound_inr=round(ev_lower_bound, 2),
         )

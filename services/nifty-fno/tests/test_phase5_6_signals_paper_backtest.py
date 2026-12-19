@@ -9,6 +9,7 @@ from nifty_fno.backtest import HistoricalOptionBar, OptionsBacktestEngine, Simul
 from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.ml.model_direction import DirectionForecast
 from nifty_fno.ml.model_positioning import PositioningForecast
+from nifty_fno.ml.model_premium import BarrierHitEstimate
 from nifty_fno.ml.model_regime import RegimeForecast
 from nifty_fno.ml.model_volatility import VolatilityForecast
 from nifty_fno.models.market_records import OptionChainMinuteRecord
@@ -91,6 +92,19 @@ def test_signal_engine_generates_buy_ce_and_enforces_no_trade_gates(rules: Dated
     reg_fc = RegimeForecast("BULLISH_TRENDING", 0.74, 0, 0, 0.5, 0.75)
     pos_fc = PositioningForecast(0.62, "ACCUMULATION", False, 0.8)
 
+    verified_barrier = BarrierHitEstimate(
+        available=True,
+        p_t1=0.58,
+        p_sl=0.27,
+        p_timeout=0.15,
+        p10_premium=112.0,
+        p50_premium=146.0,
+        p90_premium=188.0,
+        benchmark_greeks_premium=144.0,
+        timeout_exit_premium=143.0,
+        source="verified_unit_test_fixture",
+    )
+
     sig = engine.generate_signal(
         prediction_id="pred-1",
         decision_time=ts,
@@ -104,19 +118,37 @@ def test_signal_engine_generates_buy_ce_and_enforces_no_trade_gates(rules: Dated
         chain_analytics=analytics,
         model_version="15m-ens-v1",
         feature_hash="abc123",
+        skill_verdict="VERIFIED_SKILL",
+        barrier_estimate=verified_barrier,
     )
     assert sig.action == "BUY_CE"
     assert sig.entry_high == pytest.approx(140.5)
     assert sig.stop_loss is not None and sig.target_1 is not None and sig.target_2 is not None
     assert sig.stop_loss < sig.entry_high < sig.target_1 < sig.target_2
     assert sig.expected_net_return > 0
-    assert sig.prob_target_before_sl is not None and 0.05 <= sig.prob_target_before_sl <= 0.85
+    assert sig.expected_value_inr is not None and sig.expected_value_inr > 0
+    assert sig.prob_target_before_sl == pytest.approx(0.58)
 
-    # Calibration degradation / stale / disconnected MUST fail closed to NO_TRADE
+    # NO_SKILL, missing barrier estimator, negative EV, and operational breakers MUST fail closed to NO_TRADE
+    neg_ev_barrier = BarrierHitEstimate(
+        available=True,
+        p_t1=0.20,
+        p_sl=0.65,
+        p_timeout=0.15,
+        p10_premium=100.0,
+        p50_premium=125.0,
+        p90_premium=155.0,
+        benchmark_greeks_premium=135.0,
+        timeout_exit_premium=130.0,
+        source="verified_unit_test_fixture",
+    )
     for flag_kw in (
-        {"data_is_stale": True},
-        {"feed_disconnected": True},
-        {"calibration_degraded": True},
+        {"data_is_stale": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier},
+        {"feed_disconnected": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier},
+        {"calibration_degraded": True, "skill_verdict": "VERIFIED_SKILL", "barrier_estimate": verified_barrier},
+        {"skill_verdict": "NO_SKILL", "barrier_estimate": verified_barrier},
+        {"skill_verdict": "VERIFIED_SKILL", "barrier_estimate": None},
+        {"skill_verdict": "VERIFIED_SKILL", "barrier_estimate": neg_ev_barrier},
     ):
         blocked = engine.generate_signal(
             prediction_id="pred-blk",

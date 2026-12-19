@@ -787,21 +787,27 @@ export function runWalkForwardQuantBundle(params: {
     const bias: 'CE' | 'PE' | null =
       pUp > pDown && pUp >= 0.42 && pFlat <= 0.56 ? 'CE' : pDown > pUp && pDown >= 0.42 && pFlat <= 0.56 ? 'PE' : null;
 
-    let action: 'BUY_CE' | 'BUY_PE' | 'NO_TRADE' = 'NO_TRADE';
-    let chosenInstrument: string | null = null;
-    let chosenStrike: number | null = null;
-    let entryLo: number | null = null;
-    let entryHi: number | null = null;
-    let slPx: number | null = null;
-    let t1Px: number | null = null;
-    let t2Px: number | null = null;
-    let probTargetFirst: number | null = null;
-    let netRetExp = 0;
-    let estCosts = 0;
+    const action: 'BUY_CE' | 'BUY_PE' | 'NO_TRADE' = 'NO_TRADE';
+    const chosenInstrument: string | null = null;
+    const chosenStrike: number | null = null;
+    const entryLo: number | null = null;
+    const entryHi: number | null = null;
+    const slPx: number | null = null;
+    const t1Px: number | null = null;
+    const t2Px: number | null = null;
+    const probTargetFirst: number | null = null;
+    const netRetExp = 0;
+    const estCosts = 0;
     const reasons: string[] = [];
     const invalidations: string[] = [];
 
-    if (metrics.degraded) {
+    const skillVerdict: string =
+      (stArt && (h === '15m' || h === '30m' || h === '60m') ? stArt.skill_verdict : undefined) ?? 'NO_SKILL';
+
+    if (skillVerdict !== 'VERIFIED_SKILL') {
+      reasons.push(`NO_DEMONSTRATED_SKILL: Horizon '${h}' skill_verdict='${skillVerdict}' (requires VERIFIED_SKILL under evaluation protocol).`);
+      invalidations.push('Signals stay NO_TRADE until walk-forward BSS CI lower bound clears 0.');
+    } else if (metrics.degraded) {
       reasons.push(`NO_TRADE: Out-of-sample calibration gate failed (ECE=${metrics.ece.toFixed(3)}, Brier=${metrics.brier.toFixed(3)}).`);
       invalidations.push('Do not allocate until rolling calibration improves.');
     } else if (metrics.leakage) {
@@ -816,72 +822,8 @@ export function runWalkForwardQuantBundle(params: {
       reasons.push('NO_TRADE: Live option-chain quotes unavailable for executable spread/cost audit.');
       invalidations.push('Require live NSE/Groww bid-ask quotes before signal emission.');
     } else {
-      // Pick closest liquid option leg around delta 0.40 - 0.60 and spread <= 3.5%
-      const candidates = optionRows
-        .map((r) => ({ strike: r.strike, leg: r[bias] }))
-        .filter((x) => {
-          const leg = x.leg;
-          if (!leg || !leg.ltp || leg.ltp < 15 || (leg.oi ?? 0) < 500) return false;
-          // Strict authentic quote & Greek requirement (no fabricated bid/ask/delta/IV)
-          if (!leg.bid || !leg.ask || leg.bid <= 0 || leg.ask < leg.bid) return false;
-          if (leg.iv === null || leg.iv === undefined || leg.iv <= 0) return false;
-          if (leg.delta === null || leg.delta === undefined) return false;
-          const absD = Math.abs(leg.delta);
-          if (absD < 0.35 || absD > 0.65) return false;
-          if ((leg.ask - leg.bid) / leg.ask > 0.035) return false;
-          return true;
-        })
-        .sort((a, b) => Math.abs(Math.abs(a.leg!.delta!) - 0.5) - Math.abs(Math.abs(b.leg!.delta!) - 0.5));
-
-      const chosen = candidates[0];
-      if (!chosen || !chosen.leg || !chosen.leg.bid || !chosen.leg.ask || typeof chosen.leg.delta !== 'number') {
-        reasons.push(`NO_TRADE: No authentic quoted liquid ${bias} contract passed bid/ask, IV, delta (0.35–0.65), OI (>=500), and spread (<=3.5%) filters.`);
-        invalidations.push('Missing quotes, spread expansion, or thin strike liquidity invalidates entry.');
-      } else {
-        const leg = chosen.leg;
-        const askPx = chosen.leg.ask!;
-        const bidPx = chosen.leg.bid!;
-        const deltaAbs = Math.abs(chosen.leg.delta!);
-        const movePts = spotPx * rangePct;
-        const projGain = Math.max(askPx * 0.08, deltaAbs * movePts * 0.72);
-        const projRisk = Math.max(askPx * 0.06, deltaAbs * movePts * 0.48);
-
-        t1Px = +(askPx + projGain).toFixed(2);
-        t2Px = +(askPx + projGain * 1.45).toFixed(2);
-        slPx = +Math.max(1.0, askPx - projRisk).toFixed(2);
-        entryLo = +bidPx.toFixed(2);
-        entryHi = +askPx.toFixed(2);
-
-        const charges = computeOptionRoundTripCharges(askPx, t1Px, 1, 65);
-        estCosts = charges;
-        const winProb = bias === 'CE' ? pUp : pDown;
-        const evWin = (t1Px - askPx) * 65 - charges;
-        const evLoss = (askPx - slPx) * 65 + charges;
-        const expectedPnlInr = winProb * evWin - (1 - winProb) * evLoss;
-        netRetExp = expectedPnlInr / (askPx * 65);
-
-        if (netRetExp <= 0) {
-          reasons.push(
-            `NO_TRADE: Expected net return after Rs ${charges.toFixed(0)} charges & spread is non-positive (${(netRetExp * 100).toFixed(2)}%).`
-          );
-          invalidations.push('Positive after-cost expectancy required for signal activation.');
-          t1Px = null;
-          t2Px = null;
-          slPx = null;
-          entryLo = null;
-          entryHi = null;
-        } else {
-          action = bias === 'CE' ? 'BUY_CE' : 'BUY_PE';
-          chosenStrike = chosen.strike;
-          chosenInstrument = `NIFTY-${expiryDate}-${chosen.strike}-${bias}`;
-          probTargetFirst = +Math.min(0.75, Math.max(0.25, winProb)).toFixed(4);
-          reasons.push(
-            `Walk-forward ${mVer} probability ${(winProb * 100).toFixed(1)}% with positive net expectancy +${(netRetExp * 100).toFixed(2)}% after Rs ${charges.toFixed(2)} charges.`
-          );
-          reasons.push(`Selected liquid strike ${chosen.strike} ${bias} (Delta ${(leg.delta ?? 0).toFixed(2)}, OI ${leg.oi?.toLocaleString() ?? 'N/A'}).`);
-          invalidations.push(`Spot break against bias beyond ${slPx} option stop-loss or >15% OI unwind at ${chosen.strike}.`);
-        }
-      }
+      reasons.push('NO_TRADE: Verified historical option-path barrier-hit estimator unavailable in serverless TypeScript fallback (heuristic prob_target_before_sl removed).');
+      invalidations.push('Attach Python backend with verified historical option-path barrier estimator to evaluate executable EV.');
     }
 
     signals.push({
