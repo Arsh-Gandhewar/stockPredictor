@@ -1,0 +1,90 @@
+# QuantX NIFTY 50 F&O — Honest Evaluation & Integrity Audit Report
+
+**Branch:** `fix/fno-eval-integrity` (baseline commit `3c21f3f`)  
+**Evaluation Protocol Version:** `1.0.0` (`services/nifty-fno/config/eval_protocol.yaml`)  
+**Bonferroni Family Alpha:** `0.05 / 3 = 0.016667` (circular moving-block bootstrap, `1000` draws, seed `42`, block length `>= max(bars_ahead, 5)`)  
+**Key Conclusion:** **Zero evaluated horizons demonstrate statistically verified directional skill.** All production signal paths fail closed to **`NO_TRADE`**. No profitability claims are made.
+
+---
+
+## 1. Before vs After — Short-Term Intraday Horizons (`15m`, `30m`, `60m`)
+
+Baseline numbers are verbatim from `services/nifty-fno/docs/eval_baseline_pre_fix.json` (captured at commit `3c21f3f`). Post-fix numbers are verbatim from `apps/web/src/lib/short-term-artifact.json` (retrained after Phase 1–2 session-aware labeling, dynamic deadband, expanding 5-fold purged walk-forward, and strict climatology BSS gating).
+
+| Horizon | Feature Set | Pre-Fix Status (`3c21f3f`) | Pre-Fix Test Brier (vs Uniform `0.222222`) | Pre-Fix Holdout Acc (`n`) | Post-Fix `n_oos` (`n_eff`) | Post-Fix BSS vs Climatology (Bonf. CI) | Positive Folds | Post-Fix Non-Flat UP/DOWN Acc (CI) | Post-Fix Holdout BSS (`n`) | Post-Fix Verdict & Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`15m`** (`15m`, `k=1`) | `price + tod + 22 patterns` (36) | `PROMOTED` (`true`) | `0.222883` (hold `0.223917`) | `30.46%` (`174`) | `1,136` (`1,136`) | **`-0.017592`** (`[-0.036069, +0.000666]`) | `1 / 5` | `48.44%` (`[44.23%, 52.66%]`, `n=799`) | `-0.005440` (`212`) | **`NO_SKILL`** (`promoted=false`) |
+| **`30m`** (`15m`, `k=2`) | `price + tod + 22 patterns` (36) | `PROMOTED` (`true`) | `0.223426` (hold `0.223977`) | `25.43%` (`173`) | `1,086` (`543`) | **`-0.044587`** (`[-0.075283, -0.014064]`) | `1 / 5` | `49.43%` (`[45.17%, 53.69%]`, `n=783`) | `-0.005463` (`203`) | **`NO_SKILL`** (`promoted=false`) |
+| **`60m`** (`60m`, `k=1`) | `price + tod + 22 patterns` (36) | `PROMOTED` (`true`) | `0.215927` (hold `0.223378`) | `38.25%` (`604`) | `3,621` (`3,621`) | **`+0.001869`** (`[-0.008723, +0.012963]`) | `3 / 5` | `47.09%` (`[44.64%, 49.56%]`, `n=2,353`) | `-0.007172` (`650`) | **`NO_SKILL`** (`promoted=false`) |
+
+**Why the pre-fix models were wrongly `PROMOTED`:**
+1. Pre-fix gate accepted `brier <= min(no_trade, repeat_last, uniform + 0.01)` — allowing models worse than chance (`0.2239` vs uniform `0.2222`).
+2. Pre-fix labels used `shift(-k)` across the `15:30 -> 09:15` IST overnight gap.
+3. Pre-fix evaluation used a single split with non-chronological internal stacking.
+
+*(Note on `30m` holdout `non_flat`: `n=124`, `58.06%`, CI `[47.33%, 68.09%]` overlaps 50% and overall walk-forward BSS is `-0.0446`, CI `[-0.0753, -0.0141]` — holdout cannot override walk-forward rejection.)*
+
+---
+
+## 2. Daily Horizons (`1d`, `3d`, `7d`) — Phase 3 PIT Dataset (`daily-fno-v1`)
+
+Built across **`1,235` trading sessions (`2021-12-20` -> `2026-12-18`)** from Yahoo Finance daily spot (`^NSEI`), India VIX (`^INDIAVIX`), S&P 500 (`^GSPC`), USD/INR (`INR=X`), and Brent (`BZ=F`). All **9** NSE-archive-only microstructure columns (futures basis/OI/buildup, PCR OI/volume, max pain distance, FII/DII cash net, FII index-futures L/S ratio) are **100% missing locally** and honestly preserved as `NaN` with `*_missing=1.0` indicators. Decision time is post-close day `D`, entry `OPEN[D+1]`, label `CLOSE[D+k]/OPEN[D+1]-1`.
+
+Source: `services/nifty-fno/docs/daily_fno_eval_report.json` (`python_only: true`).
+
+| Horizon | Selected (WF Only) | `price_only` (6 usable) BSS (CI) / NF Acc | `price_plus_fno` (15 usable) BSS (CI) / NF Acc | `price_plus_fno_plus_patterns` (37 usable) BSS (CI) / NF Acc | Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`1d`** (`k=1`, `n_oos=1,011`) | `price_only` | **`-0.137678`** (`[-0.170730, -0.103394]`) / `49.14%` | `-0.229031` (`[-0.284621, -0.179548]`) / `48.51%` | `-0.180081` (`[-0.228909, -0.136846]`) / `52.43%` | **`NO_SKILL`** |
+| **`3d`** (`k=3`, `n_oos=997`) | `price_only` | **`-0.187766`** (`[-0.246100, -0.128621]`) / `49.75%` | `-0.322065` (`[-0.410453, -0.226251]`) / `44.99%` | `-0.259473` (`[-0.351751, -0.175609]`) / `48.05%` | **`NO_SKILL`** |
+| **`7d`** (`k=5`, `n_oos=992`) | `price_only` | **`-0.222236`** (`[-0.293643, -0.156766]`) / `47.72%` | `-0.363585` (`[-0.464582, -0.262409]`) / `45.85%` | `-0.271686` (`[-0.372869, -0.168733]`) / `43.57%` | **`NO_SKILL`** |
+
+*(Other horizons `1m`, `5m`, and `intraday` lack sufficient local multi-session bar archives for protocol-compliant evaluation and return `INSUFFICIENT_DATA` / `NO_TRADE`.)*
+
+---
+
+## 3. D9 Capacity, Ablation & Alternative Targets (Phase 5)
+
+Source: `services/nifty-fno/docs/ablation_phase5.json` (`scripts/run_phase5_ablation.py`, LightGBM `max_depth=3, num_leaves=7, n_estimators=90`, 5 expanding purged folds on cached `nsei_15m_train_archive.csv` and `nsei_60m_train_archive.csv`).
+
+### Drop-Column Ablation (3-Class Direction Target)
+
+| Horizon | `full_36` BSS (NF Acc) | `price + tod` (14) BSS (NF Acc) | `price + 22 patterns` (34) BSS (NF Acc) | `price_only` (12) BSS (NF Acc) | `sin_tod` / `cos_tod` OOS Perm ΔBrier |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`15m`** (`n_oos=1,166`) | `-0.032864` (`51.42%`) | `-0.034551` (`52.96%`) | `-0.035764` (`51.18%`) | `-0.038160` (`53.08%`) | `-0.000274` / `-0.001250` |
+| **`30m`** (`n_oos=1,111`) | `-0.044403` (`49.56%`) | `-0.037997` (`49.81%`) | `-0.040105` (`51.32%`) | `-0.043640` (`50.82%`) | `-0.000662` / **`+0.003909`** (#1) |
+| **`60m`** (`n_oos=3,646`) | `+0.011182` (`50.89%`, CI `[-0.0006, +0.0225]`) | `+0.008731` (`49.90%`) | `+0.000270` (`50.31%`) | `-0.007317` (`50.10%`) | **`+0.012219`** (#1, >3× #2) / `+0.000782` |
+
+**D9 Hypothesis Confirmed:** On `60m`, `sin_tod` is the dominant feature by over 3× (`+0.012219` vs #2 `vwap_gap` `+0.003862`). Dropping `sin_tod`/`cos_tod` drops BSS from `+0.0112` to `+0.0003` (and `price_only` is `-0.0073`), while `non_flat` UP-vs-DOWN accuracy remains a coin flip (**`49.9%–50.9%`**) across every subset. The model is primarily learning *intraday volatility timing (flat vs non-flat)*, not price direction.
+
+### Alternative Targets (`price_only_12`, Phase 1 Harness)
+
+| Horizon | `triple_barrier` BSS (CI) | `triple_barrier` Non-Flat Acc / `bss_up_vs_down` | `tradeable_move` BSS (CI) | `realized_range` OOS R² |
+| :--- | :--- | :--- | :--- | :--- |
+| **`15m`** (`n_oos=1,181`) | `-0.002088` (`[-0.0294, +0.0211]`, `NO_SKILL`) | `56.75%` / `-0.040769` | `-0.017571` (`[-0.0561, +0.0158]`, `NO_SKILL`) | `+0.1093` (auxiliary) |
+| **`30m`** (`n_oos=1,126`) | `-0.025866` (`[-0.0571, +0.0049]`, `NO_SKILL`) | `53.96%` / `-0.068661` | `-0.010345` (`[-0.0469, +0.0256]`, `NO_SKILL`) | `+0.0740` (auxiliary) |
+| **`60m`** (`n_oos=3,661`) | `+0.017751` (`[+0.0061, +0.0298]`, *raw flag*) | **`62.79%` / `-0.024037`** | `+0.023688` (`[+0.0018, +0.0464]`, *vol clustering*) | `+0.0526` (auxiliary) |
+
+> **Critical Audit Warning on `60m` `triple_barrier` and `tradeable_move`:** Do **NOT** adopt either target for directional option-buying signals without further research. `60m` `triple_barrier` class counts are severely imbalanced (`[SL=-1: 2004, TIMEOUT=0: 1197, T1=+1: 1148]`) due to asymmetric barriers (`down=0.1128% < up=0.1410%`) combined with conservative SL-first tie-breaking. Consequently, its raw `62.79%` non-flat accuracy triggers the `>60%` smell warning while its UP-vs-DOWN Brier Skill Score is **negative (`-0.024037`)** — worse than climatology! Similarly, `tradeable_move` (`|ret| > 0.1478%`) reflects intraday volatility clustering (predicting *how big*, not *which direction*), consistent with positive `realized_range` OOS R² (`+0.05` to `+0.11`).
+
+---
+
+## 4. Plain List of Verified vs Unverified Claims
+
+### Verified Claims
+- Pre-registered expanding purged walk-forward harness catches temporal overlap and future-feature leakage canaries.
+- Canonical horizons match strictly between Python (`HORIZON_CONFIGS`) and TypeScript (`HORIZON_SPECS`), enforced by automated parity tests.
+- Intraday labels never cross IST `15:30 -> 09:15` session boundaries; deadband thresholds are fit on training folds only.
+- Synthetic padding is isolated strictly to `is_demo=True`; fabricated option quotes (`ltp*0.996`, `ltp*1.004`, `iv=0.14`, `ltp*0.99`) and hardcoded 5-stock breadth have been removed.
+- Heuristic `_barrier_hit_probability` linear tilt has been deleted; `SignalEngine` requires `VERIFIED_SKILL`, a verified barrier-hit estimator, and positive EV lower bound after statutory charges (without double-counting bid/ask spreads).
+- Serverless TypeScript fallback never claims `ml_service_connected: true`, never fakes retraining (`503 UNAVAILABLE`), and labels its backtest `UNDERLYING_ONLY_PROXY`.
+- Backtest engine enforces 4 distinct modes (`SYNTHETIC_TEST`, `UNDERLYING_ONLY_PROXY`, `HISTORICAL_OPTION_REPLAY`, `LIVE_PAPER_TRADING`) and strict PIT timestamp validation.
+- Paper-trading ledger enforces risk-based sizing, gap stress, daily loss limit, portfolio/correlated exposure caps, expiry-day lot limit, spread/stale/calibration/drift circuit breakers, and kill switch — expected return cannot override risk limits.
+- Zero live broker order-execution paths (`place_order`, `modify_order`, `cancel_order`) exist.
+
+### Unverified / Data-Dependent Claims
+- **Profitability:** Unverified. No historical option-chain bid/ask archive is cached locally, and no directional horizon exhibits demonstrated out-of-sample skill.
+- **Intraday F&O microstructure models (`price_plus_intraday_fno`):** Blocked until `OptionChainRecorder` accumulates `>= 250` recorded IST sessions in Parquet (`recorded_sessions = 0` currently).
+- **Daily NSE F&O / FII / DII / participant OI signal value:** Blocked locally because NSE UDiFF bhavcopy, FII/DII, and participant OI archives are not cached (9/24 features are 100% `NaN`).
+- **Contract-level option premium & barrier-hit ML model:** Code & fail-closed plumbing are implemented and unit-tested, but `barrier_fitted=False` in runtime because verified historical option-path outcomes are absent.
+- **`1m`, `5m`, `intraday` trained ML models:** Require multi-session historical bar archives beyond local cache; currently return `INSUFFICIENT_DATA` / `NO_TRADE`.
+- **Live broker adapters (Kite / Upstox / Dhan):** Verified with mocked HTTP unit tests only; no live broker credentials were configured or used.
