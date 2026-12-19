@@ -115,6 +115,8 @@ export interface QuantBacktestSummary {
   data_mode: string;
   is_demo: boolean;
   ml_service_connected: boolean;
+  engine_backend?: string;
+  fallback_mode?: boolean;
   warning: string;
   summary: {
     trades_count: number;
@@ -542,6 +544,8 @@ export interface FullQuantBundle {
     data_mode: string;
     is_demo: boolean;
     ml_service_connected: boolean;
+    engine_backend?: string;
+    fallback_mode?: boolean;
     feature_drift_psi: Record<string, number>;
     models: HorizonModelPerfOut[];
   };
@@ -1048,14 +1052,18 @@ export function runWalkForwardQuantBundle(params: {
     modelsPerformance: {
       data_mode: 'LIVE',
       is_demo: false,
-      ml_service_connected: true,
+      ml_service_connected: false,
+      engine_backend: 'vercel_ts_fallback',
+      fallback_mode: true,
       feature_drift_psi: { daily_abs_ret_regime: rsiPsi },
       models: modelsPerf,
     },
     backtest: {
       data_mode: 'LIVE_HISTORICAL_REPLAY',
       is_demo: false,
-      ml_service_connected: true,
+      ml_service_connected: false,
+      engine_backend: 'vercel_ts_fallback',
+      fallback_mode: true,
       warning:
         'Evaluated strictly out-of-sample on real historical Yahoo Finance NIFTY OHLCV bars (Black-76 ATM option-premium reconstruction, conservative SL-first intrabar resolution, Ask/Bid slippage & dated NSE/SEBI 2026 STT 0.15% charges). Attach multi-year expired option-chain ticks or connect services/nifty-fno for LightGBM/XGBoost/HMM execution.',
       summary: {

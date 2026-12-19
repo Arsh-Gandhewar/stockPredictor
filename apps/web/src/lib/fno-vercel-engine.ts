@@ -1,5 +1,6 @@
 import { fetchGrowwQuote } from '@/lib/groww';
 import { answerFromModelContextOnly } from '@/lib/fno-chat-engine';
+import { getShortTermBundleProvenance } from '@/lib/short-term-artifact-runner';
 import { type ActiveChartPatternOut, computeChartPatternMatrix, summarizeActiveChartPatterns } from '@/lib/chart-patterns';
 import {
   ALL_HORIZONS,
@@ -911,7 +912,7 @@ export async function handleVercelFnoRequest(
       signals: quant.signals,
       performance: quant.modelsPerformance as unknown as Record<string, unknown>,
       backtest: quant.backtest as unknown as Record<string, unknown>,
-      mlServiceConnected: true,
+      mlServiceConnected: false,
     });
     return { status: 200, body: chatRes as unknown as Record<string, unknown> };
   }
@@ -962,26 +963,28 @@ export async function handleVercelFnoRequest(
     return {
       status: 200,
       body: {
-        ml_service_connected: true,
+        ml_service_connected: false,
+        engine_backend: 'vercel_ts_fallback',
+        fallback_mode: true,
+        artifact_provenance: getShortTermBundleProvenance(),
         data_mode: 'LIVE',
         is_demo: false,
         notice:
-          'Short-term 15m/30m/60m horizons run trained LightGBM + Logistic Regression + Isotonic stacking models on live 60d/730d NIFTY 50 bars; remaining horizons run purged walk-forward baselines (set FNO_API_URL to run live retraining in Python).',
+          'Running in serverless TypeScript fallback mode (Python FastAPI backend unreachable / FNO_API_URL unset). Short-term 15m/30m/60m run exported artifact weights; set FNO_API_URL for canonical Python execution.',
         predictions: quant.predictions,
       },
     };
   }
 
   if (apiPath === '/api/models/train-short-term' && method === 'POST') {
-    gCacheStore.__quantxFnoCache = undefined;
-    const quant = await getOrComputeVercelQuantBundle(asOfIst, expiryDate);
-    const shortTerm = quant.modelsPerformance.models.filter((m) => m.horizon === '15m' || m.horizon === '30m' || m.horizon === '60m');
     return {
-      status: 200,
+      status: 503,
       body: {
-        status: 'EVALUATED_ON_LIVE_INTRADAY_FEED',
-        generated_at_ist: asOfIst,
-        horizons: Object.fromEntries(shortTerm.map((m) => [m.horizon, m])),
+        status: 'UNAVAILABLE',
+        code: 'NOT_CONFIGURED',
+        ml_service_connected: false,
+        detail:
+          'Retraining requires the canonical Python FastAPI service (services/nifty-fno). Configure FNO_API_URL to trigger authorized retraining; cached artifacts are never reported as freshly trained.',
       },
     };
   }
@@ -1007,7 +1010,10 @@ export async function handleVercelFnoRequest(
     return {
       status: 200,
       body: {
-        ml_service_connected: true,
+        ml_service_connected: false,
+        engine_backend: 'vercel_ts_fallback',
+        fallback_mode: true,
+        artifact_provenance: getShortTermBundleProvenance(),
         data_mode: 'LIVE',
         is_demo: false,
         signals: sigs,
@@ -1018,7 +1024,7 @@ export async function handleVercelFnoRequest(
   if (apiPath === '/api/paper/portfolio') {
     return {
       status: 200,
-      body: { kill_switch_active: false, ml_service_connected: true, positions: [] },
+      body: { kill_switch_active: false, ml_service_connected: false, engine_backend: 'vercel_ts_fallback', fallback_mode: true, positions: [] },
     };
   }
 
@@ -1362,7 +1368,9 @@ export async function handleVercelFnoRequest(
         as_of_ist: asOfIst,
         data_mode: 'LIVE',
         is_demo: false,
-        ml_service_connected: true,
+        ml_service_connected: false,
+        engine_backend: 'vercel_ts_fallback',
+        fallback_mode: true,
         india_vix: vixVal,
         atm_iv: atmIv ?? (vixVal ? +(vixVal / 100).toFixed(4) : null),
         iv_skew_otm: ivSkewOtm,

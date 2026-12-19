@@ -95,6 +95,18 @@ export function getShortTermArtifact(horizon: ShortTermHorizon): HorizonArtifact
   return SHORT_TERM_BUNDLE?.horizons?.[horizon] ?? null;
 }
 
+export function getShortTermBundleProvenance(): {
+  schema_version: string;
+  feature_schema_hash: string;
+  generated_at_ist: string;
+} {
+  return {
+    schema_version: SHORT_TERM_BUNDLE?.schema_version ?? 'unknown',
+    feature_schema_hash: SHORT_TERM_BUNDLE?.feature_schema_hash ?? 'unknown',
+    generated_at_ist: SHORT_TERM_BUNDLE?.generated_at_ist ?? 'unknown',
+  };
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }

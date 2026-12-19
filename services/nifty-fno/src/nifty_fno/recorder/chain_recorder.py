@@ -21,6 +21,7 @@ from nifty_fno.db.schema import (
 )
 from nifty_fno.models.market_records import DuplicateRecordDetail, OptionChainMinuteRecord
 from nifty_fno.models.time_contracts import IST, combine_ist, ensure_ist
+from nifty_fno.storage.parquet_store import ParquetArchiveStore
 
 
 @dataclass
@@ -365,3 +366,74 @@ class OptionChainRecorder:
             if idx + 1 < max_polls:
                 sleep_fn(poll_interval_sec)
         return results
+
+    def persist_snapshot_to_parquet(
+        self,
+        *,
+        parquet_store: ParquetArchiveStore,
+        partition_date: date,
+        option_records: list[OptionChainMinuteRecord],
+        futures_record: Optional[object] = None,
+    ) -> dict[str, Optional[str]]:
+        """Persist option-chain snapshots and near-month futures candles (with OI & known_at) to Parquet."""
+        opt_path: Optional[str] = None
+        fut_path: Optional[str] = None
+        if option_records:
+            rows = [r.model_dump(mode="python") for r in option_records]
+            opt_path = str(parquet_store.write_partition("option_chain_1m", partition_date, rows))
+        if futures_record is not None:
+            f_row = (
+                futures_record.model_dump(mode="python")
+                if hasattr(futures_record, "model_dump")
+                else dict(futures_record)  # type: ignore[arg-type]
+            )
+            fut_path = str(parquet_store.write_partition("futures_1m", partition_date, [f_row]))
+        return {"option_chain_path": opt_path, "futures_path": fut_path}
+
+    @staticmethod
+    def get_recorded_session_stats(
+        parquet_store: ParquetArchiveStore,
+        *,
+        dataset: str = "option_chain_1m",
+        min_sessions_for_training: int = 250,
+    ) -> dict[str, object]:
+        """Count distinct recorded IST sessions and enforce the >=250-session gate for intraday F&O training."""
+        ds_dir = parquet_store.base_dir / dataset
+        dates: list[date] = []
+        if ds_dir.exists():
+            for part_dir in sorted(ds_dir.glob("date=*")):
+                if (part_dir / "data.parquet").exists():
+                    try:
+                        dates.append(date.fromisoformat(part_dir.name.split("=", 1)[1]))
+                    except ValueError:
+                        continue
+        count = len(set(dates))
+        trainable = count >= min_sessions_for_training
+        return {
+            "recorded_sessions": count,
+            "first_recorded_date": min(dates).isoformat() if dates else None,
+            "last_recorded_date": max(dates).isoformat() if dates else None,
+            "intraday_fno_features_trainable": trainable,
+            "intraday_feature_set": "price_plus_intraday_fno" if trainable else "price_only",
+            "min_sessions_required": min_sessions_for_training,
+        }
+
+    def ingest_futures_candles_if_configured(
+        self,
+        *,
+        expiry_date: date,
+        as_of: datetime,
+        parquet_store: ParquetArchiveStore,
+        credentials_configured: bool,
+    ) -> dict[str, object]:
+        """Credential-gated near-month futures snapshot/candle ingestion (skips cleanly without credentials)."""
+        if not credentials_configured:
+            return {"status": "SKIPPED_NO_CREDENTIALS", "rows_written": 0}
+        fut = self.adapter.fetch_futures_quote(expiry_date, as_of=as_of)
+        paths = self.persist_snapshot_to_parquet(
+            parquet_store=parquet_store,
+            partition_date=ensure_ist(as_of).date(),
+            option_records=[],
+            futures_record=fut,
+        )
+        return {"status": "INGESTED", "rows_written": 1, "futures_path": paths["futures_path"]}

@@ -28,6 +28,8 @@ from nifty_fno.calendar_rules import NSEExpiryCalendar
 from nifty_fno.chat import ModelPredictionChatbot
 from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.db.session import create_db_engine, init_db
+from nifty_fno.recorder.chain_recorder import OptionChainRecorder
+from nifty_fno.storage.parquet_store import ParquetArchiveStore
 from nifty_fno.loaders.events_loader import load_dated_macro_events
 from nifty_fno.ml import (
     FinancialNewsAnalyzer,
@@ -926,6 +928,7 @@ class PlatformOrchestrator:
         total = max(1, m.total_events_received)
         missing_pct = round((m.missing_gaps_detected / total) * 100.0, 2)
         pit = validate_ohlcv_pit_frame(self._candles_df)
+        rec_stats = OptionChainRecorder.get_recorded_session_stats(ParquetArchiveStore(self.settings.parquet_data_dir))
         return {
             "provider": m.provider,
             "data_mode": self.data_mode,
@@ -939,6 +942,11 @@ class PlatformOrchestrator:
             "duplicates_suppressed": m.duplicates_suppressed,
             "out_of_order_events": m.out_of_order_events,
             "stale_quotes_detected": m.stale_quotes_detected,
+            "recorded_sessions": rec_stats["recorded_sessions"],
+            "first_recorded_date": rec_stats["first_recorded_date"],
+            "last_recorded_date": rec_stats["last_recorded_date"],
+            "intraday_fno_features_trainable": rec_stats["intraday_fno_features_trainable"],
+            "intraday_feature_set": rec_stats["intraday_feature_set"],
             "pit_validation": {
                 "valid": pit.valid,
                 "row_count": pit.row_count,
