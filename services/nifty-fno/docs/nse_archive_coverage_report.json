@@ -1,0 +1,86 @@
+{
+  "range_start": "2021-12-20",
+  "range_end": "2026-12-18",
+  "target_trading_days": 1235,
+  "udiff_cutover_date": "2024-07-08",
+  "pit_release_time_ist_conservative": "23:00:00",
+  "pit_justification": "NSE daily EOD F&O bhavcopy & participant OI publish evening of trade date D (typically 18:00-21:00 IST); exact release minute is not archived in CSV headers, so conservative known_at = D 23:00:00 IST <= D+1 08:45:00 IST is enforced.",
+  "datasets": {
+    "fo_bhavcopy": {
+      "present_days": 1235,
+      "target_days": 1235,
+      "coverage_pct": 100.0,
+      "skipped_existing": 813,
+      "fetched_now": 422,
+      "from_manual_dropin": 0,
+      "missing_count": 0,
+      "missing_dates_sample": [],
+      "failed_http_count": 0,
+      "failed_http_sample": [],
+      "sha256_partitions_digest": "6e570dd69b357e5e71c19e2c90bea1d7e1e5f0d8a94fe696c660510c2fe30cb6",
+      "manual_dropin_dir": "services/nifty-fno/data/nse_archives/raw/fo_bhavcopy"
+    },
+    "participant_oi": {
+      "present_days": 1234,
+      "target_days": 1235,
+      "coverage_pct": 99.92,
+      "skipped_existing": 4,
+      "fetched_now": 1230,
+      "from_manual_dropin": 0,
+      "missing_count": 1,
+      "missing_dates_sample": [
+        "2025-09-19"
+      ],
+      "failed_http_count": 1,
+      "failed_http_sample": [
+        {
+          "date": "2025-09-19",
+          "status": 404,
+          "url": "https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_19092025.csv"
+        }
+      ],
+      "sha256_partitions_digest": "f9872489e402f3d697f819617d84f7266fc02319ee047e8725e4ab6e55817de4",
+      "manual_dropin_dir": "services/nifty-fno/data/nse_archives/raw/participant_oi"
+    },
+    "fii_dii": {
+      "present_days": 0,
+      "target_days": 1235,
+      "coverage_pct": 0.0,
+      "skipped_existing": 0,
+      "fetched_now": 0,
+      "from_manual_dropin": 0,
+      "missing_count": 1235,
+      "missing_dates_sample": [
+        "2021-12-20",
+        "2021-12-21",
+        "2021-12-22",
+        "2021-12-23",
+        "2021-12-24",
+        "2021-12-27",
+        "2021-12-28",
+        "2021-12-29",
+        "2021-12-30",
+        "2021-12-31",
+        "2022-01-03",
+        "2022-01-04",
+        "2022-01-05",
+        "2022-01-06",
+        "2022-01-07",
+        "2022-01-10",
+        "2022-01-11",
+        "2022-01-12",
+        "2022-01-13",
+        "2022-01-14",
+        "2022-01-17",
+        "2022-01-18",
+        "2022-01-19",
+        "2022-01-20",
+        "2022-01-21"
+      ],
+      "failed_http_count": 0,
+      "failed_http_sample": [],
+      "sha256_partitions_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "manual_dropin_dir": "services/nifty-fno/data/nse_archives/raw/fii_dii"
+    }
+  }
+}

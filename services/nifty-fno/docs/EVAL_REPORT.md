@@ -55,6 +55,25 @@ Source: `services/nifty-fno/docs/phase8_daily_fair_eval.json` (hyperparameters `
 
 *(Other horizons `1m`, `5m`, and `intraday` lack sufficient local multi-session bar archives for protocol-compliant evaluation and return `INSUFFICIENT_DATA` / `NO_TRADE`.)*
 
+### Phase 9 Decisive Rerun with REAL 5-Year NSE F&O Archives (`v1.1.0`, `n_cand=54`, `alpha=0.000926`)
+Archive coverage (`2021-12-20` -> `2026-12-18`, `1,235` trading days; `docs/nse_archive_coverage_report.json`):
+- **`fo_bhavcopy`:** `1,235 / 1,235` (**100.0%**, `2,147,815` NIFTY contract rows, legacy pre-`2024-07-08` + UDiFF `>= 2024-07-08`, conservative `known_at = D 23:00:00 IST <= D+1 08:45:00 IST`).
+- **`participant_oi`:** `1,234 / 1,235` (**99.92%**, `4,936` rows; single HTTP 404 on `2025-09-19`).
+- **`fii_dii`:** `0 / 1,235` (**0.0%**; `fiidiiTradeReact` serves latest day only; historical drop-in ready under `data/nse_archives/raw/fii_dii/`).
+- **Usable real NSE features (`>= 90%` coverage):** `fut_basis_pct` (100%), `fut_oi_chg_pct` (99.92%), `fut_buildup_code` (99.92%), `pcr_oi` (100%), `pcr_volume` (100%), `max_pain_dist_pct` (100%), `fii_idx_fut_ls_ratio` (100%). (`fii_net_cr`, `dii_net_cr` excluded at 0.0%.)
+- Source: `services/nifty-fno/docs/phase9_real_fno_eval.json` (**`verified_skill_any: false`**).
+
+| Horizon (`n_oos` / `n_eff`) | Feature Set (usable) | `logreg_l2` BSS (CI `1x` / `4x`) | `lgbm_small` BSS (CI `1x` / `4x`) | `legacy_lgbm` `[DIAG]` BSS | Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`1d`** (`1,011` / `1,011`) | `price_plus_fno` (20) | `+0.00151` (`[-0.0151, +0.0150]` / `[-0.0141, +0.0172]`) | `+0.00413` (`[-0.0054, +0.0147]` / `[-0.0093, +0.0189]`) | `-0.22835` | **`NO_SKILL`** |
+| **`1d`** (`1,011` / `1,011`) | `price_plus_fno_plus_patterns` (42) | `+0.00100` (`[-0.0120, +0.0127]` / `[-0.0145, +0.0189]`) | **`+0.00448`** (`[-0.0049, +0.0159]` / `[-0.0098, +0.0191]`) | `-0.20078` | **`NO_SKILL`** |
+| **`3d`** (`997` / `332`) | `price_plus_fno` (20) | `-0.00464` (`[-0.0187, +0.0123]` / `[-0.0232, +0.0106]`) | `-0.00997` (`[-0.0219, -0.0001]` / `[-0.0230, +0.0010]`) | `-0.31749` | **`NO_SKILL`** |
+| **`3d`** (`997` / `332`) | `price_plus_fno_plus_patterns` (42) | `+0.00034` (`[-0.0192, +0.0173]` / `[-0.0185, +0.0168]`) | `-0.00911` (`[-0.0208, +0.0032]` / `[-0.0238, +0.0027]`) | `-0.27985` | **`NO_SKILL`** |
+| **`7d`** (`992` / `198`) | `price_plus_fno` (20) | `-0.00819` (`[-0.0210, +0.0064]` / `[-0.0219, +0.0045]`) | `-0.01003` (`[-0.0205, +0.0011]` / `[-0.0213, +0.0046]`) | `-0.31456` | **`INSUFFICIENT_SAMPLES`** |
+| **`7d`** (`992` / `198`) | `price_plus_fno_plus_patterns` (42) | `-0.00635` (`[-0.0257, +0.0092]` / `[-0.0259, +0.0096]`) | `-0.00890` (`[-0.0238, +0.0088]` / `[-0.0291, +0.0135]`) | `-0.27507` | **`INSUFFICIENT_SAMPLES`** |
+
+*OOS Permutation Importance (Diagnostic Only, `logreg_l2`):* `max_pain_dist_pct` (`+0.002406`), `pcr_oi` (`+0.002204` on `price_plus_fno`, `+0.003444` on `+patterns`), and `fut_oi_chg_pct` (`+0.002624`–`+0.002723` on `3d`) ranked highest alongside `ret_1`/`ret_3`, though no configuration clears the Bonferroni CI bound > 0.
+
 ---
 
 ## 3. D9 Capacity, Ablation & Alternative Targets (Phase 5)

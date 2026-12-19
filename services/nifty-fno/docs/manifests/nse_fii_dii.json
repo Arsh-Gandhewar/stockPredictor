@@ -1,0 +1,10 @@
+{
+  "dataset_name": "nse_fii_dii",
+  "source": "manual_dropin_or_fiidiiTradeReact_latest_only",
+  "range_start": "2021-12-20",
+  "range_end": "2026-12-18",
+  "present_days": 0,
+  "coverage_pct": 0.0,
+  "sha256_partitions_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "conservative_known_at_ist": "D 23:00:00+05:30"
+}

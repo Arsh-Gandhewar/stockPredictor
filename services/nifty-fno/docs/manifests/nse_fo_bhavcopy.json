@@ -1,0 +1,10 @@
+{
+  "dataset_name": "nse_fo_bhavcopy",
+  "source": "nsearchives.nseindia.com",
+  "range_start": "2021-12-20",
+  "range_end": "2026-12-18",
+  "present_days": 1235,
+  "coverage_pct": 100.0,
+  "sha256_partitions_digest": "6e570dd69b357e5e71c19e2c90bea1d7e1e5f0d8a94fe696c660510c2fe30cb6",
+  "conservative_known_at_ist": "D 23:00:00+05:30"
+}

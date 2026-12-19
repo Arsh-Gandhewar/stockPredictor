@@ -34,6 +34,17 @@ def load_daily_candidates_config(path: Optional[Path] = None) -> dict[str, Any]:
     return yaml.safe_load(target.read_text(encoding="utf-8"))
 
 
+def assert_records_pit_safe(records: list[dict[str, Any]]) -> None:
+    """Fail hard if any record used for morning decision time has known_at > decision_time."""
+    for rec in records:
+        kn = pd.Timestamp(rec["known_at"])
+        dt = pd.Timestamp(rec["decision_time"])
+        if kn > dt:
+            raise ValueError(
+                f"PIT violation for trade_date={rec.get('trade_date')}: known_at={kn.isoformat()} > decision_time={dt.isoformat()}"
+            )
+
+
 def select_usable_features_by_coverage(
     df: pd.DataFrame,
     cols: list[str],

@@ -1,0 +1,10 @@
+{
+  "dataset_name": "nse_participant_oi",
+  "source": "nsearchives.nseindia.com",
+  "range_start": "2021-12-20",
+  "range_end": "2026-12-18",
+  "present_days": 1234,
+  "coverage_pct": 99.92,
+  "sha256_partitions_digest": "f9872489e402f3d697f819617d84f7266fc02319ee047e8725e4ab6e55817de4",
+  "conservative_known_at_ist": "D 23:00:00+05:30"
+}
