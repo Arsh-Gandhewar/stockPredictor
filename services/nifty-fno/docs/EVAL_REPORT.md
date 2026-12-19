@@ -26,17 +26,32 @@ Baseline numbers are verbatim from `services/nifty-fno/docs/eval_baseline_pre_fi
 
 ---
 
-## 2. Daily Horizons (`1d`, `3d`, `7d`) — Phase 3 PIT Dataset (`daily-fno-v1`)
+## 2. Daily Horizons (`1d`, `3d`, `7d`) — Phase 8 Fair Learners (`v1.1.0`, R1 & R5)
 
-Built across **`1,235` trading sessions (`2021-12-20` -> `2026-12-18`)** from Yahoo Finance daily spot (`^NSEI`), India VIX (`^INDIAVIX`), S&P 500 (`^GSPC`), USD/INR (`INR=X`), and Brent (`BZ=F`). All **9** NSE-archive-only microstructure columns (futures basis/OI/buildup, PCR OI/volume, max pain distance, FII/DII cash net, FII index-futures L/S ratio) are **100% missing locally** and honestly preserved as `NaN` with `*_missing=1.0` indicators. Decision time is post-close day `D`, entry `OPEN[D+1]`, label `CLOSE[D+k]/OPEN[D+1]-1`.
+Built across **`1,235` trading sessions (`2021-12-20` -> `2026-12-18`)** from Yahoo Finance daily spot (`^NSEI`), India VIX (`^INDIAVIX`), S&P 500 (`^GSPC`), USD/INR (`INR=X`), and Brent (`BZ=F`), cached under `data/daily_raw/` with SHA256 manifests verified in `docs/manifests/`.
 
-Source: `services/nifty-fno/docs/daily_fno_eval_report.json` (`python_only: true`).
+> **Important R5 Notice:** **Real NSE F&O microstructure has NOT yet been tested in Phase 8.** All 9 NSE-archive columns (futures basis/OI/buildup, PCR OI/volume, max pain distance, FII/DII net, FII index-futures L/S ratio) are 100% `NaN` locally. The middle feature set is accurately renamed **`price_plus_context`** (stationary VIX transforms `vix_pctile_252d`, `vix_chg_5d`, calendar, global cues); `price_plus_fno` is strictly reserved for Phase 9 runs containing real NSE columns (`>= 90%` coverage).
 
-| Horizon | Selected (WF Only) | `price_only` (6 usable) BSS (CI) / NF Acc | `price_plus_fno` (15 usable) BSS (CI) / NF Acc | `price_plus_fno_plus_patterns` (37 usable) BSS (CI) / NF Acc | Verdict |
+### Legacy v1.0.0 Numbers (Learner-Limited Overfit — SUPERSEDED)
+Round 1 `compare_daily_feature_sets` fit an unregularized raw `DirectionPredictor(model_kind="lightgbm")` ignoring its validation block `va`. Those numbers (`-0.1377` to `-0.3636` BSS) reflected **learner overfitting**, NOT feature information (retained below as `legacy_lgbm [DIAGNOSTIC]`).
+
+### Phase 8 Fair Nested Results (`config/daily_candidates.yaml`, commit `37702d0`, Protocol `v1.1.0`, `n_cand=42`, `alpha=0.001190`)
+Source: `services/nifty-fno/docs/phase8_daily_fair_eval.json` (hyperparameters `C` and shrinkage `lambda` selected strictly on inner `va` by multiclass Brier; outer test scores 1 configuration; `python_only: true`).
+
+| Horizon (`n_oos` / `n_eff`) | Feature Set (usable) | `logreg_l2` BSS (CI `1x` / `4x`) | `lgbm_small` BSS (CI `1x` / `4x`) | `legacy_lgbm` `[DIAG]` BSS | Verdict |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`1d`** (`k=1`, `n_oos=1,011`) | `price_only` | **`-0.137678`** (`[-0.170730, -0.103394]`) / `49.14%` | `-0.229031` (`[-0.284621, -0.179548]`) / `48.51%` | `-0.180081` (`[-0.228909, -0.136846]`) / `52.43%` | **`NO_SKILL`** |
-| **`3d`** (`k=3`, `n_oos=997`) | `price_only` | **`-0.187766`** (`[-0.246100, -0.128621]`) / `49.75%` | `-0.322065` (`[-0.410453, -0.226251]`) / `44.99%` | `-0.259473` (`[-0.351751, -0.175609]`) / `48.05%` | **`NO_SKILL`** |
-| **`7d`** (`k=5`, `n_oos=992`) | `price_only` | **`-0.222236`** (`[-0.293643, -0.156766]`) / `47.72%` | `-0.363585` (`[-0.464582, -0.262409]`) / `45.85%` | `-0.271686` (`[-0.372869, -0.168733]`) / `43.57%` | **`NO_SKILL`** |
+| **`1d`** (`1,011` / `1,011`) | `price_only` (6) | **`+0.00955`** (`[-0.0004, +0.0200]` / `[-0.0017, +0.0257]`) | `-0.00060` (`[-0.0150, +0.0125]` / `[-0.0162, +0.0149]`) | `-0.13768` | **`NO_SKILL`** |
+| **`1d`** (`1,011` / `1,011`) | `price_plus_context` (13) | `-0.01463` (`[-0.0344, +0.0056]` / `[-0.0328, +0.0030]`) | `-0.00210` (`[-0.0144, +0.0100]` / `[-0.0175, +0.0119]`) | `-0.14814` | **`NO_SKILL`** |
+| **`1d`** (`1,011` / `1,011`) | `price_plus_context_raw_vix_dte` (15) | `-0.00464` (`[-0.0241, +0.0144]` / `[-0.0247, +0.0133]`) | `-0.00136` (`[-0.0156, +0.0115]` / `[-0.0186, +0.0134]`) | `-0.22900` | **`NO_SKILL`** |
+| **`1d`** (`1,011` / `1,011`) | `price_plus_context_plus_patterns` (35) | `-0.01990` (`[-0.0397, -0.0011]` / `[-0.0464, +0.0037]`) | `-0.00122` (`[-0.0120, +0.0107]` / `[-0.0163, +0.0119]`) | `-0.13380` | **`NO_SKILL`** |
+| **`3d`** (`997` / `332`) | `price_only` (6) | `-0.00396` (`[-0.0154, +0.0070]` / `[-0.0161, +0.0060]`) | `-0.01259` (`[-0.0337, +0.0004]` / `[-0.0412, +0.0028]`) | `-0.18777` | **`NO_SKILL`** |
+| **`3d`** (`997` / `332`) | `price_plus_context` (13) | `-0.00025` (`[-0.0080, +0.0080]` / `[-0.0080, +0.0096]`) | `-0.01066` (`[-0.0244, +0.0006]` / `[-0.0256, +0.0010]`) | `-0.30803` | **`NO_SKILL`** |
+| **`3d`** (`997` / `332`) | `price_plus_context_raw_vix_dte` (15) | `-0.00030` (`[-0.0117, +0.0107]` / `[-0.0101, +0.0090]`) | `-0.00709` (`[-0.0209, +0.0043]` / `[-0.0247, +0.0056]`) | `-0.32206` | **`NO_SKILL`** |
+| **`3d`** (`997` / `332`) | `price_plus_context_plus_patterns` (35) | `+0.00059` (`[-0.0133, +0.0123]` / `[-0.0136, +0.0133]`) | `-0.00861` (`[-0.0214, +0.0023]` / `[-0.0229, +0.0024]`) | `-0.23462` | **`NO_SKILL`** |
+| **`7d`** (`992` / `198`) | `price_only` (6) | `-0.00103` (`[-0.0141, +0.0145]` / `[-0.0129, +0.0156]`) | `-0.00506` (`[-0.0122, +0.0025]` / `[-0.0123, +0.0027]`) | `-0.22224` | **`INSUFFICIENT_SAMPLES`** |
+| **`7d`** (`992` / `198`) | `price_plus_context` (13) | `-0.00478` (`[-0.0191, +0.0093]` / `[-0.0217, +0.0116]`) | `-0.00558` (`[-0.0129, +0.0020]` / `[-0.0128, +0.0036]`) | `-0.31205` | **`INSUFFICIENT_SAMPLES`** |
+| **`7d`** (`992` / `198`) | `price_plus_context_raw_vix_dte` (15) | `-0.00205` (`[-0.0145, +0.0110]` / `[-0.0202, +0.0143]`) | `-0.00342` (`[-0.0167, +0.0117]` / `[-0.0165, +0.0152]`) | `-0.36358` | **`INSUFFICIENT_SAMPLES`** |
+| **`7d`** (`992` / `198`) | `price_plus_context_plus_patterns` (35) | `-0.00821` (`[-0.0251, +0.0112]` / `[-0.0312, +0.0142]`) | `-0.01562` (`[-0.0332, +0.0064]` / `[-0.0420, +0.0078]`) | `-0.23427` | **`INSUFFICIENT_SAMPLES`** |
 
 *(Other horizons `1m`, `5m`, and `intraday` lack sufficient local multi-session bar archives for protocol-compliant evaluation and return `INSUFFICIENT_DATA` / `NO_TRADE`.)*
 

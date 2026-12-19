@@ -93,4 +93,6 @@ def test_compare_daily_feature_sets_runs_walk_forward_without_holdout() -> None:
     for h in ("1d", "3d", "7d"):
         assert report["horizons"][h]["python_only"] is True
         comps = report["horizons"][h]["comparisons"]
-        assert "price_only" in comps and "price_plus_fno" in comps and "price_plus_fno_plus_patterns" in comps
+        # Phase 8 (R5): when no real NSE F&O columns have >=90% coverage, label accurately as price_plus_context
+        assert "price_only" in comps and "price_plus_context" in comps and "price_plus_context_plus_patterns" in comps
+        assert "price_plus_fno" not in comps

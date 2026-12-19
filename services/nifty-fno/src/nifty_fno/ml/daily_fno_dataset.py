@@ -378,10 +378,14 @@ def compare_daily_feature_sets(
     """
     proto = protocol or load_eval_protocol()
     pattern_cols = [c for c in CHART_PATTERN_FEATURE_NAMES if c in daily_df.columns]
+    nse_cols = ("fut_basis_pct", "fut_oi_chg_pct", "fut_buildup_code", "pcr_oi", "pcr_volume", "max_pain_dist_pct", "fii_net_cr", "dii_net_cr", "fii_idx_fut_ls_ratio")
+    has_real_fno = any(c in daily_df.columns and daily_df[c].notna().mean() >= 0.90 for c in nse_cols)
+    mid_name = "price_plus_fno" if has_real_fno else "price_plus_context"
+    pat_name = "price_plus_fno_plus_patterns" if has_real_fno else "price_plus_context_plus_patterns"
     feature_sets: dict[str, list[str]] = {
         "price_only": list(DAILY_PRICE_FEATURES),
-        "price_plus_fno": list(DAILY_FNO_FEATURES_V1),
-        "price_plus_fno_plus_patterns": list(DAILY_FNO_FEATURES_V1) + pattern_cols,
+        mid_name: list(DAILY_FNO_FEATURES_V1),
+        pat_name: list(DAILY_FNO_FEATURES_V1) + pattern_cols,
     }
     report: dict[str, Any] = {
         "schema_version": DAILY_FNO_SCHEMA_VERSION,
