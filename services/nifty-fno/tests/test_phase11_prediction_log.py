@@ -1,11 +1,10 @@
-"""Phase 11 tests: append-only prediction log, immutability triggers, idempotent resolver & live_oos gate."""
+"""Phase 11 tests (updated for Phase 11.1 strict metadata, identity & immutability contracts)."""
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
 from pathlib import Path
 import sqlite3
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -19,10 +18,26 @@ from nifty_fno.ml.model_volatility import VolatilityForecast
 from nifty_fno.models.market_records import OptionChainMinuteRecord
 from nifty_fno.models.time_contracts import IST
 from nifty_fno.signals import SignalEngine
-from nifty_fno.storage.prediction_log import PredictionLogRecord, PredictionLogStore
+from nifty_fno.storage.prediction_log import (
+    ModelIdentity,
+    PredictionLogRecord,
+    PredictionLogStore,
+)
 
 
 RULES_DIR = Path(__file__).resolve().parents[1] / "config" / "rules"
+
+
+def _sample_identity(provenance: str = "LIVE") -> ModelIdentity:
+    return ModelIdentity(
+        horizon="15m",
+        model_version="15m-test-v1",
+        artifact_checksum="a" * 64,
+        feature_schema_version="short-term-v1",
+        data_manifest_hash="m" * 64,
+        evaluation_protocol_version="1.1.0",
+        data_provenance=provenance,
+    )
 
 
 def _sample_rec(pid: str, dt: datetime, resolves: datetime, p=(0.2, 0.2, 0.6)) -> PredictionLogRecord:
@@ -30,18 +45,28 @@ def _sample_rec(pid: str, dt: datetime, resolves: datetime, p=(0.2, 0.2, 0.6)) -
         prediction_id=pid,
         horizon="15m",
         decision_time=dt,
+        reference_event_time=dt,
+        reference_known_at=dt,
         model_version="15m-test-v1",
-        artifact_checksum="chk123",
-        feature_hash="fh456",
+        artifact_checksum="a" * 64,
+        feature_schema_version="short-term-v1",
+        feature_hash="f" * 16,
         prob_down=p[0],
         prob_sideways=p[1],
         prob_up=p[2],
-        skill_verdict="NO_SKILL",
         spot=25000.0,
         flat_threshold_return=0.001,
         train_clim_down=0.33,
         train_clim_sideways=0.34,
         train_clim_up=0.33,
+        evaluation_protocol_version="1.1.0",
+        data_manifest_hash="m" * 64,
+        data_provenance="LIVE",
+        provider="unit_test_feed",
+        source_observation_time=dt,
+        data_quality_status="OK",
+        skill_verdict="NO_SKILL",
+        holding_interval="15 minutes",
         resolves_at=resolves,
     )
 
@@ -49,7 +74,7 @@ def _sample_rec(pid: str, dt: datetime, resolves: datetime, p=(0.2, 0.2, 0.6)) -
 def test_prediction_log_is_append_only_enforced_by_triggers(tmp_path: Path) -> None:
     store = PredictionLogStore(tmp_path / "pred_log.db")
     t0 = datetime(2026, 12, 16, 10, 0, tzinfo=IST)
-    store.log_prediction(_sample_rec("p1", t0, t0 + timedelta(minutes=15)))
+    assert store.log_prediction(_sample_rec("p1", t0, t0 + timedelta(minutes=15))) == "INSERTED"
 
     with pytest.raises(sqlite3.IntegrityError, match="append-only: UPDATE forbidden"):
         with sqlite3.connect(str(tmp_path / "pred_log.db")) as conn:
@@ -70,7 +95,7 @@ def test_resolver_matches_session_aware_labels_and_is_idempotent(tmp_path: Path)
     bars = pd.DataFrame(
         {
             "event_time": [t0, t1, t2],
-            "known_at": [t0 + timedelta(minutes=15), t1 + timedelta(minutes=15), t2 + timedelta(minutes=15)],
+            "known_at": [t0, t1, t2],
             "open": [25000.0, 25100.0, 25500.0],
             "high": [25110.0, 25120.0, 25520.0],
             "low": [24990.0, 25080.0, 25480.0],
@@ -89,8 +114,13 @@ def test_resolver_matches_session_aware_labels_and_is_idempotent(tmp_path: Path)
     assert c2["resolved"] == 0
     assert c2["skipped_already_resolved"] == 2
 
-    live = store.compute_live_oos("15m", n_boot_override=100)
+    live = store.compute_live_oos(
+        _sample_identity("LIVE"),
+        as_of=t2 + timedelta(minutes=30),
+        n_boot_override=100,
+    )
     assert live["n_live"] == 1
+    assert live["status"] == "EVALUATING"
     assert live["live_oos_eligible"] is False  # < 250 live rows
 
 

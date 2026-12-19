@@ -1,6 +1,8 @@
 """Model A: Baselines & Multi-Model NIFTY Direction Predictors (LogReg, RF, XGBoost, LightGBM)."""
 
 from dataclasses import dataclass, field
+import hashlib
+import json
 from typing import Literal, Optional
 import lightgbm as lgb
 import numpy as np
@@ -85,6 +87,12 @@ class DirectionPredictor:
         self._present_classes: list[int] = list(CLASS_ORDER)
         self._fit_sample_count: int = 0
         self._training_period: Optional[str] = None
+        self._train_class_frequencies: Optional[dict[str, float]] = None
+        self._flat_threshold_return: Optional[float] = None
+        self._feature_schema_version: str = "direction-base-v1"
+        self._artifact_checksum: Optional[str] = None
+        self._evaluation_protocol_version: Optional[str] = None
+        self._data_manifest_hash: Optional[str] = None
 
     def _prepare_matrix(self, df: pd.DataFrame, fit: bool = False) -> np.ndarray:
         if not self.feature_cols:
@@ -140,8 +148,43 @@ class DirectionPredictor:
         self.ret_reg.fit(X, y_ret)
         self.rng_reg.fit(X, np.maximum(y_rng, 1e-5))
         self._fit_sample_count = int(len(train_df))
+        if len(y_dir) > 0:
+            n_tot = float(len(y_dir))
+            p_down = float(np.sum(y_dir == -1)) / n_tot
+            p_side = float(np.sum(y_dir == 0)) / n_tot
+            p_up = float(np.sum(y_dir == 1)) / n_tot
+            self._train_class_frequencies = {
+                "DOWN": round(p_down, 8),
+                "SIDEWAYS": round(p_side, 8),
+                "UP": round(p_up, 8),
+            }
+        else:
+            self._train_class_frequencies = None
+        if "flat_threshold_used" in train_df.columns and len(train_df) > 0:
+            vals = train_df["flat_threshold_used"].dropna().astype(float)
+            if not vals.empty and np.all(np.isfinite(vals)) and float(vals.iloc[0]) > 0.0:
+                self._flat_threshold_return = float(vals.iloc[0])
+            else:
+                self._flat_threshold_return = None
+        else:
+            self._flat_threshold_return = None
         if "event_time" in train_df.columns and len(train_df) > 0:
             self._training_period = f"{train_df['event_time'].iloc[0]} -> {train_df['event_time'].iloc[-1]}"
+        digest_payload = {
+            "horizon": self.horizon,
+            "model_kind": self.model_kind,
+            "feature_cols": list(self.feature_cols),
+            "feature_schema_version": self._feature_schema_version,
+            "sample_count": self._fit_sample_count,
+            "training_period": self._training_period,
+            "train_class_frequencies": self._train_class_frequencies,
+            "flat_threshold_return": self._flat_threshold_return,
+            "scaler_mean": [round(float(x), 8) for x in getattr(self.scaler, "mean_", [])],
+            "scaler_scale": [round(float(x), 8) for x in getattr(self.scaler, "scale_", [])],
+        }
+        self._artifact_checksum = hashlib.sha256(
+            json.dumps(digest_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         return self
 
     def predict_proba_ordered(self, df: pd.DataFrame) -> np.ndarray:
@@ -199,14 +242,20 @@ class DirectionPredictor:
 
     def get_metadata(self) -> dict[str, object]:
         is_fitted = self.clf is not None
-        return ModelMetadata(
+        meta = ModelMetadata(
             model_name=f"DirectionPredictor[{self.horizon}:{self.model_kind}]",
             training_status="FITTED" if is_fitted else "UNFITTED",
             sample_count=self._fit_sample_count,
             training_period=self._training_period,
-            feature_schema_version="direction-base-v1",
+            feature_schema_version=self._feature_schema_version,
             model_version=f"{self.horizon}-{self.model_kind}" if is_fitted else None,
             calibration_status="UNVERIFIED",
+            artifact_checksum=self._artifact_checksum,
             using_fallback=not is_fitted,
             notes="Base classifier unfitted." if not is_fitted else None,
         ).to_dict()
+        meta["train_class_frequencies"] = self._train_class_frequencies
+        meta["flat_threshold_return"] = self._flat_threshold_return
+        meta["evaluation_protocol_version"] = self._evaluation_protocol_version
+        meta["data_manifest_hash"] = self._data_manifest_hash
+        return meta

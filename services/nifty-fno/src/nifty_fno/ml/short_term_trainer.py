@@ -433,6 +433,7 @@ def _pack_artifact_weights(
         "bars_ahead": bars_ahead,
         "annual_periods": ann_periods,
         "flat_threshold_return": round(flat_thresh, 6),
+        "feature_schema_version": "short-term-v1",
         "feature_names": list(feature_cols),
         "feature_schema_hash": SHORT_TERM_SCHEMA_HASH,
         "scaler_mean": [round(float(x), 8) for x in scaler.mean_],
@@ -753,7 +754,20 @@ def train_short_term_horizon(
             )
             run_id = run.info.run_id
 
+    full_y_dir = np.where(
+        full_tr_df["fwd_ret"].to_numpy(dtype=float) > full_thresh,
+        1,
+        np.where(full_tr_df["fwd_ret"].to_numpy(dtype=float) < -full_thresh, -1, 0),
+    )
+    full_n = max(1, len(full_y_dir))
+    train_class_freqs = {
+        "DOWN": round(float(np.sum(full_y_dir == -1)) / full_n, 8),
+        "SIDEWAYS": round(float(np.sum(full_y_dir == 0)) / full_n, 8),
+        "UP": round(float(np.sum(full_y_dir == 1)) / full_n, 8),
+    }
+
     now_ist = datetime.now(tz=IST).isoformat()
+    artifact["train_class_frequencies"] = train_class_freqs
     artifact["promoted"] = promoted
     artifact["status"] = status
     artifact["skill_verdict"] = oos_summary["skill_verdict"]

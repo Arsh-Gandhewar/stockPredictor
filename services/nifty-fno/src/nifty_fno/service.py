@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timedelta
 import json
+import logging
 import math
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -30,7 +31,14 @@ from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.db.session import create_db_engine, init_db
 from nifty_fno.recorder.chain_recorder import OptionChainRecorder
 from nifty_fno.storage.parquet_store import ParquetArchiveStore
-from nifty_fno.storage.prediction_log import PredictionLogStore
+from nifty_fno.storage.prediction_log import (
+    ModelIdentity,
+    PredictionLogStore,
+    PredictionValidationError,
+    canonical_target_end_time,
+    make_prediction_id,
+    validate_model_identity,
+)
 from nifty_fno.loaders.events_loader import load_dated_macro_events
 from nifty_fno.ml import (
     FinancialNewsAnalyzer,
@@ -104,6 +112,14 @@ class PlatformOrchestrator:
         self._dir_models: dict[str, DirectionPredictor] = self._fit_horizon_models()
         self._signal_history: dict[str, GeneratedSignal] = {}
         self._calibration_degraded_override: dict[str, bool] = {}
+        self.prediction_log_db_path: Path = settings.resolved_prediction_log_db_path()
+        self._prediction_log_error: Optional[str] = None
+        try:
+            self.prediction_log: Optional[PredictionLogStore] = PredictionLogStore(self.prediction_log_db_path)
+        except Exception as exc:
+            self.prediction_log = None
+            self._prediction_log_error = str(exc)
+            logging.getLogger(__name__).error("Failed to initialize PredictionLogStore at %s: %s", self.prediction_log_db_path, exc)
 
     def _trained_artifacts_dir(self) -> Path:
         return self.settings.service_root / "data" / "trained"
@@ -560,6 +576,229 @@ class PlatformOrchestrator:
             ],
         }
 
+    def _extract_reference_bar_meta(
+        self,
+        bar_df: Optional[pd.DataFrame],
+        fallback_spot: float,
+    ) -> dict[str, Any]:
+        if bar_df is None or bar_df.empty:
+            return {
+                "reference_event_time": None,
+                "reference_known_at": None,
+                "source_observation_time": None,
+                "spot": float(fallback_spot) if fallback_spot and math.isfinite(fallback_spot) and fallback_spot > 0 else None,
+            }
+        last_row = bar_df.iloc[-1]
+        ref_ev: Optional[str] = None
+        ref_kn: Optional[str] = None
+        if "event_time" in last_row.index and pd.notna(last_row["event_time"]):
+            ref_ev = ensure_ist(pd.Timestamp(last_row["event_time"]).to_pydatetime()).isoformat()
+        if "known_at" in last_row.index and pd.notna(last_row["known_at"]):
+            ref_kn = ensure_ist(pd.Timestamp(last_row["known_at"]).to_pydatetime()).isoformat()
+        raw_px = last_row["close"] if "close" in last_row.index and pd.notna(last_row["close"]) else fallback_spot
+        spot_val: Optional[float] = None
+        try:
+            fv = float(raw_px)
+            if math.isfinite(fv) and fv > 0.0:
+                spot_val = round(fv, 4)
+        except Exception:
+            spot_val = None
+        return {
+            "reference_event_time": ref_ev,
+            "reference_known_at": ref_kn,
+            "source_observation_time": ref_kn or ref_ev,
+            "spot": spot_val,
+        }
+
+    def _build_horizon_model_meta(
+        self,
+        *,
+        horizon: str,
+        st_art: Optional[dict[str, Any]],
+        model: Optional[DirectionPredictor],
+        model_ver: str,
+        fallback_feature_hash: str,
+        bar_df: Optional[pd.DataFrame],
+        fallback_spot: float,
+        as_of: datetime,
+        data_is_stale: bool,
+    ) -> dict[str, Any]:
+        bar_meta = self._extract_reference_bar_meta(bar_df, fallback_spot)
+        if st_art is not None:
+            bundle_meta = self._short_term_bundle or {}
+            artifact_checksum = st_art.get("artifact_checksum")
+            feature_schema_version = st_art.get("feature_schema_version") or bundle_meta.get("schema_version")
+            feature_hash = st_art.get("feature_schema_hash") or bundle_meta.get("feature_schema_hash")
+            flat_thresh = st_art.get("flat_threshold_return")
+            train_clim = st_art.get("train_class_frequencies")
+            protocol_ver = st_art.get("evaluation_protocol_version")
+            data_manifest_hash = st_art.get("data_manifest_hash")
+            skill_verdict = st_art.get("skill_verdict")
+        elif model is not None:
+            m_meta = model.get_metadata()
+            artifact_checksum = m_meta.get("artifact_checksum")
+            feature_schema_version = m_meta.get("feature_schema_version")
+            feature_hash = fallback_feature_hash
+            flat_thresh = m_meta.get("flat_threshold_return")
+            train_clim = m_meta.get("train_class_frequencies")
+            protocol_ver = m_meta.get("evaluation_protocol_version")
+            data_manifest_hash = m_meta.get("data_manifest_hash")
+            skill_verdict = "NO_SKILL"
+        else:
+            artifact_checksum = None
+            feature_schema_version = None
+            feature_hash = None
+            flat_thresh = None
+            train_clim = None
+            protocol_ver = None
+            data_manifest_hash = None
+            skill_verdict = "NO_SKILL"
+
+        missing_fields: list[str] = []
+        for k, v in (
+            ("artifact_checksum", artifact_checksum),
+            ("feature_schema_version", feature_schema_version),
+            ("feature_hash", feature_hash),
+            ("evaluation_protocol_version", protocol_ver),
+            ("data_manifest_hash", data_manifest_hash),
+            ("skill_verdict", skill_verdict),
+            ("reference_event_time", bar_meta["reference_event_time"]),
+            ("reference_known_at", bar_meta["reference_known_at"]),
+            ("spot", bar_meta["spot"]),
+            ("flat_threshold_return", flat_thresh),
+            ("train_class_frequencies", train_clim),
+        ):
+            if v is None or (isinstance(v, str) and not v.strip()):
+                missing_fields.append(k)
+
+        identity: Optional[ModelIdentity] = None
+        if all(
+            isinstance(x, str) and x.strip()
+            for x in (model_ver, artifact_checksum, feature_schema_version, data_manifest_hash, protocol_ver)
+        ):
+            try:
+                identity = validate_model_identity(
+                    ModelIdentity(
+                        horizon=horizon,
+                        model_version=str(model_ver),
+                        artifact_checksum=str(artifact_checksum),
+                        feature_schema_version=str(feature_schema_version),
+                        data_manifest_hash=str(data_manifest_hash),
+                        evaluation_protocol_version=str(protocol_ver),
+                        data_provenance=str(self.data_provenance),
+                    )
+                )
+            except PredictionValidationError as exc:
+                missing_fields.append(f"model_identity({exc})")
+
+        resolves_at_iso: Optional[str] = None
+        if bar_meta["reference_event_time"]:
+            ref_ev_dt = ensure_ist(datetime.fromisoformat(str(bar_meta["reference_event_time"])))
+            try:
+                resolves_at_iso = canonical_target_end_time(
+                    horizon,
+                    ref_ev_dt,
+                    calendar=self.calendar,
+                ).isoformat()
+            except Exception as exc:
+                missing_fields.append(f"resolves_at({exc})")
+
+        dq_status = "STALE" if data_is_stale else ("OK" if not missing_fields else "INCOMPLETE_METADATA")
+        pred_id = (
+            make_prediction_id(horizon=horizon, decision_time=as_of, model_identity=identity)
+            if identity is not None
+            else f"pred-{horizon}-{as_of.strftime('%Y%m%dT%H%M%SZ')}-incomplete"
+        )
+        return {
+            "prediction_id": pred_id,
+            "model_identity": identity,
+            "model_version": model_ver,
+            "artifact_checksum": artifact_checksum,
+            "feature_schema_version": feature_schema_version,
+            "feature_hash": feature_hash,
+            "flat_threshold_return": float(flat_thresh) if isinstance(flat_thresh, (int, float)) and math.isfinite(float(flat_thresh)) else None,
+            "train_class_frequencies": train_clim if isinstance(train_clim, dict) else None,
+            "evaluation_protocol_version": protocol_ver,
+            "data_manifest_hash": data_manifest_hash,
+            "skill_verdict": skill_verdict,
+            "reference_event_time": bar_meta["reference_event_time"],
+            "reference_known_at": bar_meta["reference_known_at"],
+            "source_observation_time": bar_meta["source_observation_time"],
+            "spot": bar_meta["spot"],
+            "provider": self.adapter.adapter_name,
+            "data_quality_status": dq_status,
+            "holding_interval": HORIZON_CONFIGS[horizon].holding_label,
+            "resolves_at": resolves_at_iso,
+            "metadata_complete": len(missing_fields) == 0 and identity is not None,
+            "missing_metadata_fields": missing_fields,
+        }
+
+    def _compute_live_oos_safe(
+        self,
+        identity: Optional[ModelIdentity],
+        *,
+        as_of: datetime,
+        missing_fields: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        if self.prediction_log is None:
+            return {
+                "status": "UNAVAILABLE",
+                "evaluation_scope": "UNAVAILABLE",
+                "live_oos_eligible": False,
+                "n_live": 0,
+                "n_eff": 0.0,
+                "min_required": self.settings.live_oos_min_samples,
+                "min_eff_required": self.settings.live_oos_min_eff_samples,
+                "rolling_bss": None,
+                "bss_ci_low": None,
+                "bss_ci_high": None,
+                "block_len": None,
+                "excluded_count": 0,
+                "reason": f"Prediction log store unavailable: {self._prediction_log_error}",
+            }
+        if identity is None:
+            return {
+                "status": "INVALID_DATA",
+                "evaluation_scope": "UNAVAILABLE",
+                "live_oos_eligible": False,
+                "n_live": 0,
+                "n_eff": 0.0,
+                "min_required": self.settings.live_oos_min_samples,
+                "min_eff_required": self.settings.live_oos_min_eff_samples,
+                "rolling_bss": None,
+                "bss_ci_low": None,
+                "bss_ci_high": None,
+                "block_len": None,
+                "excluded_count": 0,
+                "reason": f"Incomplete model identity metadata (missing={missing_fields or []}).",
+            }
+        try:
+            return self.prediction_log.compute_live_oos(
+                identity,
+                as_of=as_of,
+                rolling_window_days=self.settings.live_oos_rolling_window_days,
+                max_staleness_hours=self.settings.live_oos_max_staleness_hours,
+                min_live_samples=self.settings.live_oos_min_samples,
+                min_eff_samples=self.settings.live_oos_min_eff_samples,
+            )
+        except Exception as exc:
+            logging.getLogger(__name__).error("live_oos evaluation failed for %s: %s", identity.horizon, exc)
+            return {
+                "status": "UNAVAILABLE",
+                "evaluation_scope": "UNAVAILABLE",
+                "live_oos_eligible": False,
+                "n_live": 0,
+                "n_eff": 0.0,
+                "min_required": self.settings.live_oos_min_samples,
+                "min_eff_required": self.settings.live_oos_min_eff_samples,
+                "rolling_bss": None,
+                "bss_ci_low": None,
+                "bss_ci_high": None,
+                "block_len": None,
+                "excluded_count": 0,
+                "reason": f"live_oos evaluation error: {exc}",
+            }
+
     def get_predictions_and_signals(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         as_of, expiry, chain, spot_px, _ = self._current_context()
         ana = analyze_option_chain(chain, as_of_ist=as_of) if chain else None
@@ -579,6 +818,7 @@ class PlatformOrchestrator:
             chain_analytics=ana,
         )
         pos_fc = self._pos_predictor.predict(feat.features)
+        data_is_stale = self.stream.metrics.stale_quotes_detected > 0 and self.stream.metrics.accepted_events == 0
 
         predictions_out: list[dict[str, Any]] = []
         signals_out: list[dict[str, Any]] = []
@@ -590,12 +830,15 @@ class PlatformOrchestrator:
                 if h in SHORT_TERM_HORIZONS
                 else None
             )
+            bar_df_used: Optional[pd.DataFrame] = self._candles_df
+            model_used: Optional[DirectionPredictor] = None
             if st_art is not None:
                 bar_df = self._candles_df
                 if not self.is_demo:
                     cand = self._short_term_60m_df if h == "60m" else self._short_term_15m_df
                     if cand is not None and len(cand) >= 40:
                         bar_df = cand
+                bar_df_used = bar_df
                 feat_df = compute_intraday_short_term_features(
                     bar_df, annual_periods=float(st_art.get("annual_periods", 252 * 25))
                 )
@@ -604,19 +847,20 @@ class PlatformOrchestrator:
                 dir_fc = DirectionForecast(
                     horizon=h,
                     model_family="lgbm-logreg-iso",
-                    prob_up=round(float(probs[0, 2]), 4),
-                    prob_down=round(float(probs[0, 0]), 4),
-                    prob_sideways=round(float(probs[0, 1]), 4),
+                    prob_up=round(float(probs[0, 2]), 6),
+                    prob_down=round(float(probs[0, 0]), 6),
+                    prob_sideways=round(float(probs[0, 1]), 6),
                     expected_return=round(float(pred_ret[0]), 6),
                     expected_range_pct=round(float(pred_rng[0]), 6),
                     feature_importances=st_art.get("feature_importances", {}),
                 )
                 model_ver = str(st_art.get("model_version", f"{h}-lgbm-logreg-iso-v1"))
                 default_degraded = bool((st_art.get("metrics", {}).get("test", {})).get("calibration_degraded", False))
+                pred_available = True
             else:
-                model = self._dir_models.get(h)
-                if model is not None:
-                    dir_fc = model.predict(latest_row)[0]
+                model_used = self._dir_models.get(h)
+                if model_used is not None:
+                    dir_fc = model_used.predict(latest_row)[0]
                     model_ver = f"{h}-{dir_fc.model_family}-v1"
                     default_degraded = False
                     pred_available = True
@@ -626,11 +870,24 @@ class PlatformOrchestrator:
                     default_degraded = True
                     pred_available = False
 
-            if st_art is not None:
-                pred_available = True
-
             degraded = self._calibration_degraded_override.get(h, default_degraded)
-            pred_id = f"pred-{h}-{as_of.strftime('%Y%m%d%H%M')}"
+            meta = self._build_horizon_model_meta(
+                horizon=h,
+                st_art=st_art,
+                model=model_used,
+                model_ver=model_ver,
+                fallback_feature_hash=feat.feature_hash,
+                bar_df=bar_df_used,
+                fallback_spot=spot_px,
+                as_of=as_of,
+                data_is_stale=data_is_stale,
+            )
+            pred_id = str(meta["prediction_id"])
+            live_oos = self._compute_live_oos_safe(
+                meta["model_identity"],
+                as_of=as_of,
+                missing_fields=meta["missing_metadata_fields"],
+            )
 
             if not pred_available or dir_fc is None:
                 predictions_out.append(
@@ -638,7 +895,13 @@ class PlatformOrchestrator:
                         "prediction_id": pred_id,
                         "horizon": h,
                         "holding_label": HORIZON_CONFIGS[h].holding_label,
+                        "holding_interval": meta["holding_interval"],
                         "decision_time": as_of.isoformat(),
+                        "reference_event_time": meta["reference_event_time"],
+                        "reference_known_at": meta["reference_known_at"],
+                        "source_observation_time": meta["source_observation_time"],
+                        "resolves_at": meta["resolves_at"],
+                        "spot": meta["spot"],
                         "available": False,
                         "status": "INSUFFICIENT_DATA",
                         "prob_up": None,
@@ -651,6 +914,19 @@ class PlatformOrchestrator:
                         "confidence": None,
                         "regime": reg.label,
                         "model_version": model_ver,
+                        "artifact_checksum": meta["artifact_checksum"],
+                        "feature_schema_version": meta["feature_schema_version"],
+                        "feature_hash": meta["feature_hash"],
+                        "flat_threshold_return": meta["flat_threshold_return"],
+                        "train_class_frequencies": meta["train_class_frequencies"],
+                        "evaluation_protocol_version": meta["evaluation_protocol_version"],
+                        "data_manifest_hash": meta["data_manifest_hash"],
+                        "skill_verdict": meta["skill_verdict"],
+                        "provider": meta["provider"],
+                        "data_quality_status": meta["data_quality_status"],
+                        "metadata_complete": False,
+                        "missing_metadata_fields": meta["missing_metadata_fields"],
+                        "live_oos": live_oos,
                         "calibration_degraded": True,
                         "data_mode": self.data_mode,
                         "data_provenance": self.data_provenance,
@@ -659,7 +935,7 @@ class PlatformOrchestrator:
                 )
                 signals_out.append(
                     {
-                        "signal_id": f"sig-insuff-{h}-{as_of.strftime('%Y%m%d%H%M')}",
+                        "signal_id": f"sig-insuff-{h}-{as_of.strftime('%Y%m%dT%H%M%SZ')}",
                         "prediction_id": pred_id,
                         "decision_time": as_of.isoformat(),
                         "expires_at": (as_of + timedelta(minutes=max(5, HORIZON_CONFIGS[h].minutes))).isoformat(),
@@ -688,7 +964,8 @@ class PlatformOrchestrator:
                         "iv_condition": vol_fc.vol_regime_signal,
                         "confidence": None,
                         "model_version": model_ver,
-                        "feature_hash": feat.feature_hash,
+                        "feature_hash": meta["feature_hash"] or feat.feature_hash,
+                        "live_oos": live_oos,
                         "reasons": ["INSUFFICIENT_DATA: No trained model available for this horizon bar interval."],
                         "invalidation_conditions": ["Train validated model with sufficient real historical bars."],
                         "is_demo": self.is_demo,
@@ -702,7 +979,13 @@ class PlatformOrchestrator:
                     "prediction_id": pred_id,
                     "horizon": h,
                     "holding_label": HORIZON_CONFIGS[h].holding_label,
+                    "holding_interval": meta["holding_interval"],
                     "decision_time": as_of.isoformat(),
+                    "reference_event_time": meta["reference_event_time"],
+                    "reference_known_at": meta["reference_known_at"],
+                    "source_observation_time": meta["source_observation_time"],
+                    "resolves_at": meta["resolves_at"],
+                    "spot": meta["spot"],
                     "available": True,
                     "status": "AVAILABLE",
                     "prob_up": dir_fc.prob_up,
@@ -715,6 +998,19 @@ class PlatformOrchestrator:
                     "confidence": max(dir_fc.prob_up, dir_fc.prob_down, dir_fc.prob_sideways),
                     "regime": reg.label,
                     "model_version": model_ver,
+                    "artifact_checksum": meta["artifact_checksum"],
+                    "feature_schema_version": meta["feature_schema_version"],
+                    "feature_hash": meta["feature_hash"],
+                    "flat_threshold_return": meta["flat_threshold_return"],
+                    "train_class_frequencies": meta["train_class_frequencies"],
+                    "evaluation_protocol_version": meta["evaluation_protocol_version"],
+                    "data_manifest_hash": meta["data_manifest_hash"],
+                    "skill_verdict": meta["skill_verdict"],
+                    "provider": meta["provider"],
+                    "data_quality_status": meta["data_quality_status"],
+                    "metadata_complete": meta["metadata_complete"],
+                    "missing_metadata_fields": meta["missing_metadata_fields"],
+                    "live_oos": live_oos,
                     "calibration_degraded": degraded,
                     "data_mode": self.data_mode,
                     "data_provenance": self.data_provenance,
@@ -734,11 +1030,22 @@ class PlatformOrchestrator:
                 chain=chain,
                 chain_analytics=ana,
                 model_version=model_ver,
-                feature_hash=feat.feature_hash,
-                data_is_stale=self.stream.metrics.stale_quotes_detected > 0 and self.stream.metrics.accepted_events == 0,
+                feature_hash=str(meta["feature_hash"] or feat.feature_hash),
+                data_is_stale=data_is_stale,
                 calibration_degraded=degraded,
-                skill_verdict=str(st_art.get("skill_verdict", "NO_SKILL")) if st_art is not None else "NO_SKILL",
+                skill_verdict=str(meta["skill_verdict"] or "NO_SKILL"),
                 barrier_estimate=None,
+                live_oos_n=int(live_oos["n_live"]) if live_oos.get("n_live") is not None else None,
+                live_oos_bss_ci_low=(
+                    float(live_oos["bss_ci_low"]) if live_oos.get("bss_ci_low") is not None else None
+                ),
+                live_oos_eligible=bool(live_oos.get("live_oos_eligible", False)),
+                live_oos_n_eff=(
+                    float(live_oos["n_eff"]) if live_oos.get("n_eff") is not None else None
+                ),
+                live_oos_status=str(live_oos.get("status") or "UNAVAILABLE"),
+                live_oos_min_samples=self.settings.live_oos_min_samples,
+                live_oos_min_eff_samples=self.settings.live_oos_min_eff_samples,
                 is_demo=self.is_demo,
             )
             self._signal_history[sig.signal_id] = sig
@@ -774,6 +1081,7 @@ class PlatformOrchestrator:
                     "confidence": sig.confidence,
                     "model_version": sig.model_version,
                     "feature_hash": sig.feature_hash,
+                    "live_oos": live_oos,
                     "reasons": sig.reasons,
                     "invalidation_conditions": sig.invalidation_conditions,
                     "is_demo": sig.is_demo,
@@ -872,8 +1180,8 @@ class PlatformOrchestrator:
         }
 
     def get_model_performance_payload(self) -> dict[str, Any]:
+        as_of, _, _, spot_px, _ = self._current_context()
         items: list[dict[str, Any]] = []
-        pred_log = PredictionLogStore(self.settings.parquet_data_dir.parent / "prediction_log.db")
         psi_rsi = compute_feature_drift_psi(
             self._indicators_df["rsi_14"].iloc[:50],
             self._indicators_df["rsi_14"].iloc[50:],
@@ -887,10 +1195,32 @@ class PlatformOrchestrator:
             if st_art is not None:
                 test_m = (st_art.get("metrics") or {}).get("test") or {}
                 degraded = self._calibration_degraded_override.get(h, bool(test_m.get("calibration_degraded", False)))
+                model_ver = str(st_art.get("model_version", f"{h}-lgbm-logreg-iso"))
+                bar_df = self._candles_df
+                if not self.is_demo:
+                    cand = self._short_term_60m_df if h == "60m" else self._short_term_15m_df
+                    if cand is not None and len(cand) >= 40:
+                        bar_df = cand
+                meta = self._build_horizon_model_meta(
+                    horizon=h,
+                    st_art=st_art,
+                    model=None,
+                    model_ver=model_ver,
+                    fallback_feature_hash="",
+                    bar_df=bar_df,
+                    fallback_spot=spot_px,
+                    as_of=as_of,
+                    data_is_stale=False,
+                )
+                live_oos = self._compute_live_oos_safe(
+                    meta["model_identity"],
+                    as_of=as_of,
+                    missing_fields=meta["missing_metadata_fields"],
+                )
                 items.append(
                     {
                         "horizon": h,
-                        "model_version": str(st_art.get("model_version", f"{h}-lgbm-logreg-iso")),
+                        "model_version": model_ver,
                         "sample_count": int(test_m.get("sample_count", 0)),
                         "directional_accuracy": float(test_m.get("directional_accuracy", 0.0)),
                         "brier_score": float(test_m.get("brier_score", 0.3)),
@@ -899,7 +1229,7 @@ class PlatformOrchestrator:
                         "suspected_leakage": bool(test_m.get("suspected_leakage", False)),
                         "calibration_degraded": degraded,
                         "feature_importances": st_art.get("feature_importances", {}),
-                        "live_oos": pred_log.compute_live_oos(h),
+                        "live_oos": live_oos,
                     }
                 )
                 continue
@@ -915,10 +1245,27 @@ class PlatformOrchestrator:
                 cal = compute_calibration_metrics(np.array([], dtype=int), np.empty((0, 3)))
                 imps = {}
             degraded = self._calibration_degraded_override.get(h, cal.calibration_degraded)
+            model_ver = f"{h}-{m.model_kind if m else 'baseline'}-v1"
+            meta = self._build_horizon_model_meta(
+                horizon=h,
+                st_art=None,
+                model=m,
+                model_ver=model_ver,
+                fallback_feature_hash="",
+                bar_df=self._indicators_df,
+                fallback_spot=spot_px,
+                as_of=as_of,
+                data_is_stale=False,
+            )
+            live_oos = self._compute_live_oos_safe(
+                meta["model_identity"],
+                as_of=as_of,
+                missing_fields=meta["missing_metadata_fields"],
+            )
             items.append(
                 {
                     "horizon": h,
-                    "model_version": f"{h}-{m.model_kind if m else 'baseline'}-v1",
+                    "model_version": model_ver,
                     "sample_count": cal.sample_count,
                     "directional_accuracy": cal.directional_accuracy,
                     "brier_score": cal.brier_score,
@@ -927,12 +1274,29 @@ class PlatformOrchestrator:
                     "suspected_leakage": cal.suspected_leakage,
                     "calibration_degraded": degraded,
                     "feature_importances": imps,
-                    "live_oos": pred_log.compute_live_oos(h),
+                    "live_oos": live_oos,
                 }
             )
+        ops_status = (
+            self.prediction_log.get_ops_status()
+            if self.prediction_log is not None
+            else {
+                "db_path": str(self.prediction_log_db_path),
+                "last_successful_collection_utc": None,
+                "last_successful_resolution_utc": None,
+                "last_collection_status": "ERROR",
+                "last_resolution_status": "ERROR",
+                "last_collection_error": self._prediction_log_error,
+                "last_resolution_error": self._prediction_log_error,
+                "unresolved_count": 0,
+                "unresolved_by_reason": {},
+            }
+        )
         return {
             "data_mode": self.data_mode,
             "is_demo": self.is_demo,
+            "prediction_log_db_path": str(self.prediction_log_db_path),
+            "prediction_log_ops": ops_status,
             "feature_drift_psi": {"rsi_14": psi_rsi},
             "models": items,
         }

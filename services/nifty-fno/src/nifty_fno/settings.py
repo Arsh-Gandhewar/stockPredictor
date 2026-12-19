@@ -28,6 +28,11 @@ class AppSettings(BaseSettings):
         default=DEFAULT_SERVICE_ROOT / "tests" / "fixtures" / "synthetic_replay"
     )
     parquet_data_dir: Path = Field(default=DEFAULT_SERVICE_ROOT / "data" / "parquet")
+    prediction_log_db_path: Path = Field(default=DEFAULT_SERVICE_ROOT / "data" / "prediction_log.db")
+    live_oos_rolling_window_days: int = Field(default=90, ge=1)
+    live_oos_max_staleness_hours: float = Field(default=72.0, gt=0.0)
+    live_oos_min_samples: int = Field(default=250, ge=250)
+    live_oos_min_eff_samples: int = Field(default=100, ge=1)
     model_artifacts_dir: Path = Field(default=DEFAULT_SERVICE_ROOT / "data" / "models")
     mlflow_tracking_uri: str = Field(
         default=f"sqlite:///{(DEFAULT_SERVICE_ROOT / 'data' / 'mlflow.db').as_posix()}"
@@ -71,6 +76,10 @@ class AppSettings(BaseSettings):
     gemini_api_key: Optional[SecretStr] = Field(default=None)
     gemini_model: str = Field(default="gemini-2.5-flash")
 
+    def resolved_prediction_log_db_path(self) -> Path:
+        """Return the single canonical absolute path to the append-only prediction log SQLite DB."""
+        return Path(self.prediction_log_db_path).expanduser().resolve()
+
     def safe_summary(self) -> dict[str, object]:
         """Return non-sensitive diagnostic summary (credentials strictly masked)."""
         return {
@@ -78,6 +87,13 @@ class AppSettings(BaseSettings):
             "demo_mode": self.demo_mode,
             "rules_dir": str(self.rules_dir),
             "parquet_data_dir": str(self.parquet_data_dir),
+            "prediction_log_db_path": str(self.resolved_prediction_log_db_path()),
+            "live_oos_policy": {
+                "rolling_window_days": self.live_oos_rolling_window_days,
+                "max_staleness_hours": self.live_oos_max_staleness_hours,
+                "min_samples": self.live_oos_min_samples,
+                "min_eff_samples": self.live_oos_min_eff_samples,
+            },
             "database_backend": "sqlite" if self.database_url.startswith("sqlite") else "postgresql",
             "redis_configured": bool(self.redis_url),
             "providers_configured": {

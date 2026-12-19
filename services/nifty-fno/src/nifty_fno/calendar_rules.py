@@ -37,6 +37,18 @@ class NSEExpiryCalendar:
             curr += timedelta(days=1)
         return curr
 
+    def add_trading_days(self, d: date, n: int) -> date:
+        """Advance strictly by `n` active NSE trading sessions (skipping weekends & holidays)."""
+        if n < 0:
+            raise ValueError(f"n must be >= 0, got {n}")
+        curr = d
+        remaining = int(n)
+        while remaining > 0:
+            curr += timedelta(days=1)
+            if self.is_trading_day(curr):
+                remaining -= 1
+        return curr
+
     def trading_days_between(self, start: date, end: date) -> list[date]:
         """Return ordered trading dates in [start, end]."""
         if start > end:

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+import math
 from typing import Literal, Optional
 import uuid
 
@@ -110,6 +111,11 @@ class SignalEngine:
         barrier_estimate: Optional[BarrierHitEstimate] = None,
         live_oos_n: Optional[int] = None,
         live_oos_bss_ci_low: Optional[float] = None,
+        live_oos_eligible: Optional[bool] = None,
+        live_oos_n_eff: Optional[float] = None,
+        live_oos_status: Optional[str] = None,
+        live_oos_min_samples: int = 250,
+        live_oos_min_eff_samples: int = 100,
         is_demo: bool = False,
         lots: int = 1,
     ) -> GeneratedSignal:
@@ -171,10 +177,33 @@ class SignalEngine:
                 f"NO_DEMONSTRATED_SKILL: Horizon '{horizon}' skill_verdict='{skill_verdict}' "
                 "(requires VERIFIED_SKILL under pre-registered evaluation protocol)."
             )
-        if live_oos_n is None or live_oos_n < 250 or live_oos_bss_ci_low is None or live_oos_bss_ci_low <= 0.0:
+        min_live_req = max(250, int(live_oos_min_samples))
+        if live_oos_eligible is False:
             blockers.append(
-                f"LIVE_OOS_GATE_BLOCKED: live_oos n_live={live_oos_n} (requires >=250) "
+                f"LIVE_OOS_GATE_BLOCKED: live_oos_eligible=False (status={live_oos_status}, "
+                f"n_live={live_oos_n}, n_eff={live_oos_n_eff}, bss_ci_low={live_oos_bss_ci_low})."
+            )
+        elif live_oos_status is not None and live_oos_status != "ELIGIBLE":
+            blockers.append(
+                f"LIVE_OOS_GATE_BLOCKED: live_oos_status='{live_oos_status}' (requires 'ELIGIBLE')."
+            )
+        elif (
+            live_oos_n is None
+            or live_oos_n < min_live_req
+            or live_oos_bss_ci_low is None
+            or not math.isfinite(float(live_oos_bss_ci_low))
+            or float(live_oos_bss_ci_low) <= 0.0
+        ):
+            blockers.append(
+                f"LIVE_OOS_GATE_BLOCKED: live_oos n_live={live_oos_n} (requires >={min_live_req}) "
                 f"and bss_ci_low={live_oos_bss_ci_low} (requires >0.0)."
+            )
+        elif live_oos_n_eff is not None and (
+            not math.isfinite(float(live_oos_n_eff)) or float(live_oos_n_eff) < float(live_oos_min_eff_samples)
+        ):
+            blockers.append(
+                f"LIVE_OOS_GATE_BLOCKED: overlap-adjusted n_eff={live_oos_n_eff} "
+                f"(requires >={live_oos_min_eff_samples})."
             )
         if not chain or chain_analytics is None:
             blockers.append("BLOCKED: Option chain snapshot incomplete or empty.")

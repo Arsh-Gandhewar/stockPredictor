@@ -46,13 +46,13 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--web-artifact", default="", help="Optional Next.js public/src lib artifact JSON path")
 
     p_lp = sub.add_parser("log-predictions", help="Append current horizon predictions to immutable forward log")
-    p_lp.add_argument("--log-db", default="data/prediction_log.db", help="Path to append-only SQLite prediction log")
+    p_lp.add_argument("--log-db", default=None, help="Optional override path; defaults to settings.prediction_log_db_path")
 
     p_ro = sub.add_parser("resolve-outcomes", help="Idempotently resolve completed prediction windows in forward log")
-    p_ro.add_argument("--log-db", default="data/prediction_log.db", help="Path to append-only SQLite prediction log")
-    p_ro.add_argument("--bars-15m", default="data/trained/nsei_15m_train_archive.csv")
-    p_ro.add_argument("--bars-60m", default="data/trained/nsei_60m_train_archive.csv")
-    p_ro.add_argument("--bars-1d", default="data/daily_raw/spot_daily.csv")
+    p_ro.add_argument("--log-db", default=None, help="Optional override path; defaults to settings.prediction_log_db_path")
+    p_ro.add_argument("--bars-15m", default=None)
+    p_ro.add_argument("--bars-60m", default=None)
+    p_ro.add_argument("--bars-1d", default=None)
 
     args = parser.parse_args(argv)
     settings = get_settings()
@@ -134,56 +134,124 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "log-predictions":
-        from datetime import timedelta
-        from nifty_fno.ml.horizons import HORIZON_CONFIGS
+        from datetime import timezone
+        import logging
         from nifty_fno.service import PlatformOrchestrator
-        from nifty_fno.storage.prediction_log import PredictionLogRecord, PredictionLogStore
+        from nifty_fno.storage.prediction_log import (
+            PredictionConflictError,
+            PredictionLogRecord,
+            PredictionLogStore,
+            PredictionValidationError,
+        )
 
-        log_store = PredictionLogStore(Path(args.log_db))
-        orch = PlatformOrchestrator(settings)
-        preds, _ = orch.get_predictions_and_signals()
-        logged = 0
-        for p in preds:
-            if not p.get("available"):
-                continue
-            h = p["horizon"]
-            spec = HORIZON_CONFIGS[h]
-            dec = ensure_ist(datetime.fromisoformat(p["decision_time"]))
-            rec = PredictionLogRecord(
-                prediction_id=p["prediction_id"],
-                horizon=h,
-                decision_time=dec,
-                model_version=str(p["model_version"]),
-                artifact_checksum=str(p.get("artifact_checksum") or "none"),
-                feature_hash=str(p.get("feature_hash") or "none"),
-                prob_down=float(p["prob_down"]),
-                prob_sideways=float(p["prob_sideways"]),
-                prob_up=float(p["prob_up"]),
-                skill_verdict=str(p.get("skill_verdict") or "NO_SKILL"),
-                spot=float(p.get("spot") or 0.0),
-                flat_threshold_return=float(p.get("flat_threshold_return") or 0.001),
-                train_clim_down=1.0 / 3.0,
-                train_clim_sideways=1.0 / 3.0,
-                train_clim_up=1.0 / 3.0,
-                resolves_at=dec + timedelta(minutes=max(1, spec.minutes)),
+        db_path = Path(args.log_db).expanduser().resolve() if args.log_db else settings.resolved_prediction_log_db_path()
+        started_utc = datetime.now(tz=timezone.utc).isoformat()
+        log_store = PredictionLogStore(db_path)
+        counts = {"inserted": 0, "duplicate_idempotent": 0, "rejected": 0, "skipped_unavailable": 0}
+        rejected_reasons: list[dict[str, object]] = []
+        try:
+            orch = PlatformOrchestrator(settings)
+            preds, _ = orch.get_predictions_and_signals()
+            for p in preds:
+                if not p.get("available"):
+                    counts["skipped_unavailable"] += 1
+                    continue
+                h = str(p["horizon"])
+                clim = p.get("train_class_frequencies")
+                missing = list(p.get("missing_metadata_fields") or [])
+                if not p.get("metadata_complete") or not isinstance(clim, dict):
+                    counts["rejected"] += 1
+                    rejected_reasons.append(
+                        {"horizon": h, "prediction_id": p.get("prediction_id"), "reason": f"incomplete_metadata: {missing}"}
+                    )
+                    continue
+                try:
+                    rec = PredictionLogRecord(
+                        prediction_id=str(p["prediction_id"]),
+                        horizon=h,
+                        decision_time=ensure_ist(datetime.fromisoformat(str(p["decision_time"]))),
+                        reference_event_time=ensure_ist(datetime.fromisoformat(str(p["reference_event_time"]))),
+                        reference_known_at=ensure_ist(datetime.fromisoformat(str(p["reference_known_at"]))),
+                        model_version=str(p["model_version"]),
+                        artifact_checksum=str(p["artifact_checksum"]),
+                        feature_schema_version=str(p["feature_schema_version"]),
+                        feature_hash=str(p["feature_hash"]),
+                        prob_down=float(p["prob_down"]),
+                        prob_sideways=float(p["prob_sideways"]),
+                        prob_up=float(p["prob_up"]),
+                        spot=float(p["spot"]),
+                        flat_threshold_return=float(p["flat_threshold_return"]),
+                        train_clim_down=float(clim["DOWN"]),
+                        train_clim_sideways=float(clim["SIDEWAYS"]),
+                        train_clim_up=float(clim["UP"]),
+                        evaluation_protocol_version=str(p["evaluation_protocol_version"]),
+                        data_manifest_hash=str(p["data_manifest_hash"]),
+                        data_provenance=str(p["data_provenance"]),
+                        provider=str(p["provider"]),
+                        source_observation_time=ensure_ist(datetime.fromisoformat(str(p["source_observation_time"]))),
+                        data_quality_status=str(p["data_quality_status"]),
+                        skill_verdict=str(p["skill_verdict"]),
+                        holding_interval=str(p["holding_interval"]),
+                        resolves_at=ensure_ist(datetime.fromisoformat(str(p["resolves_at"]))),
+                    )
+                    res_tag = log_store.log_prediction(rec)
+                    if res_tag == "INSERTED":
+                        counts["inserted"] += 1
+                    else:
+                        counts["duplicate_idempotent"] += 1
+                except (PredictionValidationError, PredictionConflictError, KeyError, TypeError, ValueError) as exc:
+                    counts["rejected"] += 1
+                    rejected_reasons.append({"horizon": h, "prediction_id": p.get("prediction_id"), "reason": str(exc)})
+            op_status = "OK" if counts["rejected"] == 0 else "PARTIAL"
+            log_store.record_op(
+                op_type="COLLECT",
+                status=op_status,
+                counts=counts,
+                started_at_utc=started_utc,
+                error_message=json.dumps(rejected_reasons) if rejected_reasons else None,
             )
-            log_store.log_prediction(rec)
-            logged += 1
-        print(json.dumps({"logged": logged, "log_db": args.log_db}, indent=2))
-        return 0
+            print(
+                json.dumps(
+                    {
+                        "status": op_status,
+                        "log_db": str(db_path),
+                        "counts": counts,
+                        "rejected_reasons": rejected_reasons,
+                    },
+                    indent=2,
+                )
+            )
+            return 0 if counts["rejected"] == 0 else 2
+        except Exception as exc:
+            logging.getLogger(__name__).error("log-predictions failed: %s", exc)
+            log_store.record_op(
+                op_type="COLLECT",
+                status="ERROR",
+                counts=counts,
+                started_at_utc=started_utc,
+                error_message=str(exc),
+            )
+            print(json.dumps({"status": "ERROR", "log_db": str(db_path), "error": str(exc)}, indent=2), file=sys.stderr)
+            return 1
 
     if args.command == "resolve-outcomes":
         import pandas as pd
         from nifty_fno.storage.prediction_log import PredictionLogStore
 
-        log_store = PredictionLogStore(Path(args.log_db))
+        db_path = Path(args.log_db).expanduser().resolve() if args.log_db else settings.resolved_prediction_log_db_path()
+        log_store = PredictionLogStore(db_path)
         bars_map: dict[str, pd.DataFrame] = {}
-        for iv, path_str in (("15m", args.bars_15m), ("60m", args.bars_60m), ("1d", args.bars_1d)):
+        defaults = {
+            "15m": args.bars_15m or str(settings.service_root / "data" / "trained" / "nsei_15m_train_archive.csv"),
+            "60m": args.bars_60m or str(settings.service_root / "data" / "trained" / "nsei_60m_train_archive.csv"),
+            "1d": args.bars_1d or str(settings.service_root / "data" / "daily_raw" / "spot_daily.csv"),
+        }
+        for iv, path_str in defaults.items():
             p_file = Path(path_str)
             if p_file.exists():
                 bars_map[iv] = pd.read_csv(p_file)
-        counts = log_store.resolve_outcomes(bars_map)
-        print(json.dumps(counts, indent=2))
+        counts = log_store.resolve_outcomes(bars_map, calendar=calendar)
+        print(json.dumps({"log_db": str(db_path), "counts": counts, "ops": log_store.get_ops_status()}, indent=2))
         return 0
 
     return 1
