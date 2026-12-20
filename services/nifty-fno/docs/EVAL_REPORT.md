@@ -60,6 +60,45 @@ Protocol `1.2.0`, `n_cand=54`, `alpha=0.000926`. Zero NSE F&O microstructure col
 - **Intraday 1-minute option-chain archive:** `0` recorded live sessions locally.
 - **Read-only guarantee:** Zero live broker order-execution paths (`place_order`, `modify_order`, `cancel_order`) exist.
 
-## 5. Volatility-Edge Evaluation — **UNDER REVIEW (S1)**
+## 5. Fair Volatility-Edge Evaluation & VRP Diagnostics (Phase 13, S1 Resolved — `signal_wiring: NONE`)
 
-> **Audit Notice (S1):** The prior Phase 10 volatility-edge verdict is **UNDER REVIEW (S1)** and is NOT cited as verified evidence. Phase 10 compared Garman-Klass variance targets against squared close-to-close `EWMA(0.94)` without smearing bias correction (and spanned overnight gaps on `60m`). Phase 13 will re-run with same-estimator causally re-centred `EWMA(GK)` and primary `QLIKE` loss.
+> **Retraction of Phase 10 Claim:** The earlier Phase 10 `VERIFIED_VOL_SKILL` banner against `EWMA(0.94)` is **retracted**. Phase 10 compared Garman-Klass variance targets against close-to-close squared-return `EWMA(0.94)` (mean log ratio `+0.74` daily; overnight-contaminated on `60m`) without smearing correction. Under same-estimator, causally re-centred `EWMA(GK)` with `QLIKE` as primary loss:
+
+- `verified_vol_skill_any` (pre-registered `QLIKE` vs `ewma_gk_recentred` at commit `583cf2b`): **`True`** — **NOT exported to `apps/web`, NOT wired to signals.**
+
+> **Important Econometric Caveat (Jensen Asymmetry in `ewma_gk_recentred`):** `ewma_gk_recentred` re-centres in **log space** (geometric mean), which lowers daily `EWMA(GK)` forecasts under QLIKE (`0.3651 -> 0.4831` on `1d`), while smearing-corrected `har_rv`/`ridge_log_rv` are lifted toward the **arithmetic mean** (`1.24x–1.57x`). Scored against un-lowered `ewma_gk_094`, daily `QLIKE` skill is **`NO_VOL_SKILL`** (`1d har_rv +0.0288`, `ridge +0.1020`; `3d har_rv +0.0351`). On `1d`, `MSE log-RV` vs `ewma_gk_recentred` (both geometric) is also **`NO_VOL_SKILL`**. On `60m`, `har_rv` beats `ewma_gk_094` on QLIKE (`+0.3481`) due to the strong intraday U-shape diurnal cycle (`09:15` opening variance).
+
+| Horizon (`n_oos`/`n_eff`) | Candidate | `QLIKE` vs `ewma_gk_recentred` (CI `4x`, Verdict) | `QLIKE` vs `ewma_gk_094` (raw) | `QLIKE` vs `persistence` (info) | `MSE log-RV` vs `ewma_gk_recentred` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`1d`** (`971`/`971`) | `har_rv` | `+0.2660` (`[+0.110, +0.370]`, **`VERIFIED_VOL_SKILL`**) | `+0.0288` (`NO_VOL_SKILL`) | `+0.4276` (`VERIFIED_VOL_SKILL`) | `-0.0969` |
+| **`1d`** (`971`/`971`) | `ridge_log_rv` | `+0.3213` (`[+0.152, +0.432]`, **`VERIFIED_VOL_SKILL`**) | `+0.1020` (`NO_VOL_SKILL`) | `+0.4707` (`VERIFIED_VOL_SKILL`) | `-0.0193` |
+| **`1d`** (`971`/`971`) | `har_rv_uncorrected` | `+0.1984` (`[+0.070, +0.314]`, **`VERIFIED_VOL_SKILL`**) | `-0.0606` (`NO_VOL_SKILL`) | `+0.3748` (`VERIFIED_VOL_SKILL`) | `+0.0915` |
+| **`1d`** (`971`/`971`) | `ridge_log_rv_uncorrected` | `+0.2534` (`[+0.086, +0.362]`, **`VERIFIED_VOL_SKILL`**) | `+0.0122` (`NO_VOL_SKILL`) | `+0.4177` (`VERIFIED_VOL_SKILL`) | `+0.0966` |
+| **`1d`** (`971`/`971`) | `garch_11` | `-0.2680` (`[-0.831, +0.065]`, **`NO_VOL_SKILL`**) | `-0.6777` (`NO_VOL_SKILL`) | `+0.0111` (`NO_VOL_SKILL`) | `-1.3358` |
+| **`1d`** (`971`/`971`) | `egarch_11` | `-1.5212` (`[-5.249, +0.054]`, **`NO_VOL_SKILL`**) | `-2.3359` (`NO_VOL_SKILL`) | `-0.9663` (`NO_VOL_SKILL`) | `-7.4290` |
+| **`3d`** (`966`/`322`) | `har_rv` | `+0.2218` (`[-0.026, +0.371]`, **`NO_VOL_SKILL`**) | `+0.0351` (`NO_VOL_SKILL`) | `+0.5600` (`VERIFIED_VOL_SKILL`) | `-0.0088` |
+| **`3d`** (`966`/`322`) | `ridge_log_rv` | `+0.2078` (`[-0.319, +0.477]`, **`NO_VOL_SKILL`**) | `+0.0177` (`NO_VOL_SKILL`) | `+0.5521` (`VERIFIED_VOL_SKILL`) | `-0.2471` |
+| **`3d`** (`966`/`322`) | `har_rv_uncorrected` | `+0.1847` (`[-0.005, +0.348]`, **`NO_VOL_SKILL`**) | `-0.0108` (`NO_VOL_SKILL`) | `+0.5391` (`VERIFIED_VOL_SKILL`) | `+0.0969` |
+| **`3d`** (`966`/`322`) | `ridge_log_rv_uncorrected` | `+0.2202` (`[-0.246, +0.460]`, **`NO_VOL_SKILL`**) | `+0.0331` (`NO_VOL_SKILL`) | `+0.5591` (`VERIFIED_VOL_SKILL`) | `-0.1207` |
+| **`3d`** (`966`/`322`) | `garch_11` | `-0.6857` (`[-2.445, -0.020]`, **`NO_VOL_SKILL`**) | `-1.0900` (`NO_VOL_SKILL`) | `+0.0470` (`NO_VOL_SKILL`) | `-1.9458` |
+| **`3d`** (`966`/`322`) | `egarch_11` | `-0.1820` (`[-0.830, +0.103]`, **`NO_VOL_SKILL`**) | `-0.4656` (`NO_VOL_SKILL`) | `+0.3317` (`VERIFIED_VOL_SKILL`) | `-0.6052` |
+| **`5d`** (`961`/`192`) | `har_rv` | `+0.1785` (`[-0.180, +0.380]`, **`INSUFFICIENT_SAMPLES`**) | `-0.0083` (`INSUFFICIENT_SAMPLES`) | `+0.6549` (`INSUFFICIENT_SAMPLES`) | `-0.0280` |
+| **`5d`** (`961`/`192`) | `ridge_log_rv` | `+0.1569` (`[-0.667, +0.500]`, **`INSUFFICIENT_SAMPLES`**) | `-0.0349` (`INSUFFICIENT_SAMPLES`) | `+0.6458` (`INSUFFICIENT_SAMPLES`) | `-0.3448` |
+| **`5d`** (`961`/`192`) | `har_rv_uncorrected` | `+0.1503` (`[-0.124, +0.365]`, **`INSUFFICIENT_SAMPLES`**) | `-0.0429` (`INSUFFICIENT_SAMPLES`) | `+0.6430` (`INSUFFICIENT_SAMPLES`) | `+0.0616` |
+| **`5d`** (`961`/`192`) | `ridge_log_rv_uncorrected` | `+0.1727` (`[-0.581, +0.481]`, **`INSUFFICIENT_SAMPLES`**) | `-0.0154` (`INSUFFICIENT_SAMPLES`) | `+0.6525` (`INSUFFICIENT_SAMPLES`) | `-0.2353` |
+| **`5d`** (`961`/`192`) | `garch_11` | `-1.1062` (`[-3.277, -0.151]`, **`INSUFFICIENT_SAMPLES`**) | `-1.5850` (`INSUFFICIENT_SAMPLES`) | `+0.1152` (`INSUFFICIENT_SAMPLES`) | `-2.8007` |
+| **`5d`** (`961`/`192`) | `egarch_11` | `-0.2243` (`[-1.476, +0.173]`, **`INSUFFICIENT_SAMPLES`**) | `-0.5027` (`INSUFFICIENT_SAMPLES`) | `+0.4856` (`INSUFFICIENT_SAMPLES`) | `-0.6812` |
+| **`60m`** (`3626`/`3626`) | `har_rv` | `+0.3151` (`[+0.090, +0.453]`, **`VERIFIED_VOL_SKILL`**) | `+0.3481` (`VERIFIED_VOL_SKILL`) | `+0.2129` (`NO_VOL_SKILL`) | `-0.0536` |
+| **`60m`** (`3626`/`3626`) | `ridge_log_rv` | `+0.3014` (`[-0.049, +0.462]`, **`NO_VOL_SKILL`**) | `+0.3350` (`VERIFIED_VOL_SKILL`) | `+0.1972` (`NO_VOL_SKILL`) | `+0.1057` |
+| **`60m`** (`3626`/`3626`) | `har_rv_uncorrected` | `+0.1334` (`[-0.198, +0.313]`, **`NO_VOL_SKILL`**) | `+0.1751` (`NO_VOL_SKILL`) | `+0.0041` (`NO_VOL_SKILL`) | `+0.1377` |
+| **`60m`** (`3626`/`3626`) | `ridge_log_rv_uncorrected` | `+0.1292` (`[-0.359, +0.343]`, **`NO_VOL_SKILL`**) | `+0.1711` (`NO_VOL_SKILL`) | `-0.0007` (`NO_VOL_SKILL`) | `+0.2429` |
+| **`60m`** (`3626`/`3626`) | `garch_11` | `-0.1857` (`[-0.469, +0.050]`, **`NO_VOL_SKILL`**) | `-0.1287` (`NO_VOL_SKILL`) | `-0.3626` (`NO_VOL_SKILL`) | `-1.7177` |
+| **`60m`** (`3626`/`3626`) | `egarch_11` | `-0.1200` (`[-0.544, +0.139]`, **`NO_VOL_SKILL`**) | `-0.0662` (`NO_VOL_SKILL`) | `-0.2872` (`NO_VOL_SKILL`) | `-1.3341` |
+
+### VRP Diagnostics (India VIX 30-day constant-maturity proxy — NOT option IV)
+
+| Horizon | Calib Slope (HAC SE) | Calib Intercept | Encompassing HAR Coef (p) | GK VRP Positive % | CC VRP Positive % |
+| :--- | :--- | ---: | :--- | ---: | ---: |
+| **`1d`** | `0.529962` (`0.147549`) | `-3.96e-06` | `-0.111517` (`p=0.68808135`) | `91.86%` | `77.86%` |
+| **`3d`** | `0.544608` (`0.177222`) | `-1.625e-05` | `-0.477291` (`p=0.38272982`) | `94.51%` | `76.4%` |
+| **`5d`** | `0.532488` (`0.174579`) | `-2.153e-05` | `-0.657735` (`p=0.27409175`) | `95.21%` | `80.33%` |

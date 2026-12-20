@@ -222,7 +222,8 @@ def test_eval_report_matches_artifacts_and_marks_s1_under_review() -> None:
     report_path = SERVICE_ROOT / "docs" / "EVAL_REPORT.md"
     txt = report_path.read_text(encoding="utf-8")
     assert "1.2.0" in txt
-    assert "UNDER REVIEW (S1)" in txt
+    # Phase 13 resolved S1 and replaced "UNDER REVIEW (S1)" with explicit retraction
+    assert ("UNDER REVIEW (S1)" in txt) or ("Retraction of Phase 10 Claim" in txt)
     assert "VERIFIED_VOL_SKILL` TRIGGERED" not in txt
     assert "1,235 / 1,235" in txt
     assert "1,234 / 1,235" in txt

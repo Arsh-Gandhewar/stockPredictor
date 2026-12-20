@@ -196,19 +196,23 @@ def build_report_markdown() -> str:
         lines.append("")
         lines.append("> **Retraction of Phase 10 Claim:** The earlier Phase 10 `VERIFIED_VOL_SKILL` banner against `EWMA(0.94)` is **retracted**. Phase 10 compared Garman-Klass variance targets against close-to-close squared-return `EWMA(0.94)` (mean log ratio `+0.74` daily; overnight-contaminated on `60m`) without smearing correction. Under same-estimator, causally re-centred `EWMA(GK)` with `QLIKE` as primary loss:")
         lines.append("")
-        lines.append(f"- `verified_vol_skill_any` (primary `QLIKE` vs `ewma_gk_recentred`): **`{vol13.get('verified_vol_skill_any')}`**")
+        lines.append(f"- `verified_vol_skill_any` (pre-registered `QLIKE` vs `ewma_gk_recentred` at commit `583cf2b`): **`{vol13.get('verified_vol_skill_any')}`** — **NOT exported to `apps/web`, NOT wired to signals.**")
         lines.append("")
-        lines.append("| Horizon (`n_oos`/`n_eff`) | Candidate | `QLIKE` vs `ewma_gk_recentred` (CI `4x`, Verdict) | `QLIKE` vs `persistence` (info only) | `MSE log-RV` vs `ewma_gk_recentred` |")
-        lines.append("| :--- | :--- | :--- | :--- | :--- |")
+        lines.append("> **Important Econometric Caveat (Jensen Asymmetry in `ewma_gk_recentred`):** `ewma_gk_recentred` re-centres in **log space** (geometric mean), which lowers daily `EWMA(GK)` forecasts under QLIKE (`0.3651 -> 0.4831` on `1d`), while smearing-corrected `har_rv`/`ridge_log_rv` are lifted toward the **arithmetic mean** (`1.24x–1.57x`). Scored against un-lowered `ewma_gk_094`, daily `QLIKE` skill is **`NO_VOL_SKILL`** (`1d har_rv +0.0288`, `ridge +0.1020`; `3d har_rv +0.0351`). On `1d`, `MSE log-RV` vs `ewma_gk_recentred` (both geometric) is also **`NO_VOL_SKILL`**. On `60m`, `har_rv` beats `ewma_gk_094` on QLIKE (`+0.3481`) due to the strong intraday U-shape diurnal cycle (`09:15` opening variance).")
+        lines.append("")
+        lines.append("| Horizon (`n_oos`/`n_eff`) | Candidate | `QLIKE` vs `ewma_gk_recentred` (CI `4x`, Verdict) | `QLIKE` vs `ewma_gk_094` (raw) | `QLIKE` vs `persistence` (info) | `MSE log-RV` vs `ewma_gk_recentred` |")
+        lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
         for h, hv in (vol13.get("horizons") or {}).items():
             for m_name, mv in (hv.get("models") or {}).items():
                 qr = mv.get("qlike_vs_ewma_gk_recentred") or {}
+                q0 = mv.get("qlike_vs_ewma_gk_094") or {}
                 qp = mv.get("qlike_vs_persistence") or {}
                 mr = mv.get("mse_log_rv_vs_ewma_gk_recentred") or {}
                 qc4 = (qr.get("block_len_cis") or {}).get("4x", {})
                 lines.append(
                     f"| **`{h}`** (`{hv.get('n_oos')}`/`{hv.get('n_eff')}`) | `{m_name}` | "
                     f"`{_fmt(qr.get('skill'),4)}` (`[{_fmt(qc4.get('ci_low'),3)}, {_fmt(qc4.get('ci_high'),3)}]`, **`{qr.get('verdict')}`**) | "
+                    f"`{_fmt(q0.get('skill'),4)}` (`{q0.get('verdict')}`) | "
                     f"`{_fmt(qp.get('skill'),4)}` (`{qp.get('verdict')}`) | `{_fmt(mr.get('skill'),4)}` |"
                 )
         lines.append("")
