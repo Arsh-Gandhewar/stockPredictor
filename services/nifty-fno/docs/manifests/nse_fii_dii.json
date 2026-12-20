@@ -1,10 +1,32 @@
 {
   "dataset_name": "nse_fii_dii",
   "source": "manual_dropin_or_fiidiiTradeReact_latest_only",
+  "symbol": "NIFTY",
+  "interval": "1d",
   "range_start": "2021-12-20",
   "range_end": "2026-12-18",
   "present_days": 0,
+  "target_days": 1235,
   "coverage_pct": 0.0,
+  "rows": 0,
+  "columns": [],
+  "first_timestamp": null,
+  "last_timestamp": null,
+  "fetched_at": null,
+  "schema_version": "nse-fii_dii-v1",
+  "parser_version": "nse-parser-v1-historical",
+  "library_versions": {
+    "python": "3.12.10",
+    "numpy": "2.4.2",
+    "pandas": "2.2.3",
+    "scipy": "1.15.2",
+    "scikit_learn": "1.6.1",
+    "lightgbm": "4.7.0"
+  },
+  "raw_bytes_retained": false,
+  "historical_note": "Phase 9 parsed HTTP bytes in memory without retaining raw .zip/.csv payloads or Last-Modified/ETag/fetched_at headers; per-file hashes cover parsed Parquet partitions only. Raw retention is enabled for all future fetches.",
+  "per_file_manifest": "services/nifty-fno/docs/manifests/nse_fii_dii_files.csv.gz",
   "sha256_partitions_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "conservative_known_at_ist": "D 23:00:00+05:30"
+  "conservative_known_at_ist": "D 23:00:00+05:30",
+  "manifest_hash": "9eb4da260feb83cd"
 }

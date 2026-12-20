@@ -14,10 +14,11 @@ from sklearn.metrics import log_loss
 import yaml
 
 
-SkillVerdict = Literal["VERIFIED_SKILL", "NO_SKILL", "INSUFFICIENT_SAMPLES"]
+SkillVerdict = Literal["VERIFIED_SKILL", "NO_SKILL", "INCONCLUSIVE", "INSUFFICIENT_SAMPLES"]
 PromotionStatus = Literal["PROMOTED", "REJECTED", "DEGRADED", "INSUFFICIENT_EVIDENCE"]
 TrainingStatus = Literal["FITTED", "UNFITTED", "HEURISTIC_FALLBACK"]
 
+DEFAULT_PROTOCOL_VERSION = "1.2.0"
 DEFAULT_PROTOCOL_PATH = Path(__file__).resolve().parents[3] / "config" / "eval_protocol.yaml"
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 
@@ -28,26 +29,33 @@ class TemporalLeakageError(ValueError):
 
 @dataclass(frozen=True)
 class EvalProtocol:
-    protocol_version: str = "1.1.0"
+    protocol_version: str = DEFAULT_PROTOCOL_VERSION
     min_folds: int = 5
     val_frac_of_dev_fold: float = 0.25
     holdout_frac: float = 0.15
     min_purge_offset: int = 1
     min_embargo_bars: int = 1
-    nested_selection: bool = False
+    nested_selection: bool = True
     min_pooled_oos_samples: int = 500
-    min_effective_oos_samples: int = 1
+    min_effective_oos_samples: int = 300
     alpha_family: float = 0.05
-    use_candidate_registry: bool = False
+    use_candidate_registry: bool = True
     default_horizons_evaluated: int = 3
     bootstrap_iterations: int = 1000
+    bootstrap_min_tail_hits: int = 20
+    bootstrap_max_iterations: int = 100000
     bootstrap_seed: int = 42
     min_block_length: int = 5
-    block_len_multipliers: tuple[int, ...] = (1,)
+    block_len_multipliers: tuple[int, ...] = (1, 2, 4)
     block_len_cap_frac: float = 0.10
-    use_acf_block_length: bool = False
-    use_session_median_block_length: bool = False
+    use_acf_block_length: bool = True
+    use_session_median_block_length: bool = True
     require_majority_positive_folds: bool = True
+    actionable_bss: Optional[float] = 0.02
+    mde_power_z: float = 0.841621
+    verdict_ci_rule: str = "all_blocks_below_actionable"
+    overlapping_diagnostics_enabled: bool = True
+    overlapping_non_overlap_offset: int = 0
     n_bins: int = 8
     max_ece_per_class: float = 0.12
     brier_degradation_vs_climatology_limit: float = 0.0
@@ -69,17 +77,20 @@ def load_eval_protocol(path: Optional[Path] = None, *, version: Optional[str] = 
         if not target.exists():
             raise FileNotFoundError(f"Evaluation protocol v{ver_str} not found at {target}")
     else:
+        v12 = DEFAULT_CONFIG_DIR / "eval_protocol_v1.2.0.yaml"
         v11 = DEFAULT_CONFIG_DIR / "eval_protocol_v1.1.0.yaml"
-        target = v11 if v11.exists() else DEFAULT_PROTOCOL_PATH
+        target = v12 if v12.exists() else (DEFAULT_PROTOCOL_PATH if DEFAULT_PROTOCOL_PATH.exists() else v11)
     if not target.exists():
         return EvalProtocol(protocol_version="1.0.0")
     raw = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
     wf = raw.get("walk_forward", {})
     sig = raw.get("significance", {})
+    ov = raw.get("overlapping_diagnostics", {})
     cal = raw.get("calibration", {})
     db = raw.get("deadband", {})
     mults_raw = sig.get("block_len_multipliers", [1])
     mults = tuple(int(m) for m in mults_raw) if mults_raw else (1,)
+    act_raw = sig.get("actionable_bss", None)
     return EvalProtocol(
         protocol_version=str(raw.get("protocol_version", "1.0.0")),
         min_folds=int(wf.get("min_folds", 5)),
@@ -94,6 +105,8 @@ def load_eval_protocol(path: Optional[Path] = None, *, version: Optional[str] = 
         use_candidate_registry=bool(sig.get("use_candidate_registry", False)),
         default_horizons_evaluated=int(sig.get("default_horizons_evaluated", 3)),
         bootstrap_iterations=int(sig.get("bootstrap_iterations", 1000)),
+        bootstrap_min_tail_hits=int(sig.get("bootstrap_min_tail_hits", 0)),
+        bootstrap_max_iterations=int(sig.get("bootstrap_max_iterations", 100000)),
         bootstrap_seed=int(sig.get("bootstrap_seed", 42)),
         min_block_length=int(sig.get("min_block_length", 5)),
         block_len_multipliers=mults,
@@ -101,6 +114,11 @@ def load_eval_protocol(path: Optional[Path] = None, *, version: Optional[str] = 
         use_acf_block_length=bool(sig.get("use_acf_block_length", False)),
         use_session_median_block_length=bool(sig.get("use_session_median_block_length", False)),
         require_majority_positive_folds=bool(sig.get("require_majority_positive_folds", True)),
+        actionable_bss=float(act_raw) if act_raw is not None else None,
+        mde_power_z=float(sig.get("mde_power_z", 0.841621)),
+        verdict_ci_rule=str(sig.get("verdict_ci_rule", "all_blocks_below_actionable")),
+        overlapping_diagnostics_enabled=bool(ov.get("enabled", False)),
+        overlapping_non_overlap_offset=int(ov.get("non_overlapping_offset", 0)),
         n_bins=int(cal.get("n_bins", 8)),
         max_ece_per_class=float(cal.get("max_ece_per_class", 0.12)),
         brier_degradation_vs_climatology_limit=float(cal.get("brier_degradation_vs_climatology_limit", 0.0)),
@@ -112,6 +130,17 @@ def load_eval_protocol(path: Optional[Path] = None, *, version: Optional[str] = 
         train_abs_return_quantile=float(db.get("train_abs_return_quantile", 0.34)),
         min_floor_return=float(db.get("min_floor_return", 0.0001)),
     )
+
+
+def compute_required_bootstrap_draws(alpha_bonferroni: float, protocol: EvalProtocol) -> int:
+    """Protocol v1.2.0: n_boot = min(cap, max(bootstrap_iterations, ceil(min_tail_hits / alpha_bonf)))."""
+    base = max(1, int(protocol.bootstrap_iterations))
+    if protocol.bootstrap_min_tail_hits <= 0:
+        return base
+    eff_alpha = max(float(alpha_bonferroni), 1e-12)
+    tail_req = int(math.ceil(float(protocol.bootstrap_min_tail_hits) / eff_alpha))
+    cap = max(base, int(protocol.bootstrap_max_iterations))
+    return int(min(cap, max(base, tail_req)))
 
 
 @dataclass(frozen=True)
@@ -358,27 +387,131 @@ def moving_block_bootstrap_bss(
 
     rng = np.random.default_rng(seed)
     n_blocks = int(math.ceil(n / eff_block))
+    # Precompute circular block sums once -> O(n_boot * n_blocks) vectorized bootstrap!
+    lm_ext = np.concatenate([lm, lm[: max(0, eff_block - 1)]])
+    lc_ext = np.concatenate([lc, lc[: max(0, eff_block - 1)]])
+    cs_m = np.concatenate([[0.0], np.cumsum(lm_ext)])
+    cs_c = np.concatenate([[0.0], np.cumsum(lc_ext)])
+    block_sum_m = cs_m[eff_block : eff_block + n] - cs_m[:n]
+    block_sum_c = cs_c[eff_block : eff_block + n] - cs_c[:n]
+    full_blocks = n // eff_block
+    rem = n - full_blocks * eff_block
+    if rem > 0:
+        rem_sum_m = cs_m[rem : rem + n] - cs_m[:n]
+        rem_sum_c = cs_c[rem : rem + n] - cs_c[:n]
+
     boot_bss = np.empty(n_boot, dtype=float)
-    offsets = np.arange(eff_block)
-    for b in range(n_boot):
-        starts = rng.integers(0, n, size=n_blocks)
-        idx = ((starts[:, None] + offsets[None, :]) % n).ravel()[:n]
-        bm = float(np.mean(lm[idx]))
-        bc = float(np.mean(lc[idx]))
-        boot_bss[b] = 1.0 - bm / max(bc, 1e-12)
+    chunk_size = 2000
+    for start_i in range(0, n_boot, chunk_size):
+        end_i = min(n_boot, start_i + chunk_size)
+        cur = end_i - start_i
+        starts = rng.integers(0, n, size=(cur, n_blocks))
+        if rem > 0:
+            bm = block_sum_m[starts[:, :full_blocks]].sum(axis=1) + rem_sum_m[starts[:, full_blocks]]
+            bc = block_sum_c[starts[:, :full_blocks]].sum(axis=1) + rem_sum_c[starts[:, full_blocks]]
+        else:
+            bm = block_sum_m[starts].sum(axis=1)
+            bc = block_sum_c[starts].sum(axis=1)
+        boot_bss[start_i:end_i] = 1.0 - (bm / n) / np.maximum(bc / n, 1e-12)
 
     ci_low = float(np.quantile(boot_bss, alpha / 2.0))
     ci_high = float(np.quantile(boot_bss, 1.0 - alpha / 2.0))
+    boot_se = float(np.std(boot_bss, ddof=1)) if n_boot > 1 else 0.0
     return {
         "bss": round(bss_point, 6),
         "bss_ci_low": round(ci_low, 6),
         "bss_ci_high": round(ci_high, 6),
+        "boot_se": round(boot_se, 6),
+        "n_boot_used": int(n_boot),
         "alpha": round(alpha, 6),
         "block_len": eff_block,
         "n_oos": n,
         "n_eff": n_eff,
         "brier_model_sum": round(mean_m, 6),
         "brier_clim_sum": round(mean_c, 6),
+    }
+
+
+def newey_west_hac_bss_test(
+    brier_model_vec: np.ndarray,
+    brier_clim_vec: np.ndarray,
+    *,
+    bars_ahead: int,
+    alpha: float,
+) -> dict[str, Any]:
+    """Diagnostic-only Newey-West (Bartlett kernel) HAC test on paired loss difference (lc - lm)."""
+    from scipy.stats import norm
+
+    lm = np.asarray(brier_model_vec, dtype=float)
+    lc = np.asarray(brier_clim_vec, dtype=float)
+    n = len(lm)
+    if n < 10 or len(lc) != n:
+        return {"available": False, "reason": "insufficient_rows"}
+    diff = lc - lm  # positive -> model beats climatology
+    d_mean = float(np.mean(diff))
+    d_c = diff - d_mean
+    max_auto = int(math.floor(4.0 * ((n / 100.0) ** (2.0 / 9.0))))
+    lag = max(max(0, int(bars_ahead) - 1), max_auto)
+    lag = min(lag, max(1, n - 2))
+    gamma0 = float(np.dot(d_c, d_c) / n)
+    var_lr = gamma0
+    for l_idx in range(1, lag + 1):
+        w = 1.0 - (l_idx / (lag + 1.0))
+        cov_l = float(np.dot(d_c[l_idx:], d_c[:-l_idx]) / n)
+        var_lr += 2.0 * w * cov_l
+    hac_se = math.sqrt(max(var_lr, 1e-18) / n)
+    mean_c = max(float(np.mean(lc)), 1e-12)
+    z_stat = d_mean / max(hac_se, 1e-12)
+    p_one = float(1.0 - norm.cdf(z_stat))
+    z_crit = float(norm.ppf(1.0 - max(alpha, 1e-12) / 2.0))
+    bss_pt = d_mean / mean_c
+    bss_se = hac_se / mean_c
+    return {
+        "available": True,
+        "lag_used": int(lag),
+        "kernel": "bartlett",
+        "mean_loss_diff": round(d_mean, 6),
+        "hac_se": round(hac_se, 6),
+        "z_stat": round(z_stat, 4),
+        "p_value_one_sided": round(p_one, 8),
+        "bss": round(bss_pt, 6),
+        "bss_hac_ci_low": round(bss_pt - z_crit * bss_se, 6),
+        "bss_hac_ci_high": round(bss_pt + z_crit * bss_se, 6),
+        "significant_bonf": bool((bss_pt - z_crit * bss_se) > 0.0),
+    }
+
+
+def non_overlapping_subsample_bss_test(
+    brier_model_vec: np.ndarray,
+    brier_clim_vec: np.ndarray,
+    *,
+    bars_ahead: int,
+    alpha: float,
+    n_boot: int,
+    seed: int,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Diagnostic-only non-overlapping (every k-th observation, fixed offset=0) BSS bootstrap test."""
+    k = max(1, int(bars_ahead))
+    lm = np.asarray(brier_model_vec, dtype=float)[offset::k]
+    lc = np.asarray(brier_clim_vec, dtype=float)[offset::k]
+    bs = moving_block_bootstrap_bss(
+        lm,
+        lc,
+        bars_ahead=1,
+        block_len=min(5, max(1, len(lm))),
+        alpha=alpha,
+        n_boot=min(n_boot, 10000),
+        seed=seed,
+    )
+    return {
+        "offset": int(offset),
+        "step_k": k,
+        "n_non_overlap": int(len(lm)),
+        "bss": bs["bss"],
+        "bss_ci_low": bs["bss_ci_low"],
+        "bss_ci_high": bs["bss_ci_high"],
+        "significant_bonf": bool(float(bs["bss_ci_low"]) > 0.0),
     }
 
 
@@ -490,8 +623,10 @@ def evaluate_skill_verdict(
     protocol: EvalProtocol,
     n_eff: Optional[int] = None,
     all_block_ci_lows: Optional[list[float]] = None,
+    all_block_ci_highs: Optional[list[float]] = None,
+    bss_ci_high: Optional[float] = None,
 ) -> SkillVerdict:
-    """Apply pre-registered statistical skill verdict rules (v1.0.0 and v1.1.0)."""
+    """Apply pre-registered statistical skill verdict rules (v1.0.0, v1.1.0, and v1.2.0)."""
     if n_oos < protocol.min_pooled_oos_samples:
         return "INSUFFICIENT_SAMPLES"
     if n_eff is not None and n_eff < protocol.min_effective_oos_samples:
@@ -501,6 +636,16 @@ def evaluate_skill_verdict(
     multi_ok = all(ci > 0.0 for ci in all_block_ci_lows) if all_block_ci_lows is not None else (bss_ci_low > 0.0)
     if bss_ci_low > 0.0 and multi_ok and majority_ok:
         return "VERIFIED_SKILL"
+    if protocol.actionable_bss is not None:
+        if protocol.verdict_ci_rule == "primary_block_only" and bss_ci_high is not None:
+            below_actionable = float(bss_ci_high) < float(protocol.actionable_bss)
+        elif all_block_ci_highs is not None and len(all_block_ci_highs) > 0:
+            below_actionable = max(float(h) for h in all_block_ci_highs) < float(protocol.actionable_bss)
+        elif bss_ci_high is not None:
+            below_actionable = float(bss_ci_high) < float(protocol.actionable_bss)
+        else:
+            below_actionable = False
+        return "NO_SKILL" if below_actionable else "INCONCLUSIVE"
     return "NO_SKILL"
 
 
@@ -560,7 +705,11 @@ def evaluate_oos_predictions(
     alpha_bonf = protocol.alpha_family / denom_count
     lm = multiclass_brier_vector(y_true_dir, probs_model)
     lc = multiclass_brier_vector(y_true_dir, probs_climatology)
-    n_boot = int(n_boot_override) if n_boot_override is not None else protocol.bootstrap_iterations
+    n_boot = (
+        int(n_boot_override)
+        if n_boot_override is not None
+        else compute_required_bootstrap_draws(alpha_bonf, protocol)
+    )
 
     if protocol.use_acf_block_length or protocol.use_session_median_block_length:
         base_block = compute_adaptive_block_length(
@@ -577,6 +726,8 @@ def evaluate_oos_predictions(
 
     block_len_cis: dict[str, dict[str, Any]] = {}
     all_ci_lows: list[float] = []
+    all_ci_highs: list[float] = []
+    all_mdes: list[float] = []
     bs_primary: Optional[dict[str, Any]] = None
     n_obs = len(lm)
     for mult in protocol.block_len_multipliers:
@@ -590,12 +741,19 @@ def evaluate_oos_predictions(
             n_boot=n_boot,
             seed=protocol.bootstrap_seed,
         )
+        half_w = 0.5 * (float(res_b["bss_ci_high"]) - float(res_b["bss_ci_low"]))
+        b_se = float(res_b.get("boot_se", 0.0))
+        mde_m = round(half_w + float(protocol.mde_power_z) * b_se, 6)
         block_len_cis[f"{mult}x"] = {
             "block_len": res_b["block_len"],
             "bss_ci_low": res_b["bss_ci_low"],
             "bss_ci_high": res_b["bss_ci_high"],
+            "boot_se": round(b_se, 6),
+            "mde_bss_80pct": mde_m,
         }
         all_ci_lows.append(float(res_b["bss_ci_low"]))
+        all_ci_highs.append(float(res_b["bss_ci_high"]))
+        all_mdes.append(mde_m)
         if bs_primary is None:
             bs_primary = res_b
 
@@ -616,17 +774,35 @@ def evaluate_oos_predictions(
     verdict = evaluate_skill_verdict(
         n_oos=len(y_true_dir),
         bss_ci_low=float(bs["bss_ci_low"]),
+        bss_ci_high=float(bs["bss_ci_high"]),
         fold_bss_values=fold_bss_values,
         protocol=protocol,
         n_eff=int(bs["n_eff"]),
         all_block_ci_lows=all_ci_lows,
+        all_block_ci_highs=all_ci_highs,
     )
+    overlapping_diag: Optional[dict[str, Any]] = None
+    if protocol.overlapping_diagnostics_enabled and bars_ahead > 1:
+        overlapping_diag = {
+            "role": "DIAGNOSTIC_ONLY",
+            "hac_newey_west": newey_west_hac_bss_test(lm, lc, bars_ahead=bars_ahead, alpha=alpha_bonf),
+            "non_overlapping": non_overlapping_subsample_bss_test(
+                lm,
+                lc,
+                bars_ahead=bars_ahead,
+                alpha=alpha_bonf,
+                n_boot=n_boot,
+                seed=protocol.bootstrap_seed,
+                offset=protocol.overlapping_non_overlap_offset,
+            ),
+        }
     return {
         "protocol_version": protocol.protocol_version,
         "sample_count": int(len(y_true_dir)),
         "n_oos": int(len(y_true_dir)),
         "n_eff": int(bs["n_eff"]),
         "n_candidates_tried": denom_count,
+        "n_boot_used": int(n_boot),
         "directional_accuracy": round(acc, 6),
         "multiclass_brier_sum": bs["brier_model_sum"],
         "climatology_brier_sum": bs["brier_clim_sum"],
@@ -637,12 +813,18 @@ def evaluate_oos_predictions(
         "bss": bs["bss"],
         "bss_ci_low": bs["bss_ci_low"],
         "bss_ci_high": bs["bss_ci_high"],
+        "boot_se": bs.get("boot_se", 0.0),
+        "mde_bss_80pct": all_mdes[0] if all_mdes else None,
+        "mde_bss_80pct_max_block": max(all_mdes) if all_mdes else None,
+        "mde_formula": f"half_width + {protocol.mde_power_z} * boot_se",
+        "actionable_bss": protocol.actionable_bss,
         "block_len_cis": block_len_cis,
         "alpha_bonferroni": round(alpha_bonf, 6),
         "block_len": bs["block_len"],
         "folds_evaluated": len(fold_bss_values),
         "folds_positive_bss": sum(1 for v in fold_bss_values if v > 0.0),
         "fold_bss_values": [round(float(v), 6) for v in fold_bss_values],
+        "overlapping_diagnostics": overlapping_diag,
         "non_flat": nf,
         "skill_verdict": verdict,
         "accuracy_warning_gt_60pct": bool(acc > protocol.leakage_warning_accuracy),
@@ -674,6 +856,12 @@ def evaluate_promotion_decision(
             False,
             "INSUFFICIENT_EVIDENCE",
             f"INSUFFICIENT_EVIDENCE: n_oos={n_oos} < {protocol.min_pooled_oos_samples} required by protocol v{protocol.protocol_version}",
+        )
+    if verdict == "INCONCLUSIVE":
+        return (
+            False,
+            "INSUFFICIENT_EVIDENCE",
+            f"INCONCLUSIVE: CI upper bound >= actionable_bss={protocol.actionable_bss} (underpowered, BSS={bss:+.4f}, n_oos={n_oos})",
         )
     if verdict == "VERIFIED_SKILL" and cal_ok:
         return (

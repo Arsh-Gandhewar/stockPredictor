@@ -1,0 +1,151 @@
+{
+  "protocol_version": "1.2.0",
+  "cumulative_intraday_candidates": 24,
+  "alpha_bonferroni": 0.002083,
+  "n_boot_required": 9600,
+  "actionable_bss": 0.02,
+  "exported_to_web": false,
+  "horizons": {
+    "15m": {
+      "old_v1_1_0_verdict": "NO_SKILL",
+      "old_v1_1_0_ci_low": -0.043776,
+      "verdict": "NO_SKILL",
+      "promoted": false,
+      "n_oos": 1136,
+      "n_eff": 1136,
+      "n_boot_used": 9600,
+      "bss": -0.017592,
+      "bss_ci_low": -0.043971,
+      "bss_ci_high": 0.006725,
+      "mde_bss_80pct": 0.032333,
+      "mde_bss_80pct_max_block": 0.035921,
+      "block_len_cis": {
+        "1x": {
+          "block_len": 25,
+          "bss_ci_low": -0.043971,
+          "bss_ci_high": 0.006725,
+          "boot_se": 0.008299,
+          "mde_bss_80pct": 0.032333
+        },
+        "2x": {
+          "block_len": 50,
+          "bss_ci_low": -0.046485,
+          "bss_ci_high": 0.007567,
+          "boot_se": 0.008886,
+          "mde_bss_80pct": 0.034505
+        },
+        "4x": {
+          "block_len": 100,
+          "bss_ci_low": -0.04749,
+          "bss_ci_high": 0.008252,
+          "boot_se": 0.009565,
+          "mde_bss_80pct": 0.035921
+        }
+      },
+      "overlapping_diagnostics": null,
+      "data_manifest_hash": "b02fc5e63bdae0f2"
+    },
+    "30m": {
+      "old_v1_1_0_verdict": "NO_SKILL",
+      "old_v1_1_0_ci_low": -0.096532,
+      "verdict": "NO_SKILL",
+      "promoted": false,
+      "n_oos": 1086,
+      "n_eff": 543,
+      "n_boot_used": 9600,
+      "bss": -0.044587,
+      "bss_ci_low": -0.096304,
+      "bss_ci_high": 0.001307,
+      "mde_bss_80pct": 0.062007,
+      "mde_bss_80pct_max_block": 0.075969,
+      "block_len_cis": {
+        "1x": {
+          "block_len": 25,
+          "bss_ci_low": -0.096304,
+          "bss_ci_high": 0.001307,
+          "boot_se": 0.015686,
+          "mde_bss_80pct": 0.062007
+        },
+        "2x": {
+          "block_len": 50,
+          "bss_ci_low": -0.106538,
+          "bss_ci_high": 0.007925,
+          "boot_se": 0.018424,
+          "mde_bss_80pct": 0.072738
+        },
+        "4x": {
+          "block_len": 100,
+          "bss_ci_low": -0.109119,
+          "bss_ci_high": 0.008714,
+          "boot_se": 0.020261,
+          "mde_bss_80pct": 0.075969
+        }
+      },
+      "overlapping_diagnostics": {
+        "role": "DIAGNOSTIC_ONLY",
+        "hac_newey_west": {
+          "available": true,
+          "lag_used": 6,
+          "kernel": "bartlett",
+          "mean_loss_diff": -0.029885,
+          "hac_se": 0.00893,
+          "z_stat": -3.3466,
+          "p_value_one_sided": 0.99959091,
+          "bss": -0.044587,
+          "bss_hac_ci_low": -0.085597,
+          "bss_hac_ci_high": -0.003577,
+          "significant_bonf": false
+        },
+        "non_overlapping": {
+          "offset": 0,
+          "step_k": 2,
+          "n_non_overlap": 543,
+          "bss": -0.047801,
+          "bss_ci_low": -0.096558,
+          "bss_ci_high": -0.002657,
+          "significant_bonf": false
+        }
+      },
+      "data_manifest_hash": "b02fc5e63bdae0f2"
+    },
+    "60m": {
+      "old_v1_1_0_verdict": "NO_SKILL",
+      "old_v1_1_0_ci_low": -0.012938,
+      "verdict": "NO_SKILL",
+      "promoted": false,
+      "n_oos": 3621,
+      "n_eff": 3621,
+      "n_boot_used": 9600,
+      "bss": 0.001869,
+      "bss_ci_low": -0.012484,
+      "bss_ci_high": 0.01524,
+      "mde_bss_80pct": 0.017736,
+      "mde_bss_80pct_max_block": 0.018032,
+      "block_len_cis": {
+        "1x": {
+          "block_len": 7,
+          "bss_ci_low": -0.012484,
+          "bss_ci_high": 0.01524,
+          "boot_se": 0.004603,
+          "mde_bss_80pct": 0.017736
+        },
+        "2x": {
+          "block_len": 14,
+          "bss_ci_low": -0.011784,
+          "bss_ci_high": 0.01547,
+          "boot_se": 0.004628,
+          "mde_bss_80pct": 0.017522
+        },
+        "4x": {
+          "block_len": 28,
+          "bss_ci_low": -0.012251,
+          "bss_ci_high": 0.015983,
+          "boot_se": 0.004652,
+          "mde_bss_80pct": 0.018032
+        }
+      },
+      "overlapping_diagnostics": null,
+      "data_manifest_hash": "36ec1ed41a02dbe6"
+    }
+  }
+}

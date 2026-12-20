@@ -1,0 +1,40 @@
+{
+  "protocol_version": "1.2.0",
+  "n_candidates_tried": 54,
+  "alpha_bonferroni": 0.000926,
+  "n_boot": 21600,
+  "n_oos": 1000,
+  "n_trials_per_point": 60,
+  "curve": {
+    "0.0": {
+      "mean_empirical_bss": -0.00233,
+      "verified_rate": 0.0,
+      "no_skill_rate": 1.0,
+      "inconclusive_rate": 0.0
+    },
+    "0.01": {
+      "mean_empirical_bss": 0.00485,
+      "verified_rate": 0.0333,
+      "no_skill_rate": 0.95,
+      "inconclusive_rate": 0.0167
+    },
+    "0.02": {
+      "mean_empirical_bss": 0.01421,
+      "verified_rate": 0.8667,
+      "no_skill_rate": 0.05,
+      "inconclusive_rate": 0.0833
+    },
+    "0.03": {
+      "mean_empirical_bss": 0.02508,
+      "verified_rate": 1.0,
+      "no_skill_rate": 0.0,
+      "inconclusive_rate": 0.0
+    },
+    "0.05": {
+      "mean_empirical_bss": 0.0458,
+      "verified_rate": 1.0,
+      "no_skill_rate": 0.0,
+      "inconclusive_rate": 0.0
+    }
+  }
+}

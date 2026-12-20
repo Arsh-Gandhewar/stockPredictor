@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 from datetime import datetime, timezone
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -197,25 +199,106 @@ def write_dataset_manifest(manifest: dict[str, Any], manifests_dir: Path) -> Pat
     return out
 
 
+PER_FILE_MANIFEST_COLUMNS: tuple[str, ...] = (
+    "trade_date",
+    "url",
+    "http_status",
+    "bytes",
+    "sha256",
+    "fetched_at",
+    "last_modified",
+    "etag",
+    "parser_version",
+    "artifact_kind",
+    "relative_path",
+)
+
+
+def write_per_file_manifest_csv_gz(rows: list[dict[str, Any]], out_path: Path) -> Path:
+    """Write a deterministic gzipped per-file provenance manifest CSV."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sorted_rows = sorted(
+        rows,
+        key=lambda r: (str(r.get("trade_date", "")), str(r.get("relative_path", ""))),
+    )
+    with gzip.open(out_path, mode="wt", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(PER_FILE_MANIFEST_COLUMNS))
+        writer.writeheader()
+        for row in sorted_rows:
+            writer.writerow({col: row.get(col, "") for col in PER_FILE_MANIFEST_COLUMNS})
+    return out_path
+
+
+def read_per_file_manifest_csv_gz(path: Path) -> list[dict[str, str]]:
+    with gzip.open(path, mode="rt", encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
 def verify_all_manifests(manifests_dir: Path, *, repo_root: Path) -> dict[str, Any]:
-    """Verify every tracked JSON manifest against its local file's SHA256 digest."""
+    """Verify both single-file JSON manifests and per-file `*_files.csv.gz` NSE manifests."""
     if not manifests_dir.exists():
-        return {"ok": False, "verified": 0, "missing": [], "mismatches": [], "error": "manifests_dir_missing"}
+        return {"ok": False, "verified": 0, "missing": [], "mismatches": [], "empty_datasets": [], "error": "manifests_dir_missing"}
     verified = 0
+    per_file_verified = 0
     missing: list[str] = []
     mismatches: list[dict[str, str]] = []
+    empty_datasets: list[str] = []
     for man_file in sorted(manifests_dir.glob("*.json")):
         man = json.loads(man_file.read_text(encoding="utf-8"))
-        target = repo_root / man["relative_path"]
+        per_file_rel = man.get("per_file_manifest")
+        if per_file_rel:
+            pf_path = repo_root / str(per_file_rel)
+            if not pf_path.exists():
+                # Allow service-relative path when called with service_root vs repo_root
+                pf_path = manifests_dir.parent.parent / str(per_file_rel)
+            if not pf_path.exists():
+                pf_path = manifests_dir / Path(str(per_file_rel)).name
+            if not pf_path.exists():
+                missing.append(str(per_file_rel))
+                continue
+            rows = read_per_file_manifest_csv_gz(pf_path)
+            present_rows = [r for r in rows if r.get("relative_path") and r.get("sha256")]
+            if not present_rows and int(man.get("present_days", 0)) == 0:
+                empty_datasets.append(str(man.get("dataset_name", man_file.stem)))
+                continue
+            for r in present_rows:
+                rel = str(r["relative_path"])
+                target = repo_root / rel
+                if not target.exists():
+                    missing.append(rel)
+                    continue
+                actual_bytes = target.stat().st_size
+                actual_sha = compute_file_sha256(target)
+                exp_bytes = int(r["bytes"]) if str(r.get("bytes", "")).strip().isdigit() else None
+                if actual_sha != r["sha256"] or (exp_bytes is not None and actual_bytes != exp_bytes):
+                    mismatches.append(
+                        {
+                            "dataset": str(man.get("dataset_name", man_file.stem)),
+                            "path": rel,
+                            "expected_sha256": str(r["sha256"]),
+                            "actual_sha256": actual_sha,
+                        }
+                    )
+                else:
+                    per_file_verified += 1
+            verified += 1
+            continue
+
+        rel_path = man.get("relative_path")
+        if not rel_path:
+            if int(man.get("present_days", 0)) == 0:
+                empty_datasets.append(str(man.get("dataset_name", man_file.stem)))
+            continue
+        target = repo_root / rel_path
         if not target.exists():
-            missing.append(man["relative_path"])
+            missing.append(rel_path)
             continue
         actual_sha = compute_file_sha256(target)
         if actual_sha != man["sha256"]:
             mismatches.append(
                 {
                     "dataset": man.get("dataset_name", man_file.stem),
-                    "path": man["relative_path"],
+                    "path": rel_path,
                     "expected_sha256": man["sha256"],
                     "actual_sha256": actual_sha,
                 }
@@ -225,8 +308,10 @@ def verify_all_manifests(manifests_dir: Path, *, repo_root: Path) -> dict[str, A
     return {
         "ok": (len(missing) == 0 and len(mismatches) == 0 and verified > 0),
         "verified": verified,
+        "per_file_verified": per_file_verified,
         "missing": missing,
         "mismatches": mismatches,
+        "empty_datasets": empty_datasets,
     }
 
 

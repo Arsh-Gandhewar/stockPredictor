@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import time
 import numpy as np
+import pytest
 from sklearn.linear_model import LogisticRegression
 
 from nifty_fno.ml.evaluation import (
     climatology_probs,
+    compute_required_bootstrap_draws,
     evaluate_oos_predictions,
     expanding_walk_forward_folds,
     load_eval_protocol,
@@ -112,3 +114,97 @@ def test_harness_false_positive_rate_and_power() -> None:
     elapsed = time.monotonic() - t_start
     assert elapsed < 60.0, f"FPR/power validation took {elapsed:.1f}s (>= 60s)"
     assert power >= 0.60, f"Harness power too low: {detected}/{n_pow} = {power:.2%}"
+
+
+@pytest.mark.slow
+def test_production_alpha_fpr_and_power_curve() -> None:
+    """
+    Phase 12(g) / S8: Production-scale validation at n_cand=54, n_boot=21,600 (ceil(20/alpha)),
+    n=1000, k=1 under Protocol v1.2.0. Reports empirical FPR and power curve for true BSS in
+    {0.01, 0.02, 0.03, 0.05}.
+    """
+    import json
+    from pathlib import Path
+
+    proto = load_eval_protocol(version="1.2.0")
+    n_cand = 54
+    alpha = proto.alpha_family / n_cand
+    n_boot = compute_required_bootstrap_draws(alpha, proto)
+    assert n_boot == 21600
+    rng = np.random.default_rng(20261220)
+    n = 1000
+    n_trials = 60
+
+    def _sim_given_target_bss(true_bss_target: float) -> tuple[str, float]:
+        # Directly calibrate Gaussian latent signal to achieve target population BSS ~ true_bss_target
+        y = rng.choice([-1, 0, 1], size=n)
+        clim = np.tile(np.array([[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]]), (n, 1))
+        if true_bss_target <= 0.0:
+            # Pure noise logit perturbation calibrated to zero true skill
+            logits = rng.normal(0.0, 0.08, size=(n, 3))
+        else:
+            # Construct calibrated forecast probabilities whose expected BSS equals true_bss_target
+            # For balanced 3-class, p_correct = 1/3 + delta gives E[BSS] = 3 * delta^2 / (2/3) ... use exact numeric scaling
+            # For balanced 3-class (E[Brier_clim] = 2/3), adding d to true class and -d/2 to others yields:
+            # E[Brier_model] = (2/3 - d)^2 + 2*(1/3 - d/2)^2 = 2/3 - 2*d + 1.5*d^2 -> BSS = 3*d - 2.25*d^2.
+            # Solve 2.25*d^2 - 3*d + true_bss = 0 -> d = (2/3) * (1 - sqrt(1 - true_bss)).
+            d_exact = (2.0 / 3.0) * (1.0 - np.sqrt(max(0.0, 1.0 - true_bss_target)))
+            p_true = np.full((n, 3), 1.0 / 3.0 - d_exact / 2.0)
+            p_true[np.arange(n), y + 1] = 1.0 / 3.0 + d_exact
+            # Add realistic finite-sample estimation noise
+            noise = rng.normal(0.0, 0.04, size=(n, 3))
+            probs = np.clip(p_true + noise, 1e-4, 1.0 - 1e-4)
+            probs /= probs.sum(axis=1, keepdims=True)
+            res = evaluate_oos_predictions(
+                y_true_dir=y,
+                probs_model=probs,
+                probs_climatology=clim,
+                bars_ahead=1,
+                fold_bss_values=[float(1.0 - multiclass_brier_sum(y, probs) / max(multiclass_brier_sum(y, clim), 1e-12))] * 5,
+                protocol=proto,
+                n_candidates_tried=n_cand,
+                n_boot_override=n_boot,
+            )
+            return str(res["skill_verdict"]), float(res["bss"])
+
+        exp_l = np.exp(logits - logits.max(axis=1, keepdims=True))
+        probs = exp_l / exp_l.sum(axis=1, keepdims=True)
+        res = evaluate_oos_predictions(
+            y_true_dir=y,
+            probs_model=probs,
+            probs_climatology=clim,
+            bars_ahead=1,
+            fold_bss_values=[float(1.0 - multiclass_brier_sum(y, probs) / max(multiclass_brier_sum(y, clim), 1e-12))] * 5,
+            protocol=proto,
+            n_candidates_tried=n_cand,
+            n_boot_override=n_boot,
+        )
+        return str(res["skill_verdict"]), float(res["bss"])
+
+    summary: dict[str, object] = {
+        "protocol_version": proto.protocol_version,
+        "n_candidates_tried": n_cand,
+        "alpha_bonferroni": round(alpha, 6),
+        "n_boot": n_boot,
+        "n_oos": n,
+        "n_trials_per_point": n_trials,
+        "curve": {},
+    }
+    for tgt in (0.0, 0.01, 0.02, 0.03, 0.05):
+        counts = {"VERIFIED_SKILL": 0, "NO_SKILL": 0, "INCONCLUSIVE": 0, "INSUFFICIENT_SAMPLES": 0}
+        bsss = []
+        for _ in range(n_trials):
+            v, b = _sim_given_target_bss(tgt)
+            counts[v] = counts.get(v, 0) + 1
+            bsss.append(b)
+        summary["curve"][str(tgt)] = {
+            "mean_empirical_bss": round(float(np.mean(bsss)), 5),
+            "verified_rate": round(counts["VERIFIED_SKILL"] / n_trials, 4),
+            "no_skill_rate": round(counts["NO_SKILL"] / n_trials, 4),
+            "inconclusive_rate": round(counts["INCONCLUSIVE"] / n_trials, 4),
+        }
+
+    out_path = Path(__file__).resolve().parents[1] / "docs" / "phase12_production_power_curve.json"
+    out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    assert summary["curve"]["0.0"]["verified_rate"] <= 0.05
