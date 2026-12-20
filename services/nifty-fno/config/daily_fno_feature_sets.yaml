@@ -1,0 +1,140 @@
+# Pre-registered Daily F&O & IV Surface Feature Definitions (Phase 14 — S2)
+# Committed ALONE BEFORE any Phase 14 code or decisive rerun.
+schema_version: "daily-fno-features-v2"
+protocol_version: "1.2.0"
+lineage: "daily_nsei"
+vol_lineage: "vol_nsei"
+
+parameters:
+  risk_free_rate_annual: 0.065  # Documented 91-day T-bill proxy for Black-76 settlement IV inversion
+  min_option_tick_inr: 0.05
+  strike_step_pts: 50.0
+  max_pain_strike_window_pct: 0.10  # +-10% around spot per expiry
+  atm_pcr_strikes_each_side: 5  # +-5 strikes around ATM (500pt window)
+  skew_otm_moneyness_pct: 0.03  # PE at ~0.97*F minus CE at ~1.03*F
+  expiry_day_rule: "strictly_next_expiry_gt_trade_date"  # never select expiring contract as 'nearest'
+  min_feature_coverage_frac: 0.90
+
+excluded_features:
+  fii_net_cr: "0.0% historical coverage (NSE endpoint serves latest day only); excluded, never fabricated."
+  dii_net_cr: "0.0% historical coverage (NSE endpoint serves latest day only); excluded, never fabricated."
+
+feature_definitions:
+  fut_basis_pct: "(near_fut_close - spot_close) / spot_close * 100"
+  fut_ret_same_contract_pct: "near_fut_close / same_contract_prev_close - 1 (legacy files fall back to prior day's same expiry close)"
+  fut_oi_chg_pct_v2: "near_fut_change_in_oi / (near_fut_open_interest - near_fut_change_in_oi) * 100"
+  fut_buildup_code_v2: "sign(fut_ret_same_contract_pct) * sign(near_fut_change_in_oi)"
+  fut_roll_flag: "1.0 if nearest active futures expiry changed from prior trading day else 0.0"
+  fut_calendar_spread_pct: "(next_month_fut_close - near_fut_close) / near_fut_close * 100"
+  pcr_oi_weekly: "PE OI / CE OI strictly for nearest active weekly expiry (> trade_date)"
+  pcr_vol_weekly: "PE volume / CE volume strictly for nearest active weekly expiry (> trade_date)"
+  pcr_oi_monthly: "PE OI / CE OI strictly for nearest active monthly expiry (> trade_date)"
+  pcr_vol_monthly: "PE volume / CE volume strictly for nearest active monthly expiry (> trade_date)"
+  pcr_oi_atm_win_weekly: "PE OI / CE OI within +-5 strikes of ATM on nearest active weekly expiry"
+  max_pain_dist_pct_weekly: "(max_pain_weekly_within_10pct - spot_close) / spot_close * 100"
+  max_pain_dist_pct_monthly: "(max_pain_monthly_within_10pct - spot_close) / spot_close * 100"
+  fii_idx_fut_ls_ratio: "FII long / (FII long + FII short) index futures from participant OI"
+  iv_atm_weekly: "Black-76 implied vol of nearest ATM weekly CE/PE settle average (NaN below intrinsic/tick)"
+  iv_atm_monthly: "Black-76 implied vol of nearest ATM monthly CE/PE settle average (NaN below intrinsic/tick)"
+  iv_skew_3pct: "OTM PE IV (~-3% moneyness) minus OTM CE IV (~+3% moneyness) on nearest active monthly/weekly expiry"
+  iv_term_slope: "iv_atm_monthly - iv_atm_weekly"
+  iv_minus_gk_rv_20d: "iv_atm_monthly - trailing 20d annualized Garman-Klass realized vol"
+
+feature_sets:
+  price_plus_fno_v2:
+    role: "PRIMARY"
+    columns:
+      - ret_1
+      - ret_3
+      - ret_5
+      - ema_gap_20
+      - rsi_14_z
+      - atr_pct
+      - vix_pctile_252d
+      - vix_chg_5d
+      - is_expiry_day
+      - event_within_48h
+      - sp500_overnight_ret
+      - usdinr_ret_1d
+      - brent_ret_1d
+      - fut_basis_pct
+      - fut_ret_same_contract_pct
+      - fut_oi_chg_pct_v2
+      - fut_buildup_code_v2
+      - fut_roll_flag
+      - fut_calendar_spread_pct
+      - pcr_oi_weekly
+      - pcr_vol_weekly
+      - pcr_oi_monthly
+      - pcr_oi_atm_win_weekly
+      - max_pain_dist_pct_weekly
+      - max_pain_dist_pct_monthly
+      - fii_idx_fut_ls_ratio
+  price_plus_fno_iv_v2:
+    role: "PRIMARY"
+    columns:
+      - ret_1
+      - ret_3
+      - ret_5
+      - ema_gap_20
+      - rsi_14_z
+      - atr_pct
+      - vix_pctile_252d
+      - vix_chg_5d
+      - is_expiry_day
+      - event_within_48h
+      - sp500_overnight_ret
+      - usdinr_ret_1d
+      - brent_ret_1d
+      - fut_basis_pct
+      - fut_ret_same_contract_pct
+      - fut_oi_chg_pct_v2
+      - fut_buildup_code_v2
+      - fut_roll_flag
+      - fut_calendar_spread_pct
+      - pcr_oi_weekly
+      - pcr_vol_weekly
+      - pcr_oi_monthly
+      - pcr_oi_atm_win_weekly
+      - max_pain_dist_pct_weekly
+      - max_pain_dist_pct_monthly
+      - fii_idx_fut_ls_ratio
+      - iv_atm_weekly
+      - iv_atm_monthly
+      - iv_skew_3pct
+      - iv_term_slope
+      - iv_minus_gk_rv_20d
+  price_plus_fno_iv_plus_patterns_v2:
+    role: "PRIMARY"
+    base: "price_plus_fno_iv_v2"
+    include_chart_patterns: true
+  price_plus_fno_legacy_ablation:
+    role: "DIAGNOSTIC"
+    columns:
+      - ret_1
+      - ret_3
+      - ret_5
+      - ema_gap_20
+      - rsi_14_z
+      - atr_pct
+      - vix_pctile_252d
+      - vix_chg_5d
+      - is_expiry_day
+      - event_within_48h
+      - sp500_overnight_ret
+      - usdinr_ret_1d
+      - brent_ret_1d
+      - fut_basis_pct_legacy
+      - fut_oi_chg_pct_legacy
+      - fut_buildup_code_legacy
+      - pcr_oi_legacy
+      - pcr_volume_legacy
+      - max_pain_dist_pct_legacy
+      - fii_idx_fut_ls_ratio
+
+vol_iv_candidates:
+  har_plus_iv_ridge:
+    extra_features: ["iv_atm_weekly", "iv_atm_monthly", "iv_skew_3pct", "iv_term_slope", "log_vix_var_1d"]
+
+horizons: ["1d", "3d", "7d"]
+learners: ["logreg_l2", "lgbm_small", "legacy_lgbm"]
