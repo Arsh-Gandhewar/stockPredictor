@@ -18,6 +18,7 @@ import pandas as pd
 from nifty_fno.ml.evaluation import (
     EvalProtocol,
     compute_adaptive_block_length,
+    compute_required_bootstrap_draws,
     load_eval_protocol,
     moving_block_bootstrap_bss,
     multiclass_brier_vector,
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
 
 LIVE_OOS_MIN_SAMPLES = 250
+LIVE_OOS_CHECKPOINTS: tuple[int, ...] = (250, 500, 1000)
 DEFAULT_LIVE_OOS_MIN_EFF_SAMPLES = 100
 DEFAULT_ROLLING_WINDOW_DAYS = 90
 DEFAULT_MAX_STALENESS_HOURS = 72.0
@@ -57,6 +59,7 @@ LIVE_OOS_STATUSES: tuple[str, ...] = (
     "INSUFFICIENT_DATA",
     "INSUFFICIENT_EFFECTIVE_SAMPLE",
     "EVALUATING",
+    "PROVISIONAL",
     "ELIGIBLE",
     "INELIGIBLE",
     "STALE",
@@ -1235,21 +1238,30 @@ class PredictionLogStore:
         max_staleness_hours: float = DEFAULT_MAX_STALENESS_HOURS,
         min_live_samples: int = LIVE_OOS_MIN_SAMPLES,
         min_eff_samples: int = DEFAULT_LIVE_OOS_MIN_EFF_SAMPLES,
+        n_candidates_tried: Optional[int] = None,
+        sequential_checkpoints: tuple[int, ...] = LIVE_OOS_CHECKPOINTS,
         n_boot_override: Optional[int] = None,
     ) -> dict[str, Any]:
         """
-        Compute isolated rolling live OOS BSS strictly for the exact `ModelIdentity`.
+        Compute isolated rolling live OOS BSS strictly for the exact `ModelIdentity` under Protocol v1.2.0:
         - Excludes `SYNTHETIC_DEMO` from production eligibility unconditionally.
         - Isolates `REPLAY` and `AUTHORIZED_HISTORICAL` into non-production scopes (`live_oos_eligible=False`).
         - Uses only observations strictly before `as_of` (`decision_time < as_of` and `target_known_at <= as_of`).
-        - Accounts for forecast overlap via conservative `n_eff` and block bootstrap at `b, 2b, 4b`.
+        - Applies registry-corrected Bonferroni alpha divided by `len(sequential_checkpoints)` and
+          resolution-scaled draws `min(100k, max(1000, ceil(20/alpha_seq)))`.
+        - Only exact checkpoint evaluations (`n_live in {250, 500, 1000}`) may set `live_oos_eligible=True`;
+          between checkpoints reports `status='PROVISIONAL'` and `provisional=True`.
         """
         ident = validate_model_identity(identity)
-        proto = protocol or load_eval_protocol(version="1.1.0")
+        proto = protocol or load_eval_protocol()
         cutoff = ensure_ist(as_of) if as_of is not None else datetime.now(tz=IST)
         window_start = cutoff - timedelta(days=int(rolling_window_days))
         req_live = max(LIVE_OOS_MIN_SAMPLES, int(min_live_samples))
         req_eff = max(1, int(min_eff_samples))
+        n_cand = max(1, int(n_candidates_tried)) if n_candidates_tried is not None else 1
+        checkpoints = tuple(sorted({int(c) for c in sequential_checkpoints if int(c) > 0})) or LIVE_OOS_CHECKPOINTS
+        alpha_bonf = proto.alpha_family / n_cand
+        alpha_seq = alpha_bonf / len(checkpoints)
 
         if ident.data_provenance == "LIVE":
             eval_scope = "PRODUCTION_LIVE"
@@ -1342,6 +1354,14 @@ class PredictionLogStore:
             "bss_ci_high": None,
             "bss_ci_by_block_len": {},
             "block_len": None,
+            "n_candidates_tried": n_cand,
+            "alpha_bonferroni": round(alpha_bonf, 8),
+            "alpha_sequential": round(alpha_seq, 8),
+            "n_boot_used": 0,
+            "sequential_checkpoints": list(checkpoints),
+            "checkpoint_hit": False,
+            "provisional": True,
+            "next_checkpoint": next((c for c in checkpoints if c > len(eligible_rows)), None),
             "reason": "",
         }
 
@@ -1407,14 +1427,19 @@ class PredictionLogStore:
             use_acf=proto.use_acf_block_length,
             use_session_median=False,
         )
-        n_boot = int(n_boot_override) if n_boot_override is not None else proto.bootstrap_iterations
+        n_boot = (
+            int(n_boot_override)
+            if n_boot_override is not None
+            else compute_required_bootstrap_draws(alpha_seq, proto)
+        )
+        base_out["n_boot_used"] = int(n_boot)
 
         bs_primary = moving_block_bootstrap_bss(
             lm,
             lc,
             bars_ahead=bars_ahead,
             block_len=eff_b,
-            alpha=proto.alpha_family,
+            alpha=alpha_seq,
             n_boot=n_boot,
             seed=proto.bootstrap_seed,
         )
@@ -1435,7 +1460,7 @@ class PredictionLogStore:
                     lc,
                     bars_ahead=bars_ahead,
                     block_len=bm,
-                    alpha=proto.alpha_family,
+                    alpha=alpha_seq,
                     n_boot=n_boot,
                     seed=proto.bootstrap_seed + int(mult),
                 )
@@ -1451,46 +1476,64 @@ class PredictionLogStore:
         base_out["bss_ci_high"] = float(bs_primary["bss_ci_high"])
         base_out["bss_ci_by_block_len"] = ci_by_block
         base_out["block_len"] = int(eff_b)
+        checkpoint_hit = n_live in checkpoints
+        base_out["checkpoint_hit"] = checkpoint_hit
+        base_out["next_checkpoint"] = next((c for c in checkpoints if c > n_live), None)
 
         age_hours = (cutoff - last_target).total_seconds() / 3600.0
         is_stale = age_hours > float(max_staleness_hours)
 
         if ident.data_provenance != "LIVE":
             base_out["status"] = "INELIGIBLE"
+            base_out["provisional"] = True
             base_out["reason"] = (
                 f"Provenance '{ident.data_provenance}' is isolated to '{eval_scope}' and cannot qualify for production live signals."
             )
             return base_out
         if is_stale:
             base_out["status"] = "STALE"
+            base_out["provisional"] = True
             base_out["reason"] = (
                 f"Latest resolved observation ({last_target.isoformat()}) is {age_hours:.1f}h old (> {max_staleness_hours:.1f}h limit)."
             )
             return base_out
         if n_live < req_live:
             base_out["status"] = "EVALUATING"
+            base_out["provisional"] = True
             base_out["reason"] = f"Accumulating live resolved observations: {n_live}/{req_live} required."
             return base_out
         if n_eff < req_eff or n_live < 2 * eff_b:
             base_out["status"] = "INSUFFICIENT_EFFECTIVE_SAMPLE"
+            base_out["provisional"] = True
             base_out["reason"] = (
                 f"Overlap-adjusted n_eff={n_eff:.1f} (< {req_eff} required; overlap_factor={overlap_factor:.2f}, "
                 f"n_live={n_live}, block_len={eff_b})."
             )
             return base_out
+        if not checkpoint_hit:
+            base_out["status"] = "PROVISIONAL"
+            base_out["provisional"] = True
+            base_out["live_oos_eligible"] = False
+            base_out["reason"] = (
+                f"PROVISIONAL: n_live={n_live} is between pre-registered sequential checkpoints {list(checkpoints)}; "
+                f"next checkpoint is {base_out['next_checkpoint']} (prevents optional stopping)."
+            )
+            return base_out
         if conservative_ci_low <= 0.0:
             base_out["status"] = "INELIGIBLE"
+            base_out["provisional"] = False
             base_out["reason"] = (
                 f"Conservative block-bootstrap BSS CI lower bound ({conservative_ci_low:.6f}) <= 0.0 "
-                f"across {list(ci_by_block.keys())}."
+                f"at sequential checkpoint n_live={n_live} (alpha_seq={alpha_seq:.6f}) across {list(ci_by_block.keys())}."
             )
             return base_out
 
         base_out["status"] = "ELIGIBLE"
+        base_out["provisional"] = False
         base_out["live_oos_eligible"] = True
         base_out["reason"] = (
-            f"ELIGIBLE: n_live={n_live}, n_eff={n_eff:.1f}, rolling_bss={base_out['rolling_bss']:.6f}, "
-            f"conservative_ci_low={conservative_ci_low:.6f} > 0.0."
+            f"ELIGIBLE at checkpoint n_live={n_live}: n_eff={n_eff:.1f}, alpha_seq={alpha_seq:.6f}, "
+            f"rolling_bss={base_out['rolling_bss']:.6f}, conservative_ci_low={conservative_ci_low:.6f} > 0.0."
         )
         return base_out
 

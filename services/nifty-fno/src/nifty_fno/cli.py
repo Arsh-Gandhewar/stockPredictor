@@ -54,6 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ro.add_argument("--bars-60m", default=None)
     p_ro.add_argument("--bars-1d", default=None)
 
+    p_dj = sub.add_parser("daily-job", help="Idempotent daily NSE fetch (<=1 req/s), prediction log & resolution")
+    p_dj.add_argument("--date", default=None, help="Target trade date YYYY-MM-DD (defaults to today IST)")
+    p_dj.add_argument("--skip-http", action="store_true")
+    p_dj.add_argument("--skip-predictions", action="store_true")
+
     args = parser.parse_args(argv)
     settings = get_settings()
     rules = DatedRuleResolver(settings.rules_dir)
@@ -253,6 +258,19 @@ def main(argv: list[str] | None = None) -> int:
         counts = log_store.resolve_outcomes(bars_map, calendar=calendar)
         print(json.dumps({"log_db": str(db_path), "counts": counts, "ops": log_store.get_ops_status()}, indent=2))
         return 0
+
+    if args.command == "daily-job":
+        from nifty_fno.ops.daily_job import run_daily_job
+
+        td = date.fromisoformat(args.date) if args.date else None
+        res = run_daily_job(
+            settings=settings,
+            target_date=td,
+            skip_http=bool(args.skip_http),
+            skip_predictions=bool(args.skip_predictions),
+        )
+        print(json.dumps(res, indent=2))
+        return int(res["exit_code"])
 
     return 1
 

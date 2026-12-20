@@ -452,19 +452,19 @@ def test_c_model_identity_isolation_no_cross_inheritance(tmp_path: Path) -> None
     id_proto = _identity(model_version="15m-v1", artifact_checksum="a" * 64, evaluation_protocol_version="1.2.0")
 
     _, last_end = _seed_resolved_series(
-        store, id_a, n=300, start_dt=datetime(2026, 10, 1, 9, 30, tzinfo=IST), cadence_minutes=15, skillful=True
+        store, id_a, n=250, start_dt=datetime(2026, 10, 1, 9, 30, tzinfo=IST), cadence_minutes=15, skillful=True
     )
     as_of = last_end + timedelta(minutes=30)
 
     oos_a = store.compute_live_oos(id_a, as_of=as_of, n_boot_override=200)
-    assert oos_a["n_live"] == 300
+    assert oos_a["n_live"] == 250
     assert oos_a["status"] == "ELIGIBLE"
     assert oos_a["live_oos_eligible"] is True
 
     for other in (id_b, id_schema, id_proto):
         oos_o = store.compute_live_oos(other, as_of=as_of, n_boot_override=200)
         assert oos_o["n_live"] == 0
-        assert oos_o["excluded_breakdown"]["identity_mismatch"] == 300
+        assert oos_o["excluded_breakdown"]["identity_mismatch"] == 250
         assert oos_o["live_oos_eligible"] is False
         assert oos_o["status"] == "INSUFFICIENT_DATA"
 
@@ -676,12 +676,12 @@ def test_f_overlapping_1m_cadence_for_15m_fails_eff_sample_gate(tmp_path: Path) 
 
     store_ind = PredictionLogStore(tmp_path / "ind.db")
     _, last_end_ind = _seed_resolved_series(
-        store_ind, ident, n=260, start_dt=datetime(2026, 10, 1, 9, 30, tzinfo=IST), cadence_minutes=15, skillful=True
+        store_ind, ident, n=250, start_dt=datetime(2026, 10, 1, 9, 30, tzinfo=IST), cadence_minutes=15, skillful=True
     )
     oos_ind = store_ind.compute_live_oos(ident, as_of=last_end_ind + timedelta(minutes=30), n_boot_override=200)
-    assert oos_ind["n_live"] == 260
+    assert oos_ind["n_live"] == 250
     assert oos_ind["overlap_factor"] == pytest.approx(1.0)
-    assert oos_ind["n_eff"] == pytest.approx(260.0)
+    assert oos_ind["n_eff"] == pytest.approx(250.0)
     assert oos_ind["status"] == "ELIGIBLE"
     assert oos_ind["live_oos_eligible"] is True
 
@@ -764,7 +764,7 @@ def test_g_orchestrator_end_to_end_live_oos_to_signal_engine(tmp_path: Path) -> 
     )
     store = PredictionLogStore(db_path)
 
-    # Case 2: 260 live rows ending yesterday (fresh within 72h) with negative BSS CI -> MUST emit NO_TRADE
+    # Case 2: 250 live rows (checkpoint) ending yesterday (fresh within 72h) with negative BSS CI -> MUST emit NO_TRADE
     cal_g = orch.calendar
     end_td = cal_g.previous_trading_day(now_ist.date(), inclusive=False)
     cur_td = end_td
@@ -772,7 +772,7 @@ def test_g_orchestrator_end_to_end_live_oos_to_signal_engine(tmp_path: Path) -> 
         cur_td = cal_g.previous_trading_day(cur_td, inclusive=False)
     fresh_start = datetime(cur_td.year, cur_td.month, cur_td.day, 9, 30, tzinfo=IST)
     _seed_resolved_series(
-        store, ident, n=260, start_dt=fresh_start, cadence_minutes=15, skillful=False, seed=71
+        store, ident, n=250, start_dt=fresh_start, cadence_minutes=15, skillful=False, seed=71
     )
     _, sigs_neg = orch.get_predictions_and_signals()
     s15_neg = next(s for s in sigs_neg if s["horizon"] == "15m")
@@ -780,12 +780,12 @@ def test_g_orchestrator_end_to_end_live_oos_to_signal_engine(tmp_path: Path) -> 
     assert s15_neg["live_oos"]["status"] == "INELIGIBLE"
     assert s15_neg["live_oos"]["bss_ci_low"] <= 0.0
 
-    # Case 3: Fresh DB with 260 live skillful rows -> passes live OOS gate (ELIGIBLE)!
+    # Case 3: Fresh DB with 250 live skillful rows (exact Phase 15 sequential checkpoint) -> passes live OOS gate (ELIGIBLE)!
     db_pos = tmp_path / "e2e_live_pos.db"
     orch.prediction_log_db_path = db_pos
     orch.prediction_log = PredictionLogStore(db_pos)
     _seed_resolved_series(
-        orch.prediction_log, ident, n=260, start_dt=fresh_start, cadence_minutes=15, skillful=True, seed=72
+        orch.prediction_log, ident, n=250, start_dt=fresh_start, cadence_minutes=15, skillful=True, seed=72
     )
     preds_pos, sigs_pos = orch.get_predictions_and_signals()
     p15_pos = next(p for p in preds_pos if p["horizon"] == "15m")

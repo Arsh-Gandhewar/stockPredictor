@@ -773,6 +773,11 @@ class PlatformOrchestrator:
                 "reason": f"Incomplete model identity metadata (missing={missing_fields or []}).",
             }
         try:
+            from nifty_fno.ml.registry import count_lineage_candidates
+
+            reg_path = self.settings.service_root / "docs" / "candidate_registry.json"
+            lineage = "intraday_nsei" if identity.horizon in ("1m", "5m", "15m", "30m", "60m", "intraday") else "daily_nsei"
+            n_cand = max(1, count_lineage_candidates(reg_path, lineage)) if reg_path.exists() else 1
             return self.prediction_log.compute_live_oos(
                 identity,
                 as_of=as_of,
@@ -780,6 +785,7 @@ class PlatformOrchestrator:
                 max_staleness_hours=self.settings.live_oos_max_staleness_hours,
                 min_live_samples=self.settings.live_oos_min_samples,
                 min_eff_samples=self.settings.live_oos_min_eff_samples,
+                n_candidates_tried=n_cand,
             )
         except Exception as exc:
             logging.getLogger(__name__).error("live_oos evaluation failed for %s: %s", identity.horizon, exc)
