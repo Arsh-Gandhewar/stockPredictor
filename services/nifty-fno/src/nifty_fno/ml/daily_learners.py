@@ -223,7 +223,10 @@ def resolve_feature_set_cols(
     spec = fs_cfg[name]
     if isinstance(spec, list):
         return list(spec)
-    base = list(fs_cfg[spec["base"]])
+    if "columns" in spec:
+        return list(spec["columns"])
+    base_spec = fs_cfg[spec["base"]]
+    base = list(base_spec["columns"]) if isinstance(base_spec, dict) and "columns" in base_spec else list(base_spec)
     if spec.get("include_chart_patterns"):
         base += [c for c in CHART_PATTERN_FEATURE_NAMES if c in daily_df.columns]
     return base

@@ -5,7 +5,7 @@
 **Branch:** `fix/fno-eval-integrity`  
 **Active Evaluation Protocol Version:** `1.2.0` (`services/nifty-fno/config/eval_protocol_v1.2.0.yaml`)  
 **Actionable BSS Threshold:** `0.02` (`verdict_ci_rule`: `all_blocks_below_actionable`)  
-**Registry Lineages & Bonferroni Alphas:** `intraday_nsei` n=24 (alpha=0.002083, n_boot=9,600), `daily_nsei` n=54 (alpha=0.000926, n_boot=21,600), `vol_nsei` n=32  
+**Registry Lineages & Bonferroni Alphas:** `intraday_nsei` n=24 (alpha=0.002083, n_boot=9,600), `daily_nsei` n=90 (alpha=0.000556, n_boot=36,000), `vol_nsei` n=32  
 **Key Conclusion:** **Zero directional horizons demonstrate statistically verified skill.** All production signal paths fail closed to **`NO_TRADE`**. Zero artifacts have been exported to `apps/web`.
 
 ---
@@ -40,8 +40,23 @@ Protocol `1.2.0`, `n_cand=54`, `alpha=0.000926`. Zero NSE F&O microstructure col
 | **`7d`** | `price_plus_context_raw_vix_dte` | `-0.00205` (`0.018228` / **`INSUFFICIENT_SAMPLES`**) | `-0.00342` (`0.018721` / **`INSUFFICIENT_SAMPLES`**) | `-0.36358` |
 | **`7d`** | `price_plus_context_plus_patterns` | `-0.00821` (`0.025249` / **`INSUFFICIENT_SAMPLES`**) | `-0.01562` (`0.025341` / **`INSUFFICIENT_SAMPLES`**) | `-0.23427` |
 
-### Phase 9 Historical Real NSE F&O Run (S2/S3 Legacy — Superseded in Phase 14)
-*(Note: Phase 9 lacked pre-registered `daily_fno_feature_sets.yaml` and pooled PCR/max-pain across expiries; preserved for audit history only.)*
+### Phase 14 Rebuilt Real NSE F&O + IV Surface Evaluation (`docs/phase14_real_fno_eval.json`)
+Pre-registered in `config/daily_fno_feature_sets.yaml` (Protocol `1.2.0`, `n_cand=90`, `alpha=0.000556`).
+
+| Horizon | Feature Set | `logreg_l2` BSS (CI `4x` / `MDE_80%` / Verdict) | `lgbm_small` BSS (CI `4x` / `MDE_80%` / Verdict) |
+| :--- | :--- | :--- | :--- |
+| **`1d`** | `price_plus_fno_v2` | `+0.00329` (`[-0.021, +0.029]` / `0.029559` / **`INCONCLUSIVE`**) | `+0.00666` (`[-0.011, +0.028]` / `0.019959` / **`INCONCLUSIVE`**) |
+| **`1d`** | `price_plus_fno_iv_v2` | `+0.01342` (`[-0.010, +0.041]` / `0.0278` / **`INCONCLUSIVE`**) | `+0.00666` (`[-0.009, +0.024]` / `0.016546` / **`INCONCLUSIVE`**) |
+| **`1d`** | `price_plus_fno_iv_plus_patterns_v2` | `+0.00597` (`[-0.011, +0.027]` / `0.021347` / **`INCONCLUSIVE`**) | `+0.00696` (`[-0.008, +0.024]` / `0.017357` / **`INCONCLUSIVE`**) |
+| **`1d`** | `price_plus_fno_legacy_ablation` | `+0.00151` (`[-0.015, +0.020]` / `0.019975` / **`NO_SKILL`**) | `+0.00413` (`[-0.010, +0.020]` / `0.014455` / **`INCONCLUSIVE`**) |
+| **`3d`** | `price_plus_fno_v2` | `-0.00755` (`[-0.028, +0.012]` / `0.023552` / **`NO_SKILL`**) | `-0.00884` (`[-0.029, +0.005]` / `0.018424` / **`NO_SKILL`**) |
+| **`3d`** | `price_plus_fno_iv_v2` | `-0.00694` (`[-0.025, +0.010]` / `0.022777` / **`NO_SKILL`**) | `-0.00149` (`[-0.015, +0.012]` / `0.016702` / **`NO_SKILL`**) |
+| **`3d`** | `price_plus_fno_iv_plus_patterns_v2` | `-0.00582` (`[-0.030, +0.019]` / `0.029262` / **`INCONCLUSIVE`**) | `-0.00188` (`[-0.015, +0.010]` / `0.016363` / **`NO_SKILL`**) |
+| **`3d`** | `price_plus_fno_legacy_ablation` | `-0.00464` (`[-0.023, +0.012]` / `0.021167` / **`NO_SKILL`**) | `-0.00997` (`[-0.026, +0.001]` / `0.015265` / **`NO_SKILL`**) |
+| **`7d`** | `price_plus_fno_v2` | `+0.01183` (`[-0.027, +0.055]` / `0.04186` / **`INSUFFICIENT_SAMPLES`**) | `+0.00148` (`[-0.016, +0.023]` / `0.023681` / **`INSUFFICIENT_SAMPLES`**) |
+| **`7d`** | `price_plus_fno_iv_v2` | `+0.00976` (`[-0.020, +0.042]` / `0.030897` / **`INSUFFICIENT_SAMPLES`**) | `+0.00191` (`[-0.010, +0.014]` / `0.014311` / **`INSUFFICIENT_SAMPLES`**) |
+| **`7d`** | `price_plus_fno_iv_plus_patterns_v2` | `+0.00822` (`[-0.023, +0.040]` / `0.032398` / **`INSUFFICIENT_SAMPLES`**) | `+0.00151` (`[-0.013, +0.017]` / `0.017508` / **`INSUFFICIENT_SAMPLES`**) |
+| **`7d`** | `price_plus_fno_legacy_ablation` | `-0.00819` (`[-0.023, +0.005]` / `0.018341` / **`INSUFFICIENT_SAMPLES`**) | `-0.01003` (`[-0.024, +0.004]` / `0.015619` / **`INSUFFICIENT_SAMPLES`**) |
 
 ## 3. Phase 5 Drop-Column Ablation Summary (`docs/ablation_phase5.json`)
 

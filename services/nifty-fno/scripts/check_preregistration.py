@@ -85,10 +85,12 @@ def _collect_config_symbols(config_path: Path) -> dict[str, set[str]]:
         protocols.add(str(raw["protocol_version"]))
     for k in (raw.get("feature_sets") or {}).keys():
         feature_sets.add(str(k))
-    for k in (raw.get("learners") or {}).keys():
-        learners.add(str(k))
-    for k in (raw.get("candidates") or {}).keys():
-        learners.add(str(k))
+    for section in ("learners", "candidates"):
+        val = raw.get(section)
+        if isinstance(val, dict):
+            learners.update(str(k) for k in val.keys())
+        elif isinstance(val, list):
+            learners.update(str(x) for x in val)
     for k in (raw.get("losses") or {}).keys():
         losses.add(str(k))
     for k in (raw.get("baselines") or {}).keys():
