@@ -117,3 +117,37 @@ Pre-registered in `config/daily_fno_feature_sets.yaml` (Protocol `1.2.0`, `n_can
 | **`1d`** | `0.529962` (`0.147549`) | `-3.96e-06` | `-0.111517` (`p=0.68808135`) | `91.86%` | `77.86%` |
 | **`3d`** | `0.544608` (`0.177222`) | `-1.625e-05` | `-0.477291` (`p=0.38272982`) | `94.51%` | `76.4%` |
 | **`5d`** | `0.532488` (`0.174579`) | `-2.153e-05` | `-0.657735` (`p=0.27409175`) | `95.21%` | `80.33%` |
+
+## 6. Cost-Aware Daily Option Replay (`HISTORICAL_OPTION_REPLAY`, EOD Prices Only — No Bid/Ask)
+
+*(Entry at next-day OPEN, exit at close k days later or expiry settlement; dated NSE/SEBI charges + pre-registered % slippage; no bid/ask quotes.)*
+
+| Horizon | Structure | Trades | Mean Net Ret % (Block CI) | Hit Rate | Max DD % |
+| :--- | :--- | ---: | :--- | ---: | ---: |
+| `1d` | `long_atm_call` | `1234` | `-4.1849%` (`[-6.8111%, -1.4886%]`) | `40.92%` | `6668.84%` |
+| `1d` | `long_atm_put` | `1234` | `-4.0951%` (`[-6.7311%, -1.3666%]`) | `37.68%` | `5053.31%` |
+| `1d` | `long_atm_straddle` | `1234` | `-3.1443%` (`[-4.1045%, -2.1381%]`) | `29.74%` | `4072.27%` |
+| `1d` | `short_atm_call_info` *(info only)* | `1234` | `-1.2768%` (`[-4.0296%, 1.4036%]`) | `54.46%` | `1777.15%` |
+| `1d` | `short_atm_put_info` *(info only)* | `1234` | `-1.7016%` (`[-4.4993%, 0.9887%]`) | `58.43%` | `3062.93%` |
+| `1d` | `short_atm_straddle_info` *(info only)* | `1234` | `-2.3927%` (`[-3.4262%, -1.4069%]`) | `55.27%` | `3022.03%` |
+| `3d` | `long_atm_call` | `1231` | `-5.9039%` (`[-13.8767%, 2.4138%]`) | `37.04%` | `11146.36%` |
+| `3d` | `long_atm_put` | `1231` | `-6.538%` (`[-15.1075%, 2.6518%]`) | `32.33%` | `11185.12%` |
+| `3d` | `long_atm_straddle` | `1231` | `-3.5825%` (`[-6.9161%, -0.0124%]`) | `33.63%` | `5277.48%` |
+| `3d` | `short_atm_call_info` *(info only)* | `1231` | `0.5118%` (`[-8.0124%, 8.6815%]`) | `60.68%` | `5645.95%` |
+| `3d` | `short_atm_put_info` *(info only)* | `1231` | `0.8249%` (`[-8.552%, 9.5981%]`) | `65.96%` | `7320.36%` |
+| `3d` | `short_atm_straddle_info` *(info only)* | `1231` | `-1.921%` (`[-5.569%, 1.4969%]`) | `61.25%` | `3392.75%` |
+| `5d` | `long_atm_call` | `1227` | `-4.3696%` (`[-16.1498%, 8.1398%]`) | `36.02%` | `13021.0%` |
+| `5d` | `long_atm_put` | `1227` | `-4.6038%` (`[-18.1734%, 9.1465%]`) | `31.05%` | `13140.06%` |
+| `5d` | `long_atm_straddle` | `1227` | `-1.9328%` (`[-7.6895%, 4.1254%]`) | `38.47%` | `4477.44%` |
+| `5d` | `short_atm_call_info` *(info only)* | `1227` | `-0.94%` (`[-13.7643%, 11.1244%]`) | `62.67%` | `9595.3%` |
+| `5d` | `short_atm_put_info` *(info only)* | `1227` | `-0.9599%` (`[-15.0285%, 12.9244%]`) | `67.32%` | `12851.12%` |
+| `5d` | `short_atm_straddle_info` *(info only)* | `1227` | `-3.4858%` (`[-9.6893%, 2.4159%]`) | `57.62%` | `6348.38%` |
+
+### Pre-Registered Forecast Overlay Tests (OOS, Paired Block Bootstrap vs Always-Long Baseline)
+
+| Overlay Rule | Active % (Active Mean %) | Overlay Mean % (vs Cash CI) | Baseline Mean % | Delta % (CI) | Verdict |
+| :--- | ---: | :--- | ---: | :--- | :--- |
+| `direction_overlay_1d_fno_iv_lr` | `6.97%` (`-4.858%`) | `-0.3387%` (`[-0.9369%, 0.2908%]`) | `-4.2244%` | `3.8857%` (`[0.7228%, 6.9238%]`) | **`LESS_LOSS_THAN_ALWAYS_LONG_ONLY`** |
+| `vol_filter_straddle_1d_har` | `0.61%` (`-17.7305%`) | `-0.1084%` (`[-0.2229%, -0.0207%]`) | `-3.3844%` | `3.276%` (`[2.1599%, 4.3566%]`) | **`LESS_LOSS_THAN_ALWAYS_LONG_ONLY`** |
+
+> **Caveats:** Short-side mirrors report premium-basis returns only (NOT margin-capital ROI or tail-risk adjusted). Overlapping multi-day (`3d`/`5d`) series report additive cumulative drawdown.

@@ -245,11 +245,27 @@ def build_report_markdown() -> str:
         lines.append("| Horizon | Structure | Trades | Mean Net Ret % (Block CI) | Hit Rate | Max DD % |")
         lines.append("| :--- | :--- | ---: | :--- | ---: | ---: |")
         for key, row in (opt16.get("baselines") or {}).items():
+            tag = " *(info only)*" if row.get("informational_only") else ""
             lines.append(
-                f"| `{row.get('horizon')}` | `{row.get('structure')}` | `{row.get('n_trades')}` | "
+                f"| `{row.get('horizon')}` | `{row.get('structure')}`{tag} | `{row.get('n_trades')}` | "
                 f"`{row.get('mean_net_return_pct')}%` (`[{row.get('ci_low_pct')}%, {row.get('ci_high_pct')}%]`) | "
                 f"`{row.get('hit_rate_pct')}%` | `{row.get('max_drawdown_pct')}%` |"
             )
+        lines.append("")
+        if opt16.get("overlays"):
+            lines.append("### Pre-Registered Forecast Overlay Tests (OOS, Paired Block Bootstrap vs Always-Long Baseline)")
+            lines.append("")
+            lines.append("| Overlay Rule | Active % (Active Mean %) | Overlay Mean % (vs Cash CI) | Baseline Mean % | Delta % (CI) | Verdict |")
+            lines.append("| :--- | ---: | :--- | ---: | :--- | :--- |")
+            for ov_name, ov in (opt16.get("overlays") or {}).items():
+                lines.append(
+                    f"| `{ov_name}` | `{ov.get('active_rate_pct')}%` (`{ov.get('active_mean_net_return_pct')}%`) | "
+                    f"`{ov.get('overlay_mean_net_return_pct')}%` (`[{ov.get('vs_cash_ci_low_pct')}%, {ov.get('vs_cash_ci_high_pct')}%]`) | "
+                    f"`{ov.get('baseline_mean_net_return_pct')}%` | "
+                    f"`{ov.get('mean_delta_pct')}%` (`[{ov.get('ci_low_pct')}%, {ov.get('ci_high_pct')}%]`) | **`{ov.get('verdict')}`** |"
+                )
+            lines.append("")
+        lines.append("> **Caveats:** Short-side mirrors report premium-basis returns only (NOT margin-capital ROI or tail-risk adjusted). Overlapping multi-day (`3d`/`5d`) series report additive cumulative drawdown.")
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

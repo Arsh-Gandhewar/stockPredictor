@@ -148,8 +148,11 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             for fs_name in (hv.get("ablation") or {}).keys():
                 fs.add(str(fs_name))
     elif name.startswith("phase16_option_replay"):
-        for s_name in (data.get("baselines") or {}).keys():
-            lr.add(str(s_name))
+        for s_name, s_val in (data.get("baselines") or {}).items():
+            if isinstance(s_val, dict) and s_val.get("structure"):
+                lr.add(str(s_val["structure"]))
+            else:
+                lr.add(str(s_name))
     else:
         for hv in (data.get("horizons") or {}).values():
             if not isinstance(hv, dict):
