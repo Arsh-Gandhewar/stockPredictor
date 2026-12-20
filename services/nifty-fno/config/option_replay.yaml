@@ -1,0 +1,87 @@
+# Phase 16 — Pre-registered Cost-Aware Daily Option Replay Configuration
+# Committed ALONE before any replay execution or result artifact.
+# Strictly HISTORICAL_OPTION_REPLAY using cached NSE EOD option bhavcopy prices (NO intraday bid/ask).
+
+schema_version: "option-replay-v1"
+protocol_version: "1.2.0"
+mode: "HISTORICAL_OPTION_REPLAY"
+data_disclosure: >-
+  End-of-day NIFTY OPTIDX bhavcopy prices only (entry at next-day OPEN after T-1 08:45 IST signal decision,
+  exit at CLOSE k trading days later or settlement_price on expiry). No intraday bid/ask quotes exist;
+  slippage_pct_per_side is an explicit conservative EOD proxy for half-spread + market impact.
+
+contract_selection:
+  symbol: "NIFTY"
+  instrument_type: "OPTIDX"
+  min_entry_dte_calendar_days: 3
+  strike_step_pts: 50.0
+  atm_reference: "signal_day_spot_close"
+  require_entry_open_gt: 0.05
+  require_entry_contracts_traded_gt: 0
+  skip_if_missing_exit_quote: true
+  lots: 1
+
+costs:
+  charges_schedule_file: "config/rules/charges_schedule.yaml"
+  lot_sizes_file: "config/rules/market_lot_sizes.yaml"
+  slippage_pct_per_side: 0.01
+  expiry_stt_mode: "options_stt_exercise_rate_when_itm_settled_else_zero"
+  note: >-
+    Static statutory charges resolved by trade exit date (or entry date for entry brokerage/stamp).
+    Premium-basis return divides net P&L by entry premium notional (qty * entry_open); for informational
+    short-side mirrors this is NOT margin-capital ROI.
+
+horizons:
+  1d: 1
+  3d: 3
+  5d: 5
+
+strategies:
+  long_atm_call:
+    side: "long"
+    legs: ["CE"]
+    description: "Buy 1 lot ATM CE at entry open, exit at close k trading days later (or expiry settlement)."
+  long_atm_put:
+    side: "long"
+    legs: ["PE"]
+    description: "Buy 1 lot ATM PE at entry open, exit at close k trading days later (or expiry settlement)."
+  long_atm_straddle:
+    side: "long"
+    legs: ["CE", "PE"]
+    description: "Buy 1 lot ATM CE + 1 lot ATM PE at entry open, exit both at close k trading days later (or expiry settlement)."
+  short_atm_call_info:
+    side: "short"
+    legs: ["CE"]
+    informational_only: true
+    description: "Short mirror of long_atm_call (premium-basis return only; ignores margin requirement & tail risk)."
+  short_atm_put_info:
+    side: "short"
+    legs: ["PE"]
+    informational_only: true
+    description: "Short mirror of long_atm_put (premium-basis return only; ignores margin requirement & tail risk)."
+  short_atm_straddle_info:
+    side: "short"
+    legs: ["CE", "PE"]
+    informational_only: true
+    description: "Short mirror of long_atm_straddle (premium-basis return only; ignores margin requirement & tail risk)."
+
+overlay_rules:
+  direction_overlay_1d_fno_iv_lr:
+    horizon: "1d"
+    signal_source: "phase14_1d_price_plus_fno_iv_v2_logreg_l2_oos"
+    rule: "buy_call_if_p_up_gt_0_45_else_put_if_p_down_gt_0_45_else_flat"
+    prob_threshold: 0.45
+    benchmark_strategy: "long_atm_call"
+  vol_filter_straddle_1d_har:
+    horizon: "1d"
+    signal_source: "phase13_1d_har_rv_smearing_vs_vix_1d_var"
+    rule: "hold_long_atm_straddle_if_har_var_1d_gt_vix_var_1d_else_flat"
+    benchmark_strategy: "long_atm_straddle"
+
+evaluation:
+  seed: 42
+  alpha_family: 0.05
+  min_block_length: 5
+  n_boot_draws: 5000
+  report_units: "net_return_pct_of_entry_premium"
+  claim_option_pnl_as_live_edge: false
