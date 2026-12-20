@@ -1,6 +1,6 @@
-# Pre-registered Evaluation Protocol for QuantX NIFTY 50 F&O Models (Active: v1.1.0)
-# Archived v1.0.0 preserved at config/eval_protocol_v1.0.0.yaml.
-protocol_version: "1.1.0"
+# Pre-registered Evaluation Protocol for QuantX NIFTY 50 F&O Models (Active Default: v1.2.0)
+# Archived v1.0.0 and v1.1.0 preserved verbatim at config/eval_protocol_v1.{0,1}.0.yaml.
+protocol_version: "1.2.0"
 
 walk_forward:
   min_folds: 5
@@ -17,6 +17,8 @@ significance:
   use_candidate_registry: true  # Bonferroni divides alpha_family by cumulative registered combinations for lineage
   default_horizons_evaluated: 3  # retained only for v1.0.0 compatibility
   bootstrap_iterations: 1000
+  bootstrap_min_tail_hits: 20  # n_boot = min(cap, max(bootstrap_iterations, ceil(20 / alpha_bonferroni)))
+  bootstrap_max_iterations: 100000
   bootstrap_seed: 42
   min_block_length: 5
   block_len_multipliers: [1, 2, 4]  # VERIFIED requires CI lower bound > 0 at b, 2b, and 4b
@@ -24,6 +26,16 @@ significance:
   use_acf_block_length: true
   use_session_median_block_length: true
   require_majority_positive_folds: true
+  actionable_bss: 0.02  # ~57% non-flat eq. accuracy; post-cost derivatives bar (STT, charges, spread)
+  mde_power_z: 0.841621  # norm.ppf(0.80): MDE_80 = CI_half_width + z_0.80 * boot_se
+  verdict_ci_rule: "all_blocks_below_actionable"  # NO_SKILL only if max(ci_high across b/2b/4b) < actionable_bss; else INCONCLUSIVE
+
+overlapping_diagnostics:
+  enabled: true
+  hac_kernel: "bartlett"
+  hac_lag_rule: "max(k-1, floor(4*(n/100)^(2/9)))"
+  non_overlapping_offset: 0
+  role: "DIAGNOSTIC_ONLY"  # Does NOT replace the primary circular moving-block bootstrap verdict
 
 calibration:
   n_bins: 8
