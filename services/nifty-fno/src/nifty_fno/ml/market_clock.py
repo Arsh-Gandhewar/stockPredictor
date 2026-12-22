@@ -79,6 +79,49 @@ def assert_asia_features_pit_safe(pit_records: list[dict[str, Any]]) -> None:
             )
 
 
+def check_asia_ohlc_quality(df: pd.DataFrame, *, symbol: str = "") -> dict[str, Any]:
+    """Phase 22 (G6a): Data-quality checks per Asian index (stale-open, outside [low, high], non-pos, >8% gap, dups)."""
+    if df is None or df.empty:
+        return {
+            "symbol": symbol,
+            "rows": 0,
+            "stale_open_rate": 1.0,
+            "open_outside_hl_count": 0,
+            "non_positive_count": 0,
+            "gap_gt_8pct_count": 0,
+            "duplicate_dates_count": 0,
+            "exclude_symbol": True,
+        }
+    w = df.copy()
+    w["trade_date"] = pd.to_datetime(w["trade_date"]).dt.date
+    dup_cnt = int(w["trade_date"].duplicated().sum())
+    w = w.sort_values("trade_date").drop_duplicates("trade_date", keep="last").reset_index(drop=True)
+    op = pd.to_numeric(w["open"], errors="coerce")
+    hi = pd.to_numeric(w["high"], errors="coerce")
+    lo = pd.to_numeric(w["low"], errors="coerce")
+    cl = pd.to_numeric(w["close"], errors="coerce")
+    prev_cl = cl.shift(1)
+
+    non_pos = int(((op <= 0) | (hi <= 0) | (lo <= 0) | (cl <= 0)).sum())
+    out_hl = int(((op < lo) | (op > hi)).sum())
+    valid_prev = prev_cl > 0
+    stale_open_cnt = int((valid_prev & (op == prev_cl)).sum())
+    stale_rate = float(stale_open_cnt / max(1, int(valid_prev.sum())))
+    gap_pct = (op / prev_cl - 1.0).abs()
+    gap_gt8 = int((valid_prev & (gap_pct > 0.08)).sum())
+
+    return {
+        "symbol": symbol,
+        "rows": int(len(w)),
+        "stale_open_rate": round(stale_rate, 6),
+        "open_outside_hl_count": out_hl,
+        "non_positive_count": non_pos,
+        "gap_gt_8pct_count": gap_gt8,
+        "duplicate_dates_count": dup_cnt,
+        "exclude_symbol": bool(stale_rate > 0.05),
+    }
+
+
 def build_asia_feature_frame(
     nse_trading_days: list[date],
     foreign_ohlc: Mapping[str, pd.DataFrame],
@@ -116,10 +159,12 @@ def build_asia_feature_frame(
             np.nan,
         )
 
-        # Index strictly by exact calendar date (foreign-closed days remain absent -> NaN + missing=1.0)
+        # Index strictly by exact calendar date, plus NSE-holiday roll-forward & Japan-closed staleness (G6a)
         by_date = {r.trade_date: r for r in df.itertuples(index=False)}
-        for nd in ordered_nse:
+        all_foreign_dates = sorted(by_date.keys())
+        for idx_nd, nd in enumerate(ordered_nse):
             dec_dt = datetime.combine(nd, decision_time_ist, tzinfo=IST)
+            prev_nd = ordered_nse[idx_nd - 1] if idx_nd > 0 else (nd - timedelta(days=7))
             rec = by_date.get(nd)
             gap_col = f"{sym_key}_open_gap"
             miss_col = f"{sym_key}_open_gap_missing"
@@ -144,11 +189,27 @@ def build_asia_feature_frame(
                 base[nd][gap_col] = float("nan")
                 base[nd][miss_col] = 1.0
 
+            # NSE-holiday roll-forward: cumulative foreign close-to-close move since prev_nd (strictly known <= dec_dt)
+            cum_col = f"{sym_key}_cum_since_nse_close"
+            prior_before_prev = [d for d in all_foreign_dates if d <= prev_nd]
+            rolled_days = [
+                d for d in all_foreign_dates
+                if prev_nd < d < nd and get_session_times_ist(exch, d)[1] <= dec_dt
+            ]
+            if prior_before_prev and rolled_days:
+                c0 = float(by_date[prior_before_prev[-1]].close)
+                c1 = float(by_date[rolled_days[-1]].close)
+                base[nd][cum_col] = (c1 / c0 - 1.0) if (c0 > 0 and c1 > 0) else 0.0
+            else:
+                base[nd][cum_col] = 0.0
+
             if sym_key == "n225":
                 pr_col = "n225_prev_close_ret"
+                st_col = "n225_staleness_days"
                 if rec is not None and pd.notna(rec.prev_close_ret) and pd.notna(rec.prev_date):
                     _, prev_cl_ist = get_session_times_ist(exch, rec.prev_date)
                     base[nd][pr_col] = float(rec.prev_close_ret)
+                    base[nd][st_col] = 0
                     pit_meta.append(
                         {
                             "feature": pr_col,
@@ -158,8 +219,31 @@ def build_asia_feature_frame(
                         }
                     )
                 else:
-                    # Try latest strictly prior foreign trading day if today is closed in Japan
-                    base[nd][pr_col] = float("nan")
+                    # Japan-closed day: use latest strictly prior Japan close-to-close return + staleness_days
+                    prior_j = [d for d in all_foreign_dates if d < nd and pd.notna(by_date[d].prev_close_ret)]
+                    if prior_j:
+                        last_j = prior_j[-1]
+                        _, last_cl_ist = get_session_times_ist(exch, last_j)
+                        if last_cl_ist <= dec_dt:
+                            # Use close[last_j] / prev_close[last_j] - 1 (same-day close of last_j is strictly < nd)
+                            c_last = float(by_date[last_j].close)
+                            c_prev = float(by_date[last_j].prev_close)
+                            base[nd][pr_col] = (c_last / c_prev - 1.0) if (c_last > 0 and c_prev > 0) else float("nan")
+                            base[nd][st_col] = int((nd - last_j).days)
+                            pit_meta.append(
+                                {
+                                    "feature": pr_col,
+                                    "nse_trade_date": nd.isoformat(),
+                                    "known_at": last_cl_ist.isoformat(),
+                                    "decision_time": dec_dt.isoformat(),
+                                }
+                            )
+                        else:
+                            base[nd][pr_col] = float("nan")
+                            base[nd][st_col] = -1
+                    else:
+                        base[nd][pr_col] = float("nan")
+                        base[nd][st_col] = -1
 
     out = pd.DataFrame([base[d] for d in ordered_nse])
     return out, pit_meta

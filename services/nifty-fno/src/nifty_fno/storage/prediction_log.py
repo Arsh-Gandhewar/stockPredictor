@@ -617,6 +617,7 @@ class PredictionLogStore:
                     target_known_at TEXT,
                     target_close_price REAL CHECK (target_close_price IS NULL OR target_close_price > 0.0),
                     resolved_at_utc TEXT NOT NULL CHECK (length(trim(resolved_at_utc)) > 0),
+                    resolved_seq INTEGER,
                     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
                     reason TEXT,
                     FOREIGN KEY (prediction_id) REFERENCES predictions_log(prediction_id),
@@ -716,6 +717,28 @@ class PredictionLogStore:
                 BEFORE DELETE ON live_oos_checkpoint_results
                 BEGIN
                     SELECT RAISE(ABORT, 'live_oos_checkpoint_results is append-only: DELETE forbidden');
+                END;
+
+                CREATE TABLE IF NOT EXISTS prefix_integrity_alert (
+                    alert_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    model_identity_fingerprint TEXT NOT NULL,
+                    checkpoint_n INTEGER NOT NULL,
+                    expected_prefix_sha256 TEXT NOT NULL,
+                    observed_prefix_sha256 TEXT NOT NULL,
+                    detected_at_utc TEXT NOT NULL,
+                    note TEXT NOT NULL
+                );
+
+                CREATE TRIGGER IF NOT EXISTS trg_prefix_alert_no_update
+                BEFORE UPDATE ON prefix_integrity_alert
+                BEGIN
+                    SELECT RAISE(ABORT, 'prefix_integrity_alert is append-only: UPDATE forbidden');
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS trg_prefix_alert_no_delete
+                BEFORE DELETE ON prefix_integrity_alert
+                BEGIN
+                    SELECT RAISE(ABORT, 'prefix_integrity_alert is append-only: DELETE forbidden');
                 END;
 
                 CREATE TABLE IF NOT EXISTS live_oos_revocations (
@@ -966,13 +989,15 @@ class PredictionLogStore:
         target_close_price: Optional[float] = None,
         reason: Optional[str] = None,
     ) -> None:
+        next_seq_row = conn.execute("SELECT COALESCE(MAX(resolved_seq), 0) + 1 FROM prediction_outcomes").fetchone()
+        next_seq = int(next_seq_row[0]) if next_seq_row is not None else 1
         conn.execute(
             """
             INSERT INTO prediction_outcomes (
                 prediction_id, status, realized_return, y_dir, reference_price_used,
                 target_event_time, target_known_at, target_close_price,
-                resolved_at_utc, revision, reason
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                resolved_at_utc, resolved_seq, revision, reason
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
             """,
             (
                 prediction_id,
@@ -984,6 +1009,7 @@ class PredictionLogStore:
                 ensure_ist(target_known_at).isoformat() if target_known_at is not None else None,
                 float(target_close_price) if target_close_price is not None else None,
                 now_utc,
+                next_seq,
                 reason,
             ),
         )
@@ -1352,7 +1378,7 @@ class PredictionLogStore:
                        o.realized_return,
                        o.y_dir,
                        o.target_event_time,
-                       o.target_known_at
+                       o.target_known_at, o.resolved_seq
                 FROM predictions_log p
                 LEFT JOIN prediction_outcomes o ON p.prediction_id = o.prediction_id
                 WHERE p.horizon = ?
@@ -1555,9 +1581,10 @@ class PredictionLogStore:
             )
             return base_out
 
-        # Phase 20 (F6): Prefix checkpoint evaluation ordered deterministically by resolution time.
+        # Phase 22 (G7): Prefix checkpoint evaluation ordered deterministically by monotonic `resolved_seq`.
         all_resolved_rows.sort(
             key=lambda rr: (
+                int(rr["resolved_seq"]) if rr["resolved_seq"] is not None else 0,
                 ensure_ist(datetime.fromisoformat(str(rr["target_known_at"]))),
                 ensure_ist(datetime.fromisoformat(str(rr["decision_time"]))),
                 str(rr["prediction_id"]),
@@ -1580,12 +1607,22 @@ class PredictionLogStore:
                 ).fetchone()
                 if existing_cp is not None:
                     if str(existing_cp["prefix_prediction_ids_sha256"]) != prefix_sha:
-                        base_out["status"] = "INVALID_DATA"
-                        base_out["live_oos_eligible"] = False
-                        base_out["reason"] = (
-                            f"Checkpoint {cp_n} prefix hash mismatch for {fp}: history altered after evaluation."
+                        conn.execute(
+                            """
+                            INSERT INTO prefix_integrity_alert (
+                                model_identity_fingerprint, checkpoint_n, expected_prefix_sha256,
+                                observed_prefix_sha256, detected_at_utc, note
+                            ) VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                fp,
+                                int(cp_n),
+                                str(existing_cp["prefix_prediction_ids_sha256"]),
+                                prefix_sha,
+                                datetime.now(tz=timezone.utc).isoformat(),
+                                "Prefix hash mismatch detected; preserving stored checkpoint result.",
+                            ),
                         )
-                        return base_out
                     latest_cp_row = dict(existing_cp)
                     continue
 

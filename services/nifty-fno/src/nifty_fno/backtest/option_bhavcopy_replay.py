@@ -49,6 +49,7 @@ class OptionReplayConfig:
     n_boot_draws: int
     placebo_draws: int
     min_active_trades: int
+    sizing_mode: str = "fixed_lot_unconstrained"
 
 
 def load_option_replay_config(path: Path) -> OptionReplayConfig:
@@ -85,6 +86,7 @@ def load_option_replay_config(path: Path) -> OptionReplayConfig:
         n_boot_draws=int(ev["n_boot_draws"]),
         placebo_draws=int(ev.get("placebo_draws", 10000)),
         min_active_trades=int(ev.get("min_active_trades", 100)),
+        sizing_mode=str(sizing.get("sizing_mode", "fixed_lot_unconstrained")),
     )
 
 
@@ -218,19 +220,58 @@ def _moving_block_bootstrap_mean_ci(
     return (lo, hi, min(1.0, max(0.0, p_two_sided)))
 
 
+def compute_break_even_slippages(df_t: pd.DataFrame) -> dict[str, Any]:
+    """Phase 22 (G5): Compute break-even slippage (% per side) on BOTH INR-weighted and equal-weighted bases."""
+    if df_t is None or df_t.empty:
+        return {
+            "break_even_slippage_inr_weighted_pct_per_side": None,
+            "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+            "break_even_slippage_equal_weighted_pct_per_side": None,
+            "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+        }
+    gs_arr = (df_t["gross_pnl_inr"] - df_t["statutory_charges_inr"]).to_numpy(dtype=float)
+    sb_arr = df_t["slippage_base_inr"].to_numpy(dtype=float)
+    ent_arr = df_t["entry_notional_inr"].to_numpy(dtype=float)
+
+    tot_sb = float(np.sum(sb_arr))
+    be_inr = (float(np.sum(gs_arr)) / tot_sb * 100.0) if tot_sb > 0.0 else float("nan")
+    inr_ok = bool(np.isfinite(be_inr) and be_inr >= 0.0)
+
+    valid_eq = ent_arr > 0.0
+    if bool(valid_eq.any()):
+        mean_gs_pct = float(np.mean(gs_arr[valid_eq] / ent_arr[valid_eq]))
+        mean_sb_pct = float(np.mean(sb_arr[valid_eq] / ent_arr[valid_eq]))
+        be_eq = (mean_gs_pct / mean_sb_pct * 100.0) if mean_sb_pct > 0.0 else float("nan")
+    else:
+        be_eq = float("nan")
+    eq_ok = bool(np.isfinite(be_eq) and be_eq >= 0.0)
+
+    return {
+        "break_even_slippage_inr_weighted_pct_per_side": round(be_inr, 4) if inr_ok else None,
+        "break_even_slippage_inr_weighted_status": "ACHIEVABLE" if inr_ok else "NOT_ACHIEVABLE",
+        "break_even_slippage_equal_weighted_pct_per_side": round(be_eq, 4) if eq_ok else None,
+        "break_even_slippage_equal_weighted_status": "ACHIEVABLE" if eq_ok else "NOT_ACHIEVABLE",
+    }
+
+
 def compute_inr_equity_drawdown(
     trades_df: pd.DataFrame,
     *,
     starting_capital_inr: float = 500000.0,
     max_concurrent_positions: int = 5,
+    sizing_mode: str = "fixed_lot_unconstrained",
 ) -> dict[str, Any]:
-    """Fixed-capital INR equity curve with concurrency cap (replaces cumulative-sum % DD)."""
+    """Fixed-capital INR equity curve with concurrency cap and optional ruin-aware halt (Phase 22 G3)."""
     if trades_df is None or trades_df.empty:
         return {
+            "sizing_mode": sizing_mode,
             "starting_capital_inr": round(float(starting_capital_inr), 2),
             "ending_equity_inr": round(float(starting_capital_inr), 2),
+            "min_equity_inr": round(float(starting_capital_inr), 2),
             "max_drawdown_inr": 0.0,
             "max_drawdown_pct_of_capital": 0.0,
+            "ruin_at_trade": None,
+            "ruin_label": None,
             "n_executed_with_cap": 0,
             "n_skipped_concurrency_cap": 0,
             "max_concurrent_positions": int(max_concurrent_positions),
@@ -240,6 +281,59 @@ def compute_inr_equity_drawdown(
     active_exits: list[date] = []
     realized: list[tuple[date, float]] = []
     n_skipped_cap = 0
+    ruin_at_trade: Optional[int] = None
+
+    equity = float(starting_capital_inr)
+    peak = equity
+    min_eq = equity
+    max_dd_inr = 0.0
+
+    if sizing_mode == "fixed_fractional_ruin_aware":
+        # Event-ordered simulation: settle exits <= entry_date before checking if equity can fund next premium
+        open_positions: list[tuple[date, float]] = []
+        for idx_t, row in enumerate(ordered.itertuples(index=False)):
+            ent_d = row.entry_date
+            ex_d = row.exit_date
+            still_open: list[tuple[date, float]] = []
+            for o_ex, o_pnl in sorted(open_positions, key=lambda x: x[0]):
+                if o_ex <= ent_d:
+                    equity += o_pnl
+                    peak = max(peak, equity)
+                    min_eq = min(min_eq, equity)
+                    max_dd_inr = max(max_dd_inr, peak - equity)
+                else:
+                    still_open.append((o_ex, o_pnl))
+            open_positions = still_open
+            if len(open_positions) >= max_concurrent_positions:
+                n_skipped_cap += 1
+                continue
+            req_prem = float(getattr(row, "entry_notional_inr", 0.0))
+            if equity <= 0.0 or equity < req_prem:
+                ruin_at_trade = idx_t + 1
+                break
+            open_positions.append((ex_d, float(row.net_pnl_inr)))
+            realized.append((ex_d, float(row.net_pnl_inr)))
+
+        for _o_ex, o_pnl in sorted(open_positions, key=lambda x: x[0]):
+            equity += o_pnl
+            peak = max(peak, equity)
+            min_eq = min(min_eq, equity)
+            max_dd_inr = max(max_dd_inr, peak - equity)
+
+        dd_pct = min(100.0, (max_dd_inr / max(float(starting_capital_inr), 1.0)) * 100.0)
+        return {
+            "sizing_mode": sizing_mode,
+            "starting_capital_inr": round(float(starting_capital_inr), 2),
+            "ending_equity_inr": round(equity, 2),
+            "min_equity_inr": round(max(0.0, min_eq), 2),
+            "max_drawdown_inr": round(min(max_dd_inr, float(starting_capital_inr)), 2),
+            "max_drawdown_pct_of_capital": round(dd_pct, 2),
+            "ruin_at_trade": ruin_at_trade,
+            "ruin_label": "account wiped out" if ruin_at_trade is not None else None,
+            "n_executed_with_cap": int(len(realized)),
+            "n_skipped_concurrency_cap": int(n_skipped_cap),
+            "max_concurrent_positions": int(max_concurrent_positions),
+        }
 
     for row in ordered.itertuples(index=False):
         ent_d = row.entry_date
@@ -252,23 +346,26 @@ def compute_inr_equity_drawdown(
         realized.append((ex_d, float(row.net_pnl_inr)))
 
     realized.sort(key=lambda x: x[0])
-    equity = float(starting_capital_inr)
-    peak = equity
-    max_dd_inr = 0.0
     for _d, pnl in realized:
         equity += pnl
         if equity > peak:
             peak = equity
+        if equity < min_eq:
+            min_eq = equity
         dd = peak - equity
         if dd > max_dd_inr:
             max_dd_inr = dd
 
     dd_pct = (max_dd_inr / max(float(starting_capital_inr), 1.0)) * 100.0
     return {
+        "sizing_mode": sizing_mode,
         "starting_capital_inr": round(float(starting_capital_inr), 2),
         "ending_equity_inr": round(equity, 2),
+        "min_equity_inr": round(min_eq, 2),
         "max_drawdown_inr": round(max_dd_inr, 2),
         "max_drawdown_pct_of_capital": round(dd_pct, 2),
+        "ruin_at_trade": None,
+        "ruin_label": "account wiped out" if dd_pct > 100.0 else None,
         "n_executed_with_cap": int(len(realized)),
         "n_skipped_concurrency_cap": int(n_skipped_cap),
         "max_concurrent_positions": int(max_concurrent_positions),
@@ -707,11 +804,10 @@ def replay_option_strategies(
                 df_t,
                 starting_capital_inr=cfg.starting_capital_inr,
                 max_concurrent_positions=cfg.max_concurrent_positions,
+                sizing_mode=cfg.sizing_mode,
             )
-            # Slippage sensitivity grid + exact break-even slippage (% per side)
-            tot_gross_minus_stat = float((df_t["gross_pnl_inr"] - df_t["statutory_charges_inr"]).sum())
-            tot_slip_b = float(df_t["slippage_base_inr"].sum())
-            be_slip = (tot_gross_minus_stat / tot_slip_b * 100.0) if tot_slip_b > 0.0 else float("nan")
+            be_map = compute_break_even_slippages(df_t)
+            be_slip = be_map["break_even_slippage_inr_weighted_pct_per_side"]
             sens: dict[str, dict[str, float]] = {}
             ent_arr = df_t["entry_notional_inr"].to_numpy(dtype=float)
             gs_arr = (df_t["gross_pnl_inr"] - df_t["statutory_charges_inr"]).to_numpy(dtype=float)
@@ -744,7 +840,8 @@ def replay_option_strategies(
                 "hit_rate_pct": round(float((rets > 0.0).mean() * 100.0), 2),
                 "block_length_used": int(min(block_len, max(1, len(rets) // 2))),
                 "slippage_sensitivity": sens,
-                "break_even_slippage_pct_per_side": round(be_slip, 4) if np.isfinite(be_slip) else None,
+                "break_even_slippage_pct_per_side": be_slip,
+                **be_map,
                 **dd,
                 "total_gross_pnl_inr": round(float(df_t["gross_pnl_inr"].sum()), 2),
                 "total_statutory_charges_inr": round(float(df_t["statutory_charges_inr"].sum()), 2),

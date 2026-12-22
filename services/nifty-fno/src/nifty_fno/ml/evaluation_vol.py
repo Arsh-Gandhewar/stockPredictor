@@ -32,7 +32,7 @@ from nifty_fno.ml.evaluation import (
 from nifty_fno.ml.registry import count_lineage_candidates, register_candidate_evaluation
 from nifty_fno.models.time_contracts import IST
 
-VolVerdict = Literal["VERIFIED_VOL_SKILL", "NO_VOL_SKILL", "INSUFFICIENT_SAMPLES"]
+VolVerdict = Literal["VERIFIED_VOL_SKILL", "NO_VOL_SKILL", "INCONCLUSIVE", "INSUFFICIENT_SAMPLES"]
 
 
 def garman_klass_bar_variance(df: pd.DataFrame, *, eps: float = 1e-10) -> np.ndarray:
@@ -162,14 +162,20 @@ def evaluate_vol_loss_skill(
     protocol: EvalProtocol,
     n_candidates_tried: int,
     median_bars_per_session: int = 1,
+    actionable_skill: float = 0.05,
+    n_boot_override: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Protocol v1.2.0 multi-block bootstrap skill test for continuous volatility loss."""
+    """Protocol v1.2.1 multi-block bootstrap skill test for continuous volatility loss (with MDE & INCONCLUSIVE)."""
     lm = np.asarray(loss_model, dtype=float)
     lb = np.asarray(loss_baseline, dtype=float)
     n_oos = len(lm)
     n_eff = max(1, int(round(n_oos / max(1, bars_ahead))))
     alpha_bonf = protocol.alpha_family / max(1, int(n_candidates_tried))
-    n_boot = compute_required_bootstrap_draws(alpha_bonf, protocol)
+    n_boot = (
+        int(n_boot_override)
+        if n_boot_override is not None
+        else compute_required_bootstrap_draws(alpha_bonf, protocol)
+    )
     base_b = compute_adaptive_block_length(
         lm - lb,
         bars_ahead=bars_ahead,
@@ -181,6 +187,7 @@ def evaluate_vol_loss_skill(
     )
     cis: dict[str, dict[str, Any]] = {}
     ci_lows: list[float] = []
+    ci_highs: list[float] = []
     primary_bs: Optional[dict[str, Any]] = None
     for mult in protocol.block_len_multipliers:
         eb = max(1, min(n_oos, int(base_b * mult)))
@@ -195,17 +202,23 @@ def evaluate_vol_loss_skill(
         )
         cis[f"{mult}x"] = {"block_len": rb["block_len"], "ci_low": rb["bss_ci_low"], "ci_high": rb["bss_ci_high"]}
         ci_lows.append(float(rb["bss_ci_low"]))
+        ci_highs.append(float(rb["bss_ci_high"]))
         if primary_bs is None:
             primary_bs = rb
     assert primary_bs is not None
+    half_w = 0.5 * (float(primary_bs["bss_ci_high"]) - float(primary_bs["bss_ci_low"]))
+    b_se = float(primary_bs.get("boot_se", 0.0))
+    mde_80 = round(half_w + float(protocol.mde_power_z) * b_se, 6)
     pos_folds = sum(1 for v in fold_skills if v > 0.0)
     maj_ok = pos_folds > (len(fold_skills) / 2.0) if fold_skills else False
     if n_oos < protocol.min_pooled_oos_samples or n_eff < protocol.min_effective_oos_samples:
         verdict: VolVerdict = "INSUFFICIENT_SAMPLES"
     elif all(c > 0.0 for c in ci_lows) and maj_ok:
         verdict = "VERIFIED_VOL_SKILL"
-    else:
+    elif max(ci_highs) < float(actionable_skill):
         verdict = "NO_VOL_SKILL"
+    else:
+        verdict = "INCONCLUSIVE"
     return {
         "n_oos": int(n_oos),
         "n_eff": int(n_eff),
@@ -213,6 +226,8 @@ def evaluate_vol_loss_skill(
         "mean_loss_model": round(float(np.mean(lm)), 6),
         "mean_loss_baseline": round(float(np.mean(lb)), 6),
         "skill": round(float(primary_bs["bss"]), 6),
+        "mde_skill_80pct": mde_80,
+        "actionable_skill": float(actionable_skill),
         "block_len": primary_bs["block_len"],
         "block_len_cis": cis,
         "alpha_bonferroni": round(alpha_bonf, 6),
@@ -220,6 +235,48 @@ def evaluate_vol_loss_skill(
         "folds_evaluated": len(fold_skills),
         "verdict": verdict,
     }
+
+
+def filter_arch_var_k(
+    ret_tr_pct: np.ndarray,
+    ret_te_pct: np.ndarray,
+    *,
+    kind: Literal["Garch", "EGARCH"],
+    horizon_k: int,
+    fallback: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Phase 22 (G2): Causal conditional-variance filtering for GARCH(1,1) / EGARCH(1,1).
+    Fits parameters once on `ret_tr_pct`, then applies `arch_model(...).fix(params)` across
+    `[ret_tr_pct, ret_te_pct]` and extracts `k`-step-ahead variance at each test index `t`
+    using strictly returns `<= t`. Returns `(constant_legacy_fc, causal_filtered_fc)`.
+    """
+    n_tr = len(ret_tr_pct)
+    n_te = len(ret_te_pct)
+    fb = max(float(fallback), 1e-10)
+    const_fc = np.full(n_te, fb, dtype=float)
+    if n_tr < 30 or float(np.std(ret_tr_pct)) < 1e-6 or n_te == 0:
+        return const_fc, const_fc.copy()
+    try:
+        am_tr = arch_model(ret_tr_pct, mean="Constant", vol=kind, p=1, q=1, rescale=False)
+        res_tr = am_tr.fit(disp="off", show_warning=False)
+        fc_c = res_tr.forecast(horizon=horizon_k, reindex=False)
+        const_val = max(float(np.sum(fc_c.variance.values[-1, :horizon_k])) / 10000.0, 1e-10)
+        const_fc = np.full(n_te, const_val, dtype=float)
+
+        full_ret = np.concatenate([ret_tr_pct, ret_te_pct])
+        am_full = arch_model(full_ret, mean="Constant", vol=kind, p=1, q=1, rescale=False)
+        res_fixed = am_full.fix(res_tr.params)
+        # Forecast from index n_tr - 1 onward; row i corresponds to conditioning on returns <= n_tr - 1 + i
+        fc_f = res_fixed.forecast(horizon=horizon_k, start=max(0, n_tr - 1), reindex=False)
+        var_mat = fc_f.variance.values
+        # Row 0 is forecast from n_tr - 1 (for test[0]), ..., row n_te - 1 is for test[n_te - 1]
+        if len(var_mat) >= n_te:
+            filt_vals = np.sum(var_mat[:n_te, :horizon_k], axis=1) / 10000.0
+            return const_fc, np.maximum(filt_vals.astype(float), 1e-10)
+    except Exception:
+        pass
+    return const_fc, const_fc.copy()
 
 
 def _fit_arch_var_k(ret_pct: np.ndarray, *, kind: Literal["Garch", "EGARCH"], horizon_k: int, fallback: float) -> float:
@@ -640,14 +697,15 @@ def evaluate_vol_series(
         oof_preds["ridge_log_rv_uncorrected"].append(p_r_raw)
         oof_preds["ridge_log_rv"].append(p_r_raw * smear_r)
 
-        # 3. GARCH(1,1) and EGARCH(1,1) per fold
+        # 3. GARCH(1,1) and EGARCH(1,1) per fold (Phase 22 G2: causal conditional-variance filtering)
         if include_garch:
             ret_trva_pct = trva["close"].astype(float).pct_change(fill_method=None).dropna().to_numpy() * 100.0
+            ret_te_pct = te["close"].astype(float).pct_change(fill_method=None).fillna(0.0).to_numpy() * 100.0
             fb_var = float(np.median(trva["fwd_var"].to_numpy(dtype=float)))
-            g_var = _fit_arch_var_k(ret_trva_pct, kind="Garch", horizon_k=bars_ahead, fallback=fb_var)
-            eg_var = _fit_arch_var_k(ret_trva_pct, kind="EGARCH", horizon_k=bars_ahead, fallback=fb_var)
-            oof_preds["garch_11"].append(np.full(len(te), g_var, dtype=float))
-            oof_preds["egarch_11"].append(np.full(len(te), eg_var, dtype=float))
+            _cg, g_filt = filter_arch_var_k(ret_trva_pct, ret_te_pct, kind="Garch", horizon_k=bars_ahead, fallback=fb_var)
+            _ceg, eg_filt = filter_arch_var_k(ret_trva_pct, ret_te_pct, kind="EGARCH", horizon_k=bars_ahead, fallback=fb_var)
+            oof_preds["garch_11"].append(g_filt)
+            oof_preds["egarch_11"].append(eg_filt)
 
         fold_slices.append(slice(cursor, cursor + len(te)))
         cursor += len(te)
@@ -683,6 +741,8 @@ def evaluate_vol_series(
     overall_verdicts: dict[str, VolVerdict] = {}
     for c_name in candidates:
         p_all = np.concatenate(oof_preds[c_name])
+        if c_name in ("har_rv", "ridge_log_rv", "garch_11", "egarch_11"):
+            p_all = causal_ratio_scaled_variance_forecast(p_all, y_all, bars_ahead=bars_ahead, min_obs=20)
         res_c: dict[str, Any] = {}
         for loss_name, loss_fn in (("qlike", qlike_loss), ("mse_log_rv", mse_log_rv)):
             lm = loss_fn(y_all, p_all)

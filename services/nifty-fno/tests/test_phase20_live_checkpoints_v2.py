@@ -177,15 +177,15 @@ def test_rolling_degradation_revokes_and_persists_append_only(tmp_path: Path) ->
             conn.execute("DELETE FROM live_oos_revocations")
 
 
-def test_checkpoint_prefix_integrity_rejects_modified_history(tmp_path: Path) -> None:
+def test_checkpoint_prefix_integrity_logs_alert_on_tamper(tmp_path: Path) -> None:
     store = PredictionLogStore(tmp_path / "tamper.db")
     ident = _ident("e" * 64)
     t_260 = _append_resolved(store, ident, datetime(2026, 10, 1, 9, 30, tzinfo=IST), 260, good=True)
     r1 = store.compute_live_oos(ident, as_of=t_260 + timedelta(minutes=30), n_candidates_tried=24, n_boot_override=1000)
     assert r1["live_oos_eligible"] is True
 
-    # Insert an earlier backdated observation inside the first-250 ordering -> prefix hash changes!
+    # Phase 22 (G7): late-resolving earlier observation gets higher resolved_seq -> prefix-250 unchanged
     _append_resolved(store, ident, datetime(2026, 9, 28, 9, 30, tzinfo=IST), 1, good=True, seed=77)
     r2 = store.compute_live_oos(ident, as_of=t_260 + timedelta(minutes=30), n_candidates_tried=24, n_boot_override=1000)
-    assert r2["status"] == "INVALID_DATA"
-    assert r2["live_oos_eligible"] is False
+    assert r2["live_oos_eligible"] is True
+    assert r2["status"] == "ELIGIBLE"

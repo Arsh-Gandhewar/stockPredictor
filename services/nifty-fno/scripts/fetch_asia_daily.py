@@ -12,6 +12,8 @@ import pandas as pd
 import yfinance as yf
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVICE_ROOT / "src"))
+from nifty_fno.ml.market_clock import check_asia_ohlc_quality
 SYMBOLS = {
     "n225": "^N225",
     "hsi": "^HSI",
@@ -51,6 +53,7 @@ def main() -> None:
         csv_path = out_dir / f"{key}_daily.csv"
         clean.to_csv(csv_path, index=False)
         sha = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+        qual = check_asia_ohlc_quality(clean, symbol=ticker)
         man = {
             "dataset_name": f"asia_{key}_daily",
             "source": "yfinance",
@@ -62,6 +65,7 @@ def main() -> None:
             "last_date": str(clean["trade_date"].iloc[-1]),
             "sha256": sha,
             "raw_csv_relative_path": f"services/nifty-fno/data/daily_raw/asia/{key}_daily.csv",
+            "quality": qual,
         }
         (man_dir / f"asia_{key}_daily.json").write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
         print(f"Fetched {key} ({ticker}): rows={len(clean)} {man['first_date']}->{man['last_date']} sha16={sha[:16]}")

@@ -1,0 +1,1240 @@
+{
+  "schema_version": "option-replay-v2.1",
+  "protocol_version": "1.2.1",
+  "mode": "HISTORICAL_OPTION_REPLAY",
+  "claim_option_pnl_as_live_edge": false,
+  "git_head": "383579bf10bc13e1036954dbda43388956de683e",
+  "config_blob_sha256": {
+    "services/nifty-fno/config/asia_lead_candidates.yaml": "98b70d3ef39971a436f44affadf47bef40bdbbdf45e87c270dc98adaecf5da5e",
+    "services/nifty-fno/config/eval_protocol_v1.2.1.yaml": "ea7859094171d6a22407c0f54a0dc529f9c8d176e0eefecd0d77e8ee9d50af46",
+    "services/nifty-fno/config/option_replay_v2_1.yaml": "70a86cdf213ac6dbe4228d1c178c3ab253ed6d849fd2be78fba08e4d7cce15f0",
+    "services/nifty-fno/config/vol_candidates_v3.yaml": "7e6582eba52770349b908e8fa18e72c439870ae850063fd08db259f4441a1b1f"
+  },
+  "generated_at_utc": "2026-12-22T13:06:55.611574+00:00",
+  "baselines": {
+    "1d__long_atm_call": {
+      "horizon": "1d",
+      "structure": "long_atm_call",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1234,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 0,
+      "gross_mean_pct": -1.4546,
+      "statutory_mean_pct": 0.7449,
+      "slippage_mean_pct": 1.9855,
+      "net_mean_pct": -4.1849,
+      "mean_net_return_pct": -4.1849,
+      "ci_low_pct": -6.8111,
+      "ci_high_pct": -1.4886,
+      "p_value_raw": 0.0048,
+      "hit_rate_pct": 40.92,
+      "block_length_used": 5,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -2.1995,
+          "total_net_pnl_inr": -258326.61
+        },
+        "0.25%": {
+          "mean_net_return_pct": -2.6959,
+          "total_net_pnl_inr": -323321.17
+        },
+        "0.50%": {
+          "mean_net_return_pct": -3.1922,
+          "total_net_pnl_inr": -388315.73
+        },
+        "1.00%": {
+          "mean_net_return_pct": -4.1849,
+          "total_net_pnl_inr": -518304.85
+        },
+        "2.00%": {
+          "mean_net_return_pct": -6.1704,
+          "total_net_pnl_inr": -778283.09
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 38338.72,
+      "min_equity_inr": 38338.72,
+      "max_drawdown_inr": 487148.3,
+      "max_drawdown_pct_of_capital": 97.43,
+      "ruin_at_trade": 1053,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 1052,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -176752.5,
+      "total_statutory_charges_inr": 81574.11,
+      "total_slippage_inr": 259978.11,
+      "total_net_pnl_inr": -518305.06,
+      "avg_entry_premium_inr": 190.02
+    },
+    "1d__long_atm_put": {
+      "horizon": "1d",
+      "structure": "long_atm_put",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1234,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 0,
+      "gross_mean_pct": -1.1972,
+      "statutory_mean_pct": 0.9099,
+      "slippage_mean_pct": 1.988,
+      "net_mean_pct": -4.0951,
+      "mean_net_return_pct": -4.0951,
+      "ci_low_pct": -6.7311,
+      "ci_high_pct": -1.3666,
+      "p_value_raw": 0.0036,
+      "hit_rate_pct": 37.68,
+      "block_length_used": 5,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -2.107,
+          "total_net_pnl_inr": -221554.53
+        },
+        "0.25%": {
+          "mean_net_return_pct": -2.604,
+          "total_net_pnl_inr": -274811.59
+        },
+        "0.50%": {
+          "mean_net_return_pct": -3.1011,
+          "total_net_pnl_inr": -328068.66
+        },
+        "1.00%": {
+          "mean_net_return_pct": -4.0951,
+          "total_net_pnl_inr": -434582.79
+        },
+        "2.00%": {
+          "mean_net_return_pct": -6.0831,
+          "total_net_pnl_inr": -647611.05
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 65417.37,
+      "min_equity_inr": 64551.54,
+      "max_drawdown_inr": 441107.18,
+      "max_drawdown_pct_of_capital": 88.22,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1234,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -144168.5,
+      "total_statutory_charges_inr": 77386.03,
+      "total_slippage_inr": 213028.26,
+      "total_net_pnl_inr": -434582.63,
+      "avg_entry_premium_inr": 155.46
+    },
+    "1d__long_atm_straddle": {
+      "horizon": "1d",
+      "structure": "long_atm_straddle",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1234,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 0,
+      "gross_mean_pct": -0.3761,
+      "statutory_mean_pct": 0.772,
+      "slippage_mean_pct": 1.9962,
+      "net_mean_pct": -3.1443,
+      "mean_net_return_pct": -3.1443,
+      "ci_low_pct": -4.1045,
+      "ci_high_pct": -2.1381,
+      "p_value_raw": 0.0,
+      "hit_rate_pct": 29.74,
+      "block_length_used": 5,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -1.1481,
+          "total_net_pnl_inr": -479881.3
+        },
+        "0.25%": {
+          "mean_net_return_pct": -1.6471,
+          "total_net_pnl_inr": -598132.93
+        },
+        "0.50%": {
+          "mean_net_return_pct": -2.1462,
+          "total_net_pnl_inr": -716384.55
+        },
+        "1.00%": {
+          "mean_net_return_pct": -3.1443,
+          "total_net_pnl_inr": -952887.8
+        },
+        "2.00%": {
+          "mean_net_return_pct": -5.1405,
+          "total_net_pnl_inr": -1425894.3
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 28020.82,
+      "min_equity_inr": 28020.82,
+      "max_drawdown_inr": 473761.7,
+      "max_drawdown_pct_of_capital": 94.75,
+      "ruin_at_trade": 789,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 788,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -320921.0,
+      "total_statutory_charges_inr": 158960.3,
+      "total_slippage_inr": 473006.59,
+      "total_net_pnl_inr": -952887.53,
+      "avg_entry_premium_inr": 345.48
+    },
+    "1d__short_atm_call_info": {
+      "horizon": "1d",
+      "structure": "short_atm_call_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1234,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 0,
+      "gross_mean_pct": 1.4546,
+      "statutory_mean_pct": 0.746,
+      "slippage_mean_pct": 1.9855,
+      "net_mean_pct": -1.2768,
+      "mean_net_return_pct": -1.2768,
+      "ci_low_pct": -4.0296,
+      "ci_high_pct": 1.4036,
+      "p_value_raw": 0.3556,
+      "hit_rate_pct": 54.46,
+      "block_length_used": 5,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 0.7086,
+          "total_net_pnl_inr": 95006.77
+        },
+        "0.25%": {
+          "mean_net_return_pct": 0.2123,
+          "total_net_pnl_inr": 30012.21
+        },
+        "0.50%": {
+          "mean_net_return_pct": -0.2841,
+          "total_net_pnl_inr": -34982.35
+        },
+        "1.00%": {
+          "mean_net_return_pct": -1.2768,
+          "total_net_pnl_inr": -164971.47
+        },
+        "2.00%": {
+          "mean_net_return_pct": -3.2623,
+          "total_net_pnl_inr": -424949.71
+        }
+      },
+      "break_even_slippage_pct_per_side": 0.3654,
+      "break_even_slippage_inr_weighted_pct_per_side": 0.3654,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 0.3569,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 335028.58,
+      "min_equity_inr": 276999.28,
+      "max_drawdown_inr": 223000.72,
+      "max_drawdown_pct_of_capital": 44.6,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1234,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 176752.5,
+      "total_statutory_charges_inr": 81745.73,
+      "total_slippage_inr": 259978.11,
+      "total_net_pnl_inr": -164971.42,
+      "avg_entry_premium_inr": 190.02
+    },
+    "1d__short_atm_put_info": {
+      "horizon": "1d",
+      "structure": "short_atm_put_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1234,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 0,
+      "gross_mean_pct": 1.1972,
+      "statutory_mean_pct": 0.9108,
+      "slippage_mean_pct": 1.988,
+      "net_mean_pct": -1.7016,
+      "mean_net_return_pct": -1.7016,
+      "ci_low_pct": -4.4993,
+      "ci_high_pct": 0.9887,
+      "p_value_raw": 0.2256,
+      "hit_rate_pct": 58.43,
+      "block_length_used": 5,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 0.2864,
+          "total_net_pnl_inr": 66601.51
+        },
+        "0.25%": {
+          "mean_net_return_pct": -0.2106,
+          "total_net_pnl_inr": 13344.45
+        },
+        "0.50%": {
+          "mean_net_return_pct": -0.7076,
+          "total_net_pnl_inr": -39912.62
+        },
+        "1.00%": {
+          "mean_net_return_pct": -1.7016,
+          "total_net_pnl_inr": -146426.75
+        },
+        "2.00%": {
+          "mean_net_return_pct": -3.6896,
+          "total_net_pnl_inr": -359455.01
+        }
+      },
+      "break_even_slippage_pct_per_side": 0.3126,
+      "break_even_slippage_inr_weighted_pct_per_side": 0.3126,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 0.1441,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 353573.19,
+      "min_equity_inr": 282641.47,
+      "max_drawdown_inr": 241497.33,
+      "max_drawdown_pct_of_capital": 48.3,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1234,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 144168.5,
+      "total_statutory_charges_inr": 77566.99,
+      "total_slippage_inr": 213028.26,
+      "total_net_pnl_inr": -146426.81,
+      "avg_entry_premium_inr": 155.46
+    },
+    "1d__short_atm_straddle_info": {
+      "horizon": "1d",
+      "structure": "short_atm_straddle_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1234,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 0,
+      "gross_mean_pct": 0.3761,
+      "statutory_mean_pct": 0.7725,
+      "slippage_mean_pct": 1.9962,
+      "net_mean_pct": -2.3927,
+      "mean_net_return_pct": -2.3927,
+      "ci_low_pct": -3.4262,
+      "ci_high_pct": -1.4069,
+      "p_value_raw": 0.0,
+      "hit_rate_pct": 55.27,
+      "block_length_used": 5,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -0.3964,
+          "total_net_pnl_inr": 161608.42
+        },
+        "0.25%": {
+          "mean_net_return_pct": -0.8955,
+          "total_net_pnl_inr": 43356.8
+        },
+        "0.50%": {
+          "mean_net_return_pct": -1.3945,
+          "total_net_pnl_inr": -74894.83
+        },
+        "1.00%": {
+          "mean_net_return_pct": -2.3927,
+          "total_net_pnl_inr": -311398.08
+        },
+        "2.00%": {
+          "mean_net_return_pct": -4.3889,
+          "total_net_pnl_inr": -784404.58
+        }
+      },
+      "break_even_slippage_pct_per_side": 0.3417,
+      "break_even_slippage_inr_weighted_pct_per_side": 0.3417,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 188601.87,
+      "min_equity_inr": 167355.16,
+      "max_drawdown_inr": 332644.84,
+      "max_drawdown_pct_of_capital": 66.53,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1234,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 320921.0,
+      "total_statutory_charges_inr": 159312.58,
+      "total_slippage_inr": 473006.59,
+      "total_net_pnl_inr": -311398.13,
+      "avg_entry_premium_inr": 345.48
+    },
+    "3d__long_atm_call": {
+      "horizon": "3d",
+      "structure": "long_atm_call",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1232,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": -3.1659,
+      "statutory_mean_pct": 0.7271,
+      "slippage_mean_pct": 1.9683,
+      "net_mean_pct": -5.8614,
+      "mean_net_return_pct": -5.8614,
+      "ci_low_pct": -13.7036,
+      "ci_high_pct": 3.0117,
+      "p_value_raw": 0.1768,
+      "hit_rate_pct": 37.09,
+      "block_length_used": 6,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -3.893,
+          "total_net_pnl_inr": -443003.74
+        },
+        "0.25%": {
+          "mean_net_return_pct": -4.3851,
+          "total_net_pnl_inr": -507413.58
+        },
+        "0.50%": {
+          "mean_net_return_pct": -4.8772,
+          "total_net_pnl_inr": -571823.42
+        },
+        "1.00%": {
+          "mean_net_return_pct": -5.8614,
+          "total_net_pnl_inr": -700643.11
+        },
+        "2.00%": {
+          "mean_net_return_pct": -7.8297,
+          "total_net_pnl_inr": -958282.47
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": -11001.04,
+      "min_equity_inr": 0.0,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 1042,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 1041,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -363053.35,
+      "total_statutory_charges_inr": 79950.39,
+      "total_slippage_inr": 257639.49,
+      "total_net_pnl_inr": -700643.08,
+      "avg_entry_premium_inr": 190.03
+    },
+    "3d__long_atm_put": {
+      "horizon": "3d",
+      "structure": "long_atm_put",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1232,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": -3.751,
+      "statutory_mean_pct": 0.8943,
+      "slippage_mean_pct": 1.9625,
+      "net_mean_pct": -6.6078,
+      "mean_net_return_pct": -6.6078,
+      "ci_low_pct": -15.3568,
+      "ci_high_pct": 2.492,
+      "p_value_raw": 0.1432,
+      "hit_rate_pct": 32.31,
+      "block_length_used": 6,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -4.6453,
+          "total_net_pnl_inr": -436933.73
+        },
+        "0.25%": {
+          "mean_net_return_pct": -5.1359,
+          "total_net_pnl_inr": -489556.87
+        },
+        "0.50%": {
+          "mean_net_return_pct": -5.6266,
+          "total_net_pnl_inr": -542180.01
+        },
+        "1.00%": {
+          "mean_net_return_pct": -6.6078,
+          "total_net_pnl_inr": -647426.29
+        },
+        "2.00%": {
+          "mean_net_return_pct": -8.5703,
+          "total_net_pnl_inr": -857918.85
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": -8643.97,
+      "min_equity_inr": 0.0,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 867,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 866,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -360818.75,
+      "total_statutory_charges_inr": 76114.98,
+      "total_slippage_inr": 210492.55,
+      "total_net_pnl_inr": -647426.34,
+      "avg_entry_premium_inr": 155.48
+    },
+    "3d__long_atm_straddle": {
+      "horizon": "3d",
+      "structure": "long_atm_straddle",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1232,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": -0.8276,
+      "statutory_mean_pct": 0.7608,
+      "slippage_mean_pct": 1.9917,
+      "net_mean_pct": -3.5802,
+      "mean_net_return_pct": -3.5802,
+      "ci_low_pct": -6.9705,
+      "ci_high_pct": 0.0598,
+      "p_value_raw": 0.0548,
+      "hit_rate_pct": 33.6,
+      "block_length_used": 6,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -1.5884,
+          "total_net_pnl_inr": -879937.55
+        },
+        "0.25%": {
+          "mean_net_return_pct": -2.0864,
+          "total_net_pnl_inr": -996970.53
+        },
+        "0.50%": {
+          "mean_net_return_pct": -2.5843,
+          "total_net_pnl_inr": -1114003.51
+        },
+        "1.00%": {
+          "mean_net_return_pct": -3.5802,
+          "total_net_pnl_inr": -1348069.47
+        },
+        "2.00%": {
+          "mean_net_return_pct": -5.5719,
+          "total_net_pnl_inr": -1816201.4
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 46375.57,
+      "min_equity_inr": 32762.54,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 749,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 748,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -723872.1,
+      "total_statutory_charges_inr": 156065.45,
+      "total_slippage_inr": 468131.94,
+      "total_net_pnl_inr": -1348069.44,
+      "avg_entry_premium_inr": 345.51
+    },
+    "3d__short_atm_call_info": {
+      "horizon": "3d",
+      "structure": "short_atm_call_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1232,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": 3.1659,
+      "statutory_mean_pct": 0.7298,
+      "slippage_mean_pct": 1.9683,
+      "net_mean_pct": 0.4678,
+      "mean_net_return_pct": 0.4678,
+      "ci_low_pct": -8.6094,
+      "ci_high_pct": 8.4762,
+      "p_value_raw": 0.8984,
+      "hit_rate_pct": 60.63,
+      "block_length_used": 6,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 2.4362,
+          "total_net_pnl_inr": 282801.46
+        },
+        "0.25%": {
+          "mean_net_return_pct": 1.9441,
+          "total_net_pnl_inr": 218391.62
+        },
+        "0.50%": {
+          "mean_net_return_pct": 1.452,
+          "total_net_pnl_inr": 153981.78
+        },
+        "1.00%": {
+          "mean_net_return_pct": 0.4678,
+          "total_net_pnl_inr": 25162.09
+        },
+        "2.00%": {
+          "mean_net_return_pct": -1.5005,
+          "total_net_pnl_inr": -232477.27
+        }
+      },
+      "break_even_slippage_pct_per_side": 1.0977,
+      "break_even_slippage_inr_weighted_pct_per_side": 1.0977,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 1.2377,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 525162.01,
+      "min_equity_inr": 124817.03,
+      "max_drawdown_inr": 424457.95,
+      "max_drawdown_pct_of_capital": 84.89,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1232,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 363053.35,
+      "total_statutory_charges_inr": 80251.89,
+      "total_slippage_inr": 257639.49,
+      "total_net_pnl_inr": 25162.01,
+      "avg_entry_premium_inr": 190.03
+    },
+    "3d__short_atm_put_info": {
+      "horizon": "3d",
+      "structure": "short_atm_put_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1232,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": 3.751,
+      "statutory_mean_pct": 0.8939,
+      "slippage_mean_pct": 1.9625,
+      "net_mean_pct": 0.8946,
+      "mean_net_return_pct": 0.8946,
+      "ci_low_pct": -8.3795,
+      "ci_high_pct": 9.889,
+      "p_value_raw": 0.8296,
+      "hit_rate_pct": 65.99,
+      "block_length_used": 6,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 2.8571,
+          "total_net_pnl_inr": 284528.49
+        },
+        "0.25%": {
+          "mean_net_return_pct": 2.3665,
+          "total_net_pnl_inr": 231905.35
+        },
+        "0.50%": {
+          "mean_net_return_pct": 1.8759,
+          "total_net_pnl_inr": 179282.21
+        },
+        "1.00%": {
+          "mean_net_return_pct": 0.8946,
+          "total_net_pnl_inr": 74035.93
+        },
+        "2.00%": {
+          "mean_net_return_pct": -1.0678,
+          "total_net_pnl_inr": -136456.62
+        }
+      },
+      "break_even_slippage_pct_per_side": 1.3517,
+      "break_even_slippage_inr_weighted_pct_per_side": 1.3517,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 1.4559,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 574036.07,
+      "min_equity_inr": 304597.16,
+      "max_drawdown_inr": 398589.02,
+      "max_drawdown_pct_of_capital": 79.72,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1232,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 360818.75,
+      "total_statutory_charges_inr": 76290.26,
+      "total_slippage_inr": 210492.55,
+      "total_net_pnl_inr": 74036.07,
+      "avg_entry_premium_inr": 155.48
+    },
+    "3d__short_atm_straddle_info": {
+      "horizon": "3d",
+      "structure": "short_atm_straddle_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1232,
+      "n_skipped": 0,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 0
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": 0.8276,
+      "statutory_mean_pct": 0.7602,
+      "slippage_mean_pct": 1.9917,
+      "net_mean_pct": -1.9243,
+      "mean_net_return_pct": -1.9243,
+      "ci_low_pct": -5.6394,
+      "ci_high_pct": 1.5509,
+      "p_value_raw": 0.2884,
+      "hit_rate_pct": 61.2,
+      "block_length_used": 6,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 0.0674,
+          "total_net_pnl_inr": 567329.76
+        },
+        "0.25%": {
+          "mean_net_return_pct": -0.4305,
+          "total_net_pnl_inr": 450296.78
+        },
+        "0.50%": {
+          "mean_net_return_pct": -0.9285,
+          "total_net_pnl_inr": 333263.8
+        },
+        "1.00%": {
+          "mean_net_return_pct": -1.9243,
+          "total_net_pnl_inr": 99197.84
+        },
+        "2.00%": {
+          "mean_net_return_pct": -3.9161,
+          "total_net_pnl_inr": -368934.09
+        }
+      },
+      "break_even_slippage_pct_per_side": 1.2119,
+      "break_even_slippage_inr_weighted_pct_per_side": 1.2119,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 0.0338,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 599197.78,
+      "min_equity_inr": 153404.58,
+      "max_drawdown_inr": 378333.92,
+      "max_drawdown_pct_of_capital": 75.67,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1232,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 723872.1,
+      "total_statutory_charges_inr": 156542.34,
+      "total_slippage_inr": 468131.94,
+      "total_net_pnl_inr": 99197.78,
+      "avg_entry_premium_inr": 345.51
+    },
+    "5d__long_atm_call": {
+      "horizon": "5d",
+      "structure": "long_atm_call",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1228,
+      "n_skipped": 2,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 2
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": -1.7719,
+      "statutory_mean_pct": 0.6799,
+      "slippage_mean_pct": 1.9823,
+      "net_mean_pct": -4.4341,
+      "mean_net_return_pct": -4.4341,
+      "ci_low_pct": -17.4991,
+      "ci_high_pct": 9.6927,
+      "p_value_raw": 0.5032,
+      "hit_rate_pct": 35.99,
+      "block_length_used": 10,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -2.4518,
+          "total_net_pnl_inr": -502091.62
+        },
+        "0.25%": {
+          "mean_net_return_pct": -2.9474,
+          "total_net_pnl_inr": -566137.44
+        },
+        "0.50%": {
+          "mean_net_return_pct": -3.443,
+          "total_net_pnl_inr": -630183.27
+        },
+        "1.00%": {
+          "mean_net_return_pct": -4.4341,
+          "total_net_pnl_inr": -758274.91
+        },
+        "2.00%": {
+          "mean_net_return_pct": -6.4164,
+          "total_net_pnl_inr": -1014458.21
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": -13226.89,
+      "min_equity_inr": 0.0,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 1036,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 1035,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -426420.55,
+      "total_statutory_charges_inr": 75671.07,
+      "total_slippage_inr": 256183.36,
+      "total_net_pnl_inr": -758274.96,
+      "avg_entry_premium_inr": 190.09
+    },
+    "5d__long_atm_put": {
+      "horizon": "5d",
+      "structure": "long_atm_put",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1228,
+      "n_skipped": 2,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 2
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": -1.8339,
+      "statutory_mean_pct": 0.8099,
+      "slippage_mean_pct": 1.9817,
+      "net_mean_pct": -4.6254,
+      "mean_net_return_pct": -4.6254,
+      "ci_low_pct": -18.8926,
+      "ci_high_pct": 10.3756,
+      "p_value_raw": 0.5144,
+      "hit_rate_pct": 31.03,
+      "block_length_used": 10,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -2.6438,
+          "total_net_pnl_inr": -412755.84
+        },
+        "0.25%": {
+          "mean_net_return_pct": -3.1392,
+          "total_net_pnl_inr": -465257.08
+        },
+        "0.50%": {
+          "mean_net_return_pct": -3.6346,
+          "total_net_pnl_inr": -517758.32
+        },
+        "1.00%": {
+          "mean_net_return_pct": -4.6254,
+          "total_net_pnl_inr": -622760.81
+        },
+        "2.00%": {
+          "mean_net_return_pct": -6.6071,
+          "total_net_pnl_inr": -832765.77
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": -9113.14,
+      "min_equity_inr": 0.0,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 641,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 640,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -341989.0,
+      "total_statutory_charges_inr": 70766.84,
+      "total_slippage_inr": 210005.21,
+      "total_net_pnl_inr": -622760.81,
+      "avg_entry_premium_inr": 155.54
+    },
+    "5d__long_atm_straddle": {
+      "horizon": "5d",
+      "structure": "long_atm_straddle",
+      "side": "long",
+      "informational_only": false,
+      "n_trades": 1228,
+      "n_skipped": 2,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 2
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": 0.7382,
+      "statutory_mean_pct": 0.7118,
+      "slippage_mean_pct": 2.0074,
+      "net_mean_pct": -1.981,
+      "mean_net_return_pct": -1.981,
+      "ci_low_pct": -7.9833,
+      "ci_high_pct": 4.4544,
+      "p_value_raw": 0.5124,
+      "hit_rate_pct": 38.44,
+      "block_length_used": 10,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 0.0264,
+          "total_net_pnl_inr": -914847.61
+        },
+        "0.25%": {
+          "mean_net_return_pct": -0.4755,
+          "total_net_pnl_inr": -1031394.67
+        },
+        "0.50%": {
+          "mean_net_return_pct": -0.9773,
+          "total_net_pnl_inr": -1147941.74
+        },
+        "1.00%": {
+          "mean_net_return_pct": -1.981,
+          "total_net_pnl_inr": -1381035.87
+        },
+        "2.00%": {
+          "mean_net_return_pct": -3.9884,
+          "total_net_pnl_inr": -1847224.13
+        }
+      },
+      "break_even_slippage_pct_per_side": null,
+      "break_even_slippage_inr_weighted_pct_per_side": null,
+      "break_even_slippage_inr_weighted_status": "NOT_ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 0.0131,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 3375.99,
+      "min_equity_inr": 3375.99,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 766,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 765,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": -768409.55,
+      "total_statutory_charges_inr": 146438.06,
+      "total_slippage_inr": 466188.38,
+      "total_net_pnl_inr": -1381035.98,
+      "avg_entry_premium_inr": 345.63
+    },
+    "5d__short_atm_call_info": {
+      "horizon": "5d",
+      "structure": "short_atm_call_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1228,
+      "n_skipped": 2,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 2
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": 1.7719,
+      "statutory_mean_pct": 0.6642,
+      "slippage_mean_pct": 1.9823,
+      "net_mean_pct": -0.8745,
+      "mean_net_return_pct": -0.8745,
+      "ci_low_pct": -15.2879,
+      "ci_high_pct": 12.5058,
+      "p_value_raw": 0.9184,
+      "hit_rate_pct": 62.7,
+      "block_length_used": 10,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 1.1077,
+          "total_net_pnl_inr": 352132.62
+        },
+        "0.25%": {
+          "mean_net_return_pct": 0.6122,
+          "total_net_pnl_inr": 288086.8
+        },
+        "0.50%": {
+          "mean_net_return_pct": 0.1166,
+          "total_net_pnl_inr": 224040.97
+        },
+        "1.00%": {
+          "mean_net_return_pct": -0.8745,
+          "total_net_pnl_inr": 95949.33
+        },
+        "2.00%": {
+          "mean_net_return_pct": -2.8568,
+          "total_net_pnl_inr": -160233.97
+        }
+      },
+      "break_even_slippage_pct_per_side": 1.3745,
+      "break_even_slippage_inr_weighted_pct_per_side": 1.3745,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 0.5588,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 362.15,
+      "min_equity_inr": 362.15,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 676,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 675,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 426420.55,
+      "total_statutory_charges_inr": 74287.93,
+      "total_slippage_inr": 256183.36,
+      "total_net_pnl_inr": 95949.14,
+      "avg_entry_premium_inr": 190.09
+    },
+    "5d__short_atm_put_info": {
+      "horizon": "5d",
+      "structure": "short_atm_put_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1228,
+      "n_skipped": 2,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 2
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": 1.8339,
+      "statutory_mean_pct": 0.7907,
+      "slippage_mean_pct": 1.9817,
+      "net_mean_pct": -0.9385,
+      "mean_net_return_pct": -0.9385,
+      "ci_low_pct": -16.2575,
+      "ci_high_pct": 13.6607,
+      "p_value_raw": 0.9296,
+      "hit_rate_pct": 67.35,
+      "block_length_used": 10,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": 1.0431,
+          "total_net_pnl_inr": 272511.55
+        },
+        "0.25%": {
+          "mean_net_return_pct": 0.5477,
+          "total_net_pnl_inr": 220010.31
+        },
+        "0.50%": {
+          "mean_net_return_pct": 0.0523,
+          "total_net_pnl_inr": 167509.07
+        },
+        "1.00%": {
+          "mean_net_return_pct": -0.9385,
+          "total_net_pnl_inr": 62506.59
+        },
+        "2.00%": {
+          "mean_net_return_pct": -2.9202,
+          "total_net_pnl_inr": -147498.38
+        }
+      },
+      "break_even_slippage_pct_per_side": 1.2976,
+      "break_even_slippage_inr_weighted_pct_per_side": 1.2976,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": 0.5264,
+      "break_even_slippage_equal_weighted_status": "ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": 562506.45,
+      "min_equity_inr": 107731.74,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": null,
+      "ruin_label": null,
+      "n_executed_with_cap": 1228,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 341989.0,
+      "total_statutory_charges_inr": 69477.45,
+      "total_slippage_inr": 210005.21,
+      "total_net_pnl_inr": 62506.45,
+      "avg_entry_premium_inr": 155.54
+    },
+    "5d__short_atm_straddle_info": {
+      "horizon": "5d",
+      "structure": "short_atm_straddle_info",
+      "side": "short",
+      "informational_only": true,
+      "n_trades": 1228,
+      "n_skipped": 2,
+      "skip_reasons": {
+        "no_expiry_ge_min_dte": 0,
+        "skipped_pre_decision_illiquid": 0,
+        "skipped_no_trade_at_next_open": 0,
+        "missing_exit_quote": 2
+      },
+      "flagged_last_settle_exit": 1,
+      "gross_mean_pct": -0.7382,
+      "statutory_mean_pct": 0.6917,
+      "slippage_mean_pct": 2.0074,
+      "net_mean_pct": -3.4372,
+      "mean_net_return_pct": -3.4372,
+      "ci_low_pct": -10.0527,
+      "ci_high_pct": 2.6826,
+      "p_value_raw": 0.286,
+      "hit_rate_pct": 57.65,
+      "block_length_used": 10,
+      "slippage_sensitivity": {
+        "0.00%": {
+          "mean_net_return_pct": -1.4298,
+          "total_net_pnl_inr": 624643.92
+        },
+        "0.25%": {
+          "mean_net_return_pct": -1.9317,
+          "total_net_pnl_inr": 508096.86
+        },
+        "0.50%": {
+          "mean_net_return_pct": -2.4335,
+          "total_net_pnl_inr": 391549.79
+        },
+        "1.00%": {
+          "mean_net_return_pct": -3.4372,
+          "total_net_pnl_inr": 158455.66
+        },
+        "2.00%": {
+          "mean_net_return_pct": -5.4446,
+          "total_net_pnl_inr": -307732.6
+        }
+      },
+      "break_even_slippage_pct_per_side": 1.3399,
+      "break_even_slippage_inr_weighted_pct_per_side": 1.3399,
+      "break_even_slippage_inr_weighted_status": "ACHIEVABLE",
+      "break_even_slippage_equal_weighted_pct_per_side": null,
+      "break_even_slippage_equal_weighted_status": "NOT_ACHIEVABLE",
+      "sizing_mode": "fixed_fractional_ruin_aware",
+      "starting_capital_inr": 500000.0,
+      "ending_equity_inr": -108847.82,
+      "min_equity_inr": 0.0,
+      "max_drawdown_inr": 500000.0,
+      "max_drawdown_pct_of_capital": 100.0,
+      "ruin_at_trade": 819,
+      "ruin_label": "account wiped out",
+      "n_executed_with_cap": 818,
+      "n_skipped_concurrency_cap": 0,
+      "max_concurrent_positions": 5,
+      "total_gross_pnl_inr": 768409.55,
+      "total_statutory_charges_inr": 143765.63,
+      "total_slippage_inr": 466188.38,
+      "total_net_pnl_inr": 158455.75,
+      "avg_entry_premium_inr": 345.63
+    }
+  }
+}

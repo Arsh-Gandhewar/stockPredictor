@@ -126,7 +126,7 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             pv.add(str(data[key]))
 
     name = path.name
-    if name == "vol_edge_report.json" or "vol_eval" in name or name.startswith(("phase13_vol", "phase17_vol")):
+    if name == "vol_edge_report.json" or "vol_eval" in name or name.startswith(("phase13_vol", "phase17_vol", "phase22_vol")):
         for hv in (data.get("horizons") or {}).values():
             if not isinstance(hv, dict):
                 continue
@@ -168,13 +168,13 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
                             l_part, b_part = metric_key.split("_vs_", 1)
                             lo.add(l_part)
                             bl.add(b_part)
-    elif name.startswith("phase21_asia_lead"):
+    elif name.startswith(("phase21_asia_lead", "phase22_asia_t1")):
         for fs_name, fv in (data.get("T2_after_open_direction") or {}).items():
             fs.add(str(fs_name))
             if isinstance(fv, dict):
                 for l_name in fv.keys():
                     lr.add(str(l_name))
-    elif name.startswith(("phase16_option_replay", "phase19_option_replay")):
+    elif name.startswith(("phase16_option_replay", "phase19_option_replay", "phase22_option_replay")):
         for s_name, s_val in (data.get("baselines") or {}).items():
             if isinstance(s_val, dict) and s_val.get("structure"):
                 lr.add(str(s_val["structure"]))
