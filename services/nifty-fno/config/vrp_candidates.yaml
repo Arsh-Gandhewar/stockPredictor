@@ -1,0 +1,63 @@
+# Phase 24 — Pre-registered VRP Forecasting & Conditional Replay Configuration (G4b)
+# Committed ALONE before any Phase 24 code or evaluation run.
+
+schema_version: "vrp-candidates-v1"
+protocol_version: "1.2.1"
+lineage: "vrp_nsei"
+signal_wiring: "NONE"
+claim_option_pnl_as_live_edge: false
+
+target:
+  name: "log_rv_over_iv_var"
+  formula: "log(RV_fwd_k / IV_var_k)"
+  iv_source: "phase18_pcp_forward_atm_iv"
+  iv_expiry_rule: "weekly_if_dte_ge_3_else_monthly"
+
+features_known_by_d_23_00:
+  - "log_rv_d"
+  - "log_rv_w"
+  - "log_rv_m"
+  - "log_iv_var"
+  - "iv_term_slope_v3"
+  - "iv_skew_3pct_monthly_v3"
+  - "vix_pctile_252d"
+  - "dte_days"
+  - "sp500_overnight_ret"
+
+candidates:
+  const_ratio:
+    role: "BASELINE"
+    description: "Causal expanding mean of realized y = log(RV_fwd_k / IV_var_k)."
+  har_ratio:
+    role: "PRIMARY"
+    features: ["log_rv_d", "log_rv_w", "log_rv_m", "log_iv_var"]
+  ridge_ratio:
+    role: "PRIMARY"
+    alpha_grid: [0.1, 1.0, 10.0, 100.0]
+    shrink_toward_const_grid: [0.0, 0.25, 0.5, 0.75]
+
+losses:
+  mse_vrp:
+    role: "PRIMARY"
+
+baselines:
+  const_ratio:
+    role: "PRIMARY"
+
+horizons:
+  "1d": 1
+  "3d": 3
+  "5d": 5
+
+verdict_rule:
+  actionable_skill: 0.02
+  min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300
+  verdict_labels: ["VERIFIED_VRP_SKILL", "NO_VRP_SKILL", "INCONCLUSIVE", "INSUFFICIENT_SAMPLES"]
+
+conditional_replay:
+  replay_config: "config/option_replay_v2_1.yaml"
+  cutoff_quantile_train_only: 0.6667  # top tercile of predicted y = log(RV_fwd_k / IV_var_k)
+  strategies: ["long_atm_straddle", "short_atm_straddle_info"]
+  placebo_draws: 10000
+  min_active_trades: 100
