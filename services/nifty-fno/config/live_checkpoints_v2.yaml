@@ -1,0 +1,34 @@
+# Phase 20 — Pre-registered Persistent Prefix Live-OOS Checkpoints Configuration (F6)
+# Committed ALONE before any Phase 20 code or test changes.
+
+schema_version: "live-checkpoints-v2"
+protocol_version: "1.2.1"
+
+amendment_rationale: >-
+  Audit finding F6: Phase 15 checked exact equality `n_live in checkpoints`, causing batch
+  resolution jumps (e.g., 249 -> 260) to skip checkpoints and causing passed eligibility to
+  revert to PROVISIONAL on observation 251. v2 evaluates every crossed checkpoint c <= n_live
+  strictly on the FIRST c resolved outcomes (append-only `live_oos_checkpoint_results`),
+  keeps eligibility active while the latest checkpoint passed and no revocation is active,
+  and persists revocations from a rolling-window degradation monitor.
+
+checkpoints: [250, 500, 1000]
+alpha_rule: "alpha_bonf / len(checkpoints)"
+prefix_ordering: ["target_known_at ASC", "decision_time ASC", "prediction_id ASC"]
+grant_only_at_checkpoints: true
+identity_segmentation_fields:
+  - horizon
+  - model_version
+  - artifact_checksum
+  - feature_schema_version
+  - data_manifest_hash
+  - evaluation_protocol_version
+  - data_provenance
+
+revocation_monitor:
+  rolling_window_days: 90
+  min_window_obs: 50
+  trigger_if_rolling_bss_below: 0.0
+  trigger_if_rolling_ci_high_below: 0.0
+  persisted_table: "live_oos_revocations"
+  revocation_is_sticky_until_next_checkpoint_pass: true
