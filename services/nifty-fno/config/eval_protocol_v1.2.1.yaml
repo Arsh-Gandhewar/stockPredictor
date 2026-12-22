@@ -1,0 +1,77 @@
+# Pre-registered Evaluation Protocol for QuantX NIFTY 50 F&O Models (v1.2.1)
+# Committed ALONE BEFORE any Phase 17 code or evaluation run.
+# Archived v1.0.0, v1.1.0, and v1.2.0 remain intact and loadable.
+
+protocol_version: "1.2.1"
+
+amendment_rationale: >-
+  Audit finding F1 (Round 4, Phase 17): Phase 13 / v1.2.0 primary volatility baseline
+  `ewma_gk_recentred` was re-centred in LOG space (geometric mean), while HAR-RV and Ridge
+  forecasts received exp(0.5 * var) smearing toward the ARITHMETIC mean. Under QLIKE, this
+  level mismatch inflated model skill (1d HAR QLIKE skill +0.266 vs log-only baseline vs
+  +0.029 NO_VOL_SKILL vs raw EWMA(GK)). Furthermore, the intraday 60m baseline lacked a
+  time-of-day diurnal profile, crediting the predictable U-shape clock pattern as skill.
+  v1.2.1 keeps all directional testing rules identical to v1.2.0, upgrades volatility primary
+  baselines to level-consistent `ewma_gk_ratio_scaled`, `ewma_gk_smeared`, and (intraday)
+  `seasonal_ewma_gk`, and introduces mandatory run-provenance stamping (F7).
+
+walk_forward:
+  min_folds: 5
+  val_frac_of_dev_fold: 0.25
+  holdout_frac: 0.15
+  min_purge_offset: 1  # purge_gap >= bars_ahead + min_purge_offset
+  min_embargo_bars: 1
+  nested_selection: true  # hyperparameters selected on inner val block only; outer OOS scores 1 config
+
+significance:
+  min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300  # n_eff = n_oos / bars_ahead
+  alpha_family: 0.05
+  use_candidate_registry: true  # Bonferroni divides alpha_family by cumulative registered combinations for lineage
+  default_horizons_evaluated: 3  # retained only for v1.0.0 compatibility
+  bootstrap_iterations: 1000
+  bootstrap_min_tail_hits: 20  # n_boot = min(cap, max(bootstrap_iterations, ceil(20 / alpha_bonferroni)))
+  bootstrap_max_iterations: 100000
+  bootstrap_seed: 42
+  min_block_length: 5
+  block_len_multipliers: [1, 2, 4]  # VERIFIED requires CI lower bound > 0 at b, 2b, and 4b
+  block_len_cap_frac: 0.10  # cap b at n / 10 (floor 5)
+  use_acf_block_length: true
+  use_session_median_block_length: true
+  require_majority_positive_folds: true
+  actionable_bss: 0.02  # ~57% non-flat eq. accuracy; post-cost derivatives bar (STT, charges, spread)
+  mde_power_z: 0.841621  # norm.ppf(0.80): MDE_80 = CI_half_width + z_0.80 * boot_se
+  verdict_ci_rule: "all_blocks_below_actionable"  # NO_SKILL only if max(ci_high across b/2b/4b) < actionable_bss; else INCONCLUSIVE
+
+volatility_protocol:
+  primary_loss: "qlike"
+  secondary_loss: "mse_log_rv"
+  primary_baselines_daily: ["ewma_gk_ratio_scaled", "ewma_gk_smeared"]
+  primary_baselines_intraday: ["ewma_gk_ratio_scaled", "ewma_gk_smeared", "seasonal_ewma_gk"]
+  diagnostic_baselines: ["ewma_gk_recentred", "ewma_gk_094", "persistence"]
+  verdict_rule: "beat_all_primary_baselines_all_block_multipliers"
+
+overlapping_diagnostics:
+  enabled: true
+  hac_kernel: "bartlett"
+  hac_lag_rule: "max(k-1, floor(4*(n/100)^(2/9)))"
+  non_overlapping_offset: 0
+  role: "DIAGNOSTIC_ONLY"  # Does NOT replace the primary circular moving-block bootstrap verdict
+
+calibration:
+  n_bins: 8
+  max_ece_per_class: 0.12
+  brier_degradation_vs_climatology_limit: 0.0  # must not underperform climatology
+  legacy_brier_mean_limit: 0.30
+  legacy_ece_limit: 0.15
+  leakage_warning_accuracy: 0.60  # warning smell test (demoted from hard sole gate)
+  canary_corr_threshold: 0.65
+  canary_single_feature_bss_threshold: 0.35
+
+deadband:
+  train_abs_return_quantile: 0.34
+  min_floor_return: 0.0001
+
+provenance:
+  require_clean_config_dir: true
+  required_stamp_fields: ["git_head", "config_blob_sha256", "generated_at_utc"]
