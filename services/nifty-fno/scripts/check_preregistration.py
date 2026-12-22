@@ -180,6 +180,11 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
                 lr.add(str(s_val["structure"]))
             else:
                 lr.add(str(s_name))
+    elif name.startswith("phase24_vrp"):
+        for hv in (data.get("horizons") or {}).values():
+            if isinstance(hv, dict):
+                for m_name in (hv.get("models") or {}).keys():
+                    lr.add(str(m_name))
     else:
         for hv in (data.get("horizons") or {}).values():
             if not isinstance(hv, dict):
