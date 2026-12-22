@@ -77,6 +77,7 @@ def build_report_markdown() -> str:
     vol17 = _load_json(docs / "phase17_vol_edge_report_v1_2_1.json")
     vol13 = _load_json(docs / "phase13_vol_edge_report.json")
     fno18 = _load_json(docs / "phase18_fno_v3_and_iv_vol_report.json")
+    opt19 = _load_json(docs / "phase19_option_replay_v2_report.json")
     opt16 = _load_json(docs / "phase16_option_replay_report.json")
     fo_man = _load_json(docs / "manifests" / "nse_fo_bhavcopy.json")
 
@@ -345,8 +346,36 @@ def build_report_markdown() -> str:
                 )
         lines.append("")
 
-    # Section 6: Phase 16 Option Replay
-    if opt16:
+    # Section 6: Phase 19 Option Replay v2 (supersedes Phase 16)
+    if opt19:
+        lines.append("## 6. Cost-Aware Daily Option Replay v2 (`HISTORICAL_OPTION_REPLAY`, EOD Prices Only — No Bid/Ask)")
+        lines.append("")
+        lines.append("*(Phase 19, F3/F4/F5/F9: gross/statutory/slippage/net split, slippage sensitivity, INR equity-curve DD on ₹500k starting capital with cap=5, pre-decision OI check, last-settle exit fallback, selection-effect + 10k clustered placebo, Holm-Bonferroni across 20 tests. Phase 16 JSON preserved as archive.)*")
+        lines.append("")
+        lines.append("| Horizon | Structure | Trades | Gross % | Stat % | Slip % | Net % (CI) | BE Slip % | INR Max DD (% Cap) |")
+        lines.append("| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | :--- |")
+        for key, row in (opt19.get("baselines") or {}).items():
+            tag = " *(info)*" if row.get("informational_only") else ""
+            lines.append(
+                f"| `{row.get('horizon')}` | `{row.get('structure')}`{tag} | `{row.get('n_trades')}` | "
+                f"`{_fmt(row.get('gross_mean_pct'), 2)}%` | `{row.get('statutory_mean_pct')}%` | `{row.get('slippage_mean_pct')}%` | "
+                f"`{_fmt(row.get('net_mean_pct'), 2)}%` (`[{row.get('ci_low_pct')}%, {row.get('ci_high_pct')}%]`) | "
+                f"`{row.get('break_even_slippage_pct_per_side')}%` | `₹{row.get('max_drawdown_inr')}` (`{row.get('max_drawdown_pct_of_capital')}%`) |"
+            )
+        lines.append("")
+        if opt19.get("overlays"):
+            lines.append("### Phase 19 Overlay Selection-Effect & Clustered Placebo Tests (10,000 draws, `min_active=100`)")
+            lines.append("")
+            lines.append("| Overlay Rule | Active / Obs | Active % | Inactive % | Selection Effect % (CI) | Placebo `p` | Verdict |")
+            lines.append("| :--- | ---: | ---: | ---: | :--- | ---: | :--- |")
+            for ov_name, ov in (opt19.get("overlays") or {}).items():
+                lines.append(
+                    f"| `{ov_name}` | `{ov.get('n_active')}/{ov.get('n_obs')}` | `{ov.get('active_mean_net_return_pct')}%` | "
+                    f"`{ov.get('inactive_mean_net_return_pct')}%` | `{ov.get('selection_effect_pct')}%` (`[{ov.get('ci_low_pct')}%, {ov.get('ci_high_pct')}%]`) | "
+                    f"`{ov.get('placebo_p_value')}` | **`{ov.get('verdict')}`** |"
+                )
+            lines.append("")
+    elif opt16:
         lines.append("## 6. Cost-Aware Daily Option Replay (`HISTORICAL_OPTION_REPLAY`, EOD Prices Only — No Bid/Ask)")
         lines.append("")
         lines.append("*(Entry at next-day OPEN, exit at close k days later or intrinsic expiry payoff from `S_T`; dated NSE/SEBI charges + pre-registered % slippage; no bid/ask quotes.)*")

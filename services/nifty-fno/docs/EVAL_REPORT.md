@@ -149,39 +149,37 @@ Pre-registered in `config/daily_fno_feature_sets.yaml` (Protocol `1.2.0`, `n_can
 | **`5d`** (`956`/`191`) | `har_vix` | `+0.1019` (`INSUFFICIENT_SAMPLES`) | `+0.1243` | `+0.1153` | **`INSUFFICIENT_SAMPLES`** | `0.515318` (`p=0.03469186`) |
 | **`5d`** (`956`/`191`) | `har_iv` | `+0.1505` (`INSUFFICIENT_SAMPLES`) | `+0.1718` | `+0.1632` | **`INSUFFICIENT_SAMPLES`** | `0.515318` (`p=0.03469186`) |
 
-## 6. Cost-Aware Daily Option Replay (`HISTORICAL_OPTION_REPLAY`, EOD Prices Only — No Bid/Ask)
+## 6. Cost-Aware Daily Option Replay v2 (`HISTORICAL_OPTION_REPLAY`, EOD Prices Only — No Bid/Ask)
 
-*(Entry at next-day OPEN, exit at close k days later or intrinsic expiry payoff from `S_T`; dated NSE/SEBI charges + pre-registered % slippage; no bid/ask quotes.)*
+*(Phase 19, F3/F4/F5/F9: gross/statutory/slippage/net split, slippage sensitivity, INR equity-curve DD on ₹500k starting capital with cap=5, pre-decision OI check, last-settle exit fallback, selection-effect + 10k clustered placebo, Holm-Bonferroni across 20 tests. Phase 16 JSON preserved as archive.)*
 
-| Horizon | Structure | Trades | Mean Net Ret % (Block CI) | Hit Rate | Max DD % |
-| :--- | :--- | ---: | :--- | ---: | ---: |
-| `1d` | `long_atm_call` | `1234` | `-4.1849%` (`[-6.8111%, -1.4886%]`) | `40.92%` | `6668.84%` |
-| `1d` | `long_atm_put` | `1234` | `-4.0951%` (`[-6.7311%, -1.3666%]`) | `37.68%` | `5053.31%` |
-| `1d` | `long_atm_straddle` | `1234` | `-3.1443%` (`[-4.1045%, -2.1381%]`) | `29.74%` | `4072.27%` |
-| `1d` | `short_atm_call_info` *(info only)* | `1234` | `-1.2768%` (`[-4.0296%, 1.4036%]`) | `54.46%` | `1777.15%` |
-| `1d` | `short_atm_put_info` *(info only)* | `1234` | `-1.7016%` (`[-4.4993%, 0.9887%]`) | `58.43%` | `3062.93%` |
-| `1d` | `short_atm_straddle_info` *(info only)* | `1234` | `-2.3927%` (`[-3.4262%, -1.4069%]`) | `55.27%` | `3022.03%` |
-| `3d` | `long_atm_call` | `1231` | `-5.9039%` (`[-13.8767%, 2.4138%]`) | `37.04%` | `11146.36%` |
-| `3d` | `long_atm_put` | `1231` | `-6.538%` (`[-15.1075%, 2.6518%]`) | `32.33%` | `11185.12%` |
-| `3d` | `long_atm_straddle` | `1231` | `-3.5825%` (`[-6.9161%, -0.0124%]`) | `33.63%` | `5277.48%` |
-| `3d` | `short_atm_call_info` *(info only)* | `1231` | `0.5118%` (`[-8.0124%, 8.6815%]`) | `60.68%` | `5645.95%` |
-| `3d` | `short_atm_put_info` *(info only)* | `1231` | `0.8249%` (`[-8.552%, 9.5981%]`) | `65.96%` | `7320.36%` |
-| `3d` | `short_atm_straddle_info` *(info only)* | `1231` | `-1.921%` (`[-5.569%, 1.4969%]`) | `61.25%` | `3392.75%` |
-| `5d` | `long_atm_call` | `1227` | `-4.3696%` (`[-16.1498%, 8.1398%]`) | `36.02%` | `13021.0%` |
-| `5d` | `long_atm_put` | `1227` | `-4.6038%` (`[-18.1734%, 9.1465%]`) | `31.05%` | `13140.06%` |
-| `5d` | `long_atm_straddle` | `1227` | `-1.9328%` (`[-7.6895%, 4.1254%]`) | `38.47%` | `4477.44%` |
-| `5d` | `short_atm_call_info` *(info only)* | `1227` | `-0.94%` (`[-13.7643%, 11.1244%]`) | `62.67%` | `9595.3%` |
-| `5d` | `short_atm_put_info` *(info only)* | `1227` | `-0.9599%` (`[-15.0285%, 12.9244%]`) | `67.32%` | `12851.12%` |
-| `5d` | `short_atm_straddle_info` *(info only)* | `1227` | `-3.4858%` (`[-9.6893%, 2.4159%]`) | `57.62%` | `6348.38%` |
+| Horizon | Structure | Trades | Gross % | Stat % | Slip % | Net % (CI) | BE Slip % | INR Max DD (% Cap) |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | :--- |
+| `1d` | `long_atm_call` | `1234` | `-1.45%` | `0.7449%` | `1.9855%` | `-4.18%` (`[-6.8111%, -1.4886%]`) | `-0.9936%` | `₹625767.73` (`125.15%`) |
+| `1d` | `long_atm_put` | `1234` | `-1.20%` | `0.9099%` | `1.988%` | `-4.10%` (`[-6.7311%, -1.3666%]`) | `-1.04%` | `₹441107.18` (`88.22%`) |
+| `1d` | `long_atm_straddle` | `1234` | `-0.38%` | `0.772%` | `1.9962%` | `-3.14%` (`[-4.1045%, -2.1381%]`) | `-1.0145%` | `₹955048.71` (`191.01%`) |
+| `1d` | `short_atm_call_info` *(info)* | `1234` | `+1.45%` | `0.746%` | `1.9855%` | `-1.28%` (`[-4.0296%, 1.4036%]`) | `0.3654%` | `₹223000.72` (`44.6%`) |
+| `1d` | `short_atm_put_info` *(info)* | `1234` | `+1.20%` | `0.9108%` | `1.988%` | `-1.70%` (`[-4.4993%, 0.9887%]`) | `0.3126%` | `₹241497.33` (`48.3%`) |
+| `1d` | `short_atm_straddle_info` *(info)* | `1234` | `+0.38%` | `0.7725%` | `1.9962%` | `-2.39%` (`[-3.4262%, -1.4069%]`) | `0.3417%` | `₹332644.84` (`66.53%`) |
+| `3d` | `long_atm_call` | `1232` | `-3.17%` | `0.7271%` | `1.9683%` | `-5.86%` (`[-13.7036%, 3.0117%]`) | `-1.7195%` | `₹1058968.61` (`211.79%`) |
+| `3d` | `long_atm_put` | `1232` | `-3.75%` | `0.8943%` | `1.9625%` | `-6.61%` (`[-15.3568%, 2.492%]`) | `-2.0758%` | `₹749848.76` (`149.97%`) |
+| `3d` | `long_atm_straddle` | `1232` | `-0.83%` | `0.7608%` | `1.9917%` | `-3.58%` (`[-6.9705%, 0.0598%]`) | `-1.8797%` | `₹1431406.95` (`286.28%`) |
+| `3d` | `short_atm_call_info` *(info)* | `1232` | `+3.17%` | `0.7298%` | `1.9683%` | `+0.47%` (`[-8.6094%, 8.4762%]`) | `1.0977%` | `₹424457.95` (`84.89%`) |
+| `3d` | `short_atm_put_info` *(info)* | `1232` | `+3.75%` | `0.8939%` | `1.9625%` | `+0.89%` (`[-8.3795%, 9.889%]`) | `1.3517%` | `₹398589.02` (`79.72%`) |
+| `3d` | `short_atm_straddle_info` *(info)* | `1232` | `+0.83%` | `0.7602%` | `1.9917%` | `-1.92%` (`[-5.6394%, 1.5509%]`) | `1.2119%` | `₹378333.92` (`75.67%`) |
+| `5d` | `long_atm_call` | `1228` | `-1.77%` | `0.6799%` | `1.9823%` | `-4.43%` (`[-17.4991%, 9.6927%]`) | `-1.9599%` | `₹1453789.97` (`290.76%`) |
+| `5d` | `long_atm_put` | `1228` | `-1.83%` | `0.8099%` | `1.9817%` | `-4.63%` (`[-18.8926%, 10.3756%]`) | `-1.9655%` | `₹842366.12` (`168.47%`) |
+| `5d` | `long_atm_straddle` | `1228` | `+0.74%` | `0.7118%` | `2.0074%` | `-1.98%` (`[-7.9833%, 4.4544%]`) | `-1.9624%` | `₹1654716.75` (`330.94%`) |
+| `5d` | `short_atm_call_info` *(info)* | `1228` | `+1.77%` | `0.6642%` | `1.9823%` | `-0.87%` (`[-15.2879%, 12.5058%]`) | `1.3745%` | `₹694010.98` (`138.8%`) |
+| `5d` | `short_atm_put_info` *(info)* | `1228` | `+1.83%` | `0.7907%` | `1.9817%` | `-0.94%` (`[-16.2575%, 13.6607%]`) | `1.2976%` | `₹701107.58` (`140.22%`) |
+| `5d` | `short_atm_straddle_info` *(info)* | `1228` | `-0.74%` | `0.6917%` | `2.0074%` | `-3.44%` (`[-10.0527%, 2.6826%]`) | `1.3399%` | `₹739037.38` (`147.81%`) |
 
-### Pre-Registered Forecast Overlay Tests (OOS, Paired Block Bootstrap vs Always-Long Baseline)
+### Phase 19 Overlay Selection-Effect & Clustered Placebo Tests (10,000 draws, `min_active=100`)
 
-| Overlay Rule | Active % (Active Mean %) | Overlay Mean % (vs Cash CI) | Baseline Mean % | Delta % (CI) | Verdict |
-| :--- | ---: | :--- | ---: | :--- | :--- |
-| `direction_overlay_1d_fno_iv_lr` | `6.97%` (`-4.858%`) | `-0.3387%` (`[-0.9369%, 0.2908%]`) | `-4.2244%` | `3.8857%` (`[0.7228%, 6.9238%]`) | **`LESS_LOSS_THAN_ALWAYS_LONG_ONLY`** |
-| `vol_filter_straddle_1d_har` | `0.61%` (`-17.7305%`) | `-0.1084%` (`[-0.2229%, -0.0207%]`) | `-3.3844%` | `3.276%` (`[2.1599%, 4.3566%]`) | **`LESS_LOSS_THAN_ALWAYS_LONG_ONLY`** |
-
-> **Caveats (F3, F4, F5, F9):** Short-side mirrors report premium-basis returns only (NOT margin-capital ROI). `max_drawdown_pct` above uses additive `cumsum` (to be replaced with capital-curve INR DD in Phase 19). Overlays reflect reduced-exposure loss avoidance rather than positive active-trade selection (to be rebuilt with selection/placebo tests in Phase 19).
+| Overlay Rule | Active / Obs | Active % | Inactive % | Selection Effect % (CI) | Placebo `p` | Verdict |
+| :--- | ---: | ---: | ---: | :--- | ---: | :--- |
+| `direction_overlay_1d_fno_iv_v3_lr` | `62/961` | `-6.0269%` | `-4.1001%` | `-1.9269%` (`[-10.7357%, 7.1775%]`) | `0.605439` | **`INSUFFICIENT_TRADES`** |
+| `vol_filter_straddle_1d_har` | `6/981` | `-17.7305%` | `-3.2962%` | `-14.4344%` (`[-21.082%, -9.7577%]`) | `0.9951` | **`INSUFFICIENT_TRADES`** |
 
 ## 7. Phase 15 Live-OOS Sequential Checkpoints & Operations
 

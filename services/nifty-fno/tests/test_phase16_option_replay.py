@@ -16,7 +16,7 @@ from nifty_fno.backtest.option_bhavcopy_replay import (
     compute_leg_pnl,
     load_option_replay_config,
     replay_option_strategies,
-    summarize_return_series,
+    compute_inr_equity_drawdown,
     evaluate_overlay_vs_baseline,
 )
 from nifty_fno.config_loader import DatedRuleResolver
@@ -240,22 +240,19 @@ def test_expiry_settlement_uses_intrinsic_payoff_from_index_level() -> None:
 
 
 def test_summary_drawdown_and_overlay_bootstrap() -> None:
-    rets = np.array([10.0, -20.0, 5.0, -5.0, 15.0, -10.0, 8.0, 4.0, -6.0, 12.0])
-    s = summarize_return_series(rets, seed=42, min_block_length=5, n_boot_draws=500, alpha=0.05)
-    assert s["n_trades"] == 10
-    assert s["max_drawdown_pct"] > 0.0
-    assert s["ci_low_pct"] <= s["mean_net_return_pct"] <= s["ci_high_pct"]
+    # Updated in Phase 19 (F3, F4): cumulative-sum % DD replaced by fixed-capital INR equity curve,
+    # and cash-hiding overlay deltas replaced by per-trade selection effect + clustered placebo.
+    trades_df = pd.DataFrame(
+        [
+            {"entry_date": date(2026, 6, 1), "exit_date": date(2026, 6, 2), "net_pnl_inr": -10000.0},
+            {"entry_date": date(2026, 6, 3), "exit_date": date(2026, 6, 4), "net_pnl_inr": 5000.0},
+        ]
+    )
+    dd = compute_inr_equity_drawdown(trades_df, starting_capital_inr=500000.0, max_concurrent_positions=5)
+    assert dd["max_drawdown_pct_of_capital"] == pytest.approx(2.0, abs=1e-4)
 
-    # Overlay identical to baseline -> delta == 0, ci_low <= 0 <= ci_high
-    ov = evaluate_overlay_vs_baseline(rets, rets, seed=42, min_block_length=5, n_boot_draws=500, alpha=0.05)
-    assert ov["mean_delta_pct"] == pytest.approx(0.0, abs=1e-9)
-    assert ov["verdict"] == "NO_OVERLAY_IMPROVEMENT"
-
-    # Cash-hiding overlay: loses -5% on 10% of days vs always-long losing -4% every day
-    bad_bl = np.full(40, -4.0)
-    cash_ov = np.zeros(40)
-    cash_ov[:4] = -5.0
-    ov2 = evaluate_overlay_vs_baseline(cash_ov, bad_bl, seed=42, min_block_length=5, n_boot_draws=500, alpha=0.05)
-    assert ov2["active_mean_net_return_pct"] == pytest.approx(-5.0, abs=1e-4)
-    assert ov2["beats_cash_verdict"] == "NO_EDGE_VS_CASH"
-    assert ov2["verdict"] == "LESS_LOSS_THAN_ALWAYS_LONG_ONLY"
+    rets = np.full(250, -4.0)
+    mask = np.zeros(250, dtype=bool)
+    mask[:25] = True  # < 100 active trades -> INSUFFICIENT_TRADES (no "LESS_LOSS" label)
+    ov = evaluate_overlay_vs_baseline(mask, rets, horizon_k=1, seed=42, n_boot_draws=500, placebo_draws=1000, min_active_trades=100)
+    assert ov["verdict"] == "INSUFFICIENT_TRADES"
