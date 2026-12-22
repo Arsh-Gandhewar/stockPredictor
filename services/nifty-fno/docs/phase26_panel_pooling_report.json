@@ -1,0 +1,35 @@
+{
+  "schema_version": "panel-pooling-v1",
+  "protocol_version": "1.2.1",
+  "signal_wiring": "NONE",
+  "git_head": "326e2c61907f5b246966b2600558cb9749ae4858",
+  "config_blob_sha256": {
+    "services/nifty-fno/config/eval_protocol_v1.2.1.yaml": "ea7859094171d6a22407c0f54a0dc529f9c8d176e0eefecd0d77e8ee9d50af46",
+    "services/nifty-fno/config/panel_pooling_v1.yaml": "fc25336adb120a416b6cba09db64f64f9f1a4bcb239b2110747f94794cd95f34"
+  },
+  "generated_at_utc": "2026-12-22T13:22:22.719311+00:00",
+  "panel_days_attempted": 90,
+  "panel_fo_rows_fetched": 217680,
+  "per_underlying_coverage": {
+    "BANKNIFTY": {
+      "spot_rows": 90,
+      "fo_option_rows": 94212
+    },
+    "FINNIFTY": {
+      "spot_rows": 90,
+      "fo_option_rows": 47348
+    },
+    "MIDCPNIFTY": {
+      "spot_rows": 0,
+      "fo_option_rows": 76120
+    }
+  },
+  "pooled_encompassing_cluster_se": {
+    "n_obs": 1233,
+    "har_coef": 0.279069,
+    "har_p_value": 0.28257542,
+    "iv_coef": 0.414657,
+    "iv_p_value": 0.00016755,
+    "r2": 0.097048
+  }
+}

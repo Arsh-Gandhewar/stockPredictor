@@ -185,6 +185,8 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             if isinstance(hv, dict):
                 for m_name in (hv.get("models") or {}).keys():
                     lr.add(str(m_name))
+    elif name.startswith("phase26_panel_pooling"):
+        pass
     else:
         for hv in (data.get("horizons") or {}).values():
             if not isinstance(hv, dict):
