@@ -1,0 +1,23 @@
+# Phase 23 — Pre-registered Option Spread Model Configuration (G1)
+# Committed ALONE before any Phase 23 code or spread estimation run.
+
+schema_version: "spread-model-v1"
+protocol_version: "1.2.1"
+
+snapshot_schedule:
+  timezone: "Asia/Kolkata"
+  snapshot_times_ist: ["09:30", "11:00", "13:00", "15:00"]
+  atm_plus_minus_strikes: 5
+  strike_step_pts: 50.0
+
+eligibility:
+  min_recorded_sessions: 60
+  fallback_slippage_pct_per_side: 0.01
+  fallback_label: "ASSUMED"
+  measured_label: "MEASURED_QUOTES"
+
+buckets:
+  moneyness_pct: [[-1.0, -0.02], [-0.02, -0.005], [-0.005, 0.005], [0.005, 0.02], [0.02, 1.0]]
+  moneyness_labels: ["deep_itm_or_otm_low", "near_low", "atm", "near_high", "deep_itm_or_otm_high"]
+  dte_buckets_days: [[0, 1], [2, 4], [5, 14], [15, 365]]
+  dte_labels: ["0_1d", "2_4d", "5_14d", "15p_d"]
