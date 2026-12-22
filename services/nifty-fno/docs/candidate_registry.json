@@ -2700,6 +2700,66 @@
       "recorded_at_utc": "2026-12-22T13:12:21.848890+00:00",
       "notes": null,
       "first_registered_at_utc": "2026-12-22T13:12:21.848890+00:00"
+    },
+    {
+      "lineage": "asia_intraday_nsei",
+      "horizon": "1d_T2_intraday",
+      "feature_set": "controls_plus_gaps",
+      "learner_family": "logreg_l2",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_intraday_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T13:14:40.088946+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T13:14:40.088946+00:00"
+    },
+    {
+      "lineage": "asia_intraday_nsei",
+      "horizon": "1d_T2_intraday",
+      "feature_set": "controls_plus_gaps",
+      "learner_family": "lgbm_small",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_intraday_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T13:14:40.108949+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T13:14:40.108949+00:00"
+    },
+    {
+      "lineage": "asia_intraday_nsei",
+      "horizon": "1d_T2_intraday",
+      "feature_set": "controls_plus_gaps_plus_asia_intraday",
+      "learner_family": "logreg_l2",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_intraday_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T13:14:40.130944+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T13:14:40.130944+00:00"
+    },
+    {
+      "lineage": "asia_intraday_nsei",
+      "horizon": "1d_T2_intraday",
+      "feature_set": "controls_plus_gaps_plus_asia_intraday",
+      "learner_family": "lgbm_small",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_intraday_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T13:14:40.148943+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T13:14:40.148943+00:00"
     }
   ]
 }

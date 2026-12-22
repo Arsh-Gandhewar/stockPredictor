@@ -247,3 +247,69 @@ def build_asia_feature_frame(
 
     out = pd.DataFrame([base[d] for d in ordered_nse])
     return out, pit_meta
+
+
+def build_asia_intraday_morning_features(
+    nse_trading_days: list[date],
+    intraday_ohlc: Mapping[str, pd.DataFrame],
+    *,
+    decision_time_ist: time = time(9, 0),
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """
+    Phase 25 (G6b): Strictly causal morning-session returns known <= 09:00 IST:
+      - n225: 09:00-11:30 JST (known 08:00 IST)
+      - hsi:  09:30-11:30 HKT (known 09:00 IST)
+      - ks11: 09:00-12:30 KST (known 09:00 IST)
+    """
+    cutoffs_local: dict[str, tuple[str, time, time]] = {
+        "n225": ("Asia/Tokyo", time(9, 0), time(11, 30)),
+        "hsi": ("Asia/Hong_Kong", time(9, 30), time(11, 30)),
+        "ks11": ("Asia/Seoul", time(9, 0), time(12, 30)),
+    }
+    ordered_nse = sorted(set(nse_trading_days))
+    base: dict[date, dict[str, Any]] = {d: {"trade_date": d} for d in ordered_nse}
+    pit_meta: list[dict[str, Any]] = []
+
+    for sym_key, df_raw in intraday_ohlc.items():
+        if sym_key not in cutoffs_local or df_raw is None or df_raw.empty:
+            continue
+        tz_name, op_loc, cut_loc = cutoffs_local[sym_key]
+        tz = ZoneInfo(tz_name)
+        w = df_raw.copy()
+        ev = pd.to_datetime(w["event_time"])
+        ev = ev.dt.tz_localize(tz) if ev.dt.tz is None else ev.dt.tz_convert(tz)
+        w["_ev_loc"] = ev
+        w["_date_loc"] = ev.dt.date
+        w["open"] = pd.to_numeric(w["open"], errors="coerce")
+        w["close"] = pd.to_numeric(w["close"], errors="coerce")
+        w = w.sort_values("_ev_loc").reset_index(drop=True)
+
+        grouped = {d: g for d, g in w.groupby("_date_loc", sort=False)}
+        col = f"{sym_key}_morning_ret"
+        for nd in ordered_nse:
+            dec_dt = datetime.combine(nd, decision_time_ist, tzinfo=IST)
+            g = grouped.get(nd)
+            if g is None or g.empty:
+                base[nd][col] = float("nan")
+                continue
+            morn = g.loc[(g["_ev_loc"].dt.time >= op_loc) & (g["_ev_loc"].dt.time <= cut_loc)]
+            if morn.empty:
+                base[nd][col] = float("nan")
+                continue
+            op_px = float(morn["open"].iloc[0])
+            cl_px = float(morn["close"].iloc[-1])
+            kn_ist = datetime.combine(nd, cut_loc, tzinfo=tz).astimezone(IST)
+            if op_px > 0 and cl_px > 0 and kn_ist <= dec_dt:
+                base[nd][col] = cl_px / op_px - 1.0
+                pit_meta.append(
+                    {
+                        "feature": col,
+                        "nse_trade_date": nd.isoformat(),
+                        "known_at": kn_ist.isoformat(),
+                        "decision_time": dec_dt.isoformat(),
+                    }
+                )
+            else:
+                base[nd][col] = float("nan")
+
+    return pd.DataFrame([base[d] for d in ordered_nse]), pit_meta
