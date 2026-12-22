@@ -750,3 +750,197 @@ def evaluate_vol_series(
         # Preserved disclaimer field for backward compatibility with Phase 10 test
         "vrp_proxy_test": vrp_diag,
     }
+
+
+def evaluate_vol_iv_series(
+    df: pd.DataFrame,
+    *,
+    horizon_label: str,
+    bars_ahead: int,
+    protocol: Optional[EvalProtocol] = None,
+    registry_path: Optional[Path] = None,
+    lineage: str = "vol_nsei",
+    data_manifest_hash: str = "unknown",
+) -> dict[str, Any]:
+    """
+    Phase 18 (F2): Genuine IV-to-volatility evaluation under Protocol v1.2.1.
+    Fits three distinct smearing-corrected OLS candidates on identical expanding walk-forward folds:
+      - `har_rv`:  [log_rv_d, log_rv_w, log_rv_m]
+      - `har_vix`: [log_rv_d, log_rv_w, log_rv_m, log_vix_var_1d]
+      - `har_iv`:  [log_rv_d, log_rv_w, log_rv_m, log_iv_wk_var, log_iv_mo_var,
+                    iv_skew_3pct_monthly_v3, iv_term_slope_v3]
+    Scores every candidate on QLIKE and MSE-log-RV against `har_rv`, `ewma_gk_ratio_scaled`,
+    and `ewma_gk_smeared`, plus runs an HAC encompassing OLS regression of realised variance on [1, HAR, IV].
+    """
+    proto = protocol or load_eval_protocol(version="1.2.1")
+    work = df.sort_values("event_time").reset_index(drop=True).copy()
+    ev_ist = _to_ist_series(work["event_time"])
+    sess_dates = ev_ist.dt.date.to_numpy()
+    bar_var = garman_klass_bar_variance(work)
+    fwd_var = build_forward_realized_var(bar_var, bars_ahead=bars_ahead, session_dates=sess_dates, is_intraday=False)
+    ewma_raw = ewma_gk_variance_forecast(bar_var, decay=0.94, session_dates=sess_dates, is_intraday=False) * bars_ahead
+    ewma_rat = causal_ratio_scaled_variance_forecast(ewma_raw, fwd_var, bars_ahead=bars_ahead, min_obs=20)
+    ewma_sme = causal_smeared_recentred_variance_forecast(ewma_raw, fwd_var, bars_ahead=bars_ahead, min_obs=20)
+
+    work["log_rv_d"] = np.log(bar_var)
+    work["log_rv_w"] = work["log_rv_d"].rolling(5, min_periods=1).mean()
+    work["log_rv_m"] = work["log_rv_d"].rolling(22, min_periods=1).mean()
+    work["fwd_var"] = fwd_var
+    work["log_fwd_var"] = np.log(np.maximum(fwd_var, 1e-10))
+    work["ewma_gk_rat_k"] = ewma_rat
+    work["ewma_gk_sme_k"] = ewma_sme
+    work["log_vix_var_1d"] = np.log(np.maximum(((pd.to_numeric(work["vix_level"], errors="coerce") / 100.0) ** 2) / 252.0, 1e-10))
+    iv_wk = pd.to_numeric(work["iv_atm_weekly_v3"], errors="coerce")
+    iv_mo = pd.to_numeric(work["iv_atm_monthly_v3"], errors="coerce")
+    work["log_iv_wk_var"] = np.log(np.maximum((iv_wk ** 2) / 252.0, 1e-10))
+    work["log_iv_mo_var"] = np.log(np.maximum((iv_mo ** 2) / 252.0, 1e-10))
+    work["iv_mo_var_k"] = np.maximum(((iv_mo ** 2) * (bars_ahead / 252.0)), 1e-10)
+    work["iv_skew_3pct_monthly_v3"] = pd.to_numeric(work["iv_skew_3pct_monthly_v3"], errors="coerce")
+    work["iv_term_slope_v3"] = pd.to_numeric(work["iv_term_slope_v3"], errors="coerce")
+
+    feat_map = {
+        "har_rv": ["log_rv_d", "log_rv_w", "log_rv_m"],
+        "har_vix": ["log_rv_d", "log_rv_w", "log_rv_m", "log_vix_var_1d"],
+        "har_iv": [
+            "log_rv_d",
+            "log_rv_w",
+            "log_rv_m",
+            "log_iv_wk_var",
+            "log_iv_mo_var",
+            "iv_skew_3pct_monthly_v3",
+            "iv_term_slope_v3",
+        ],
+    }
+    needed = sorted({c for cols in feat_map.values() for c in cols} | {"fwd_var", "iv_mo_var_k"})
+    sub = work.iloc[25:].dropna(subset=needed).reset_index(drop=True)
+    purge = max(bars_ahead + proto.min_purge_offset, 2)
+    folds, _ = expanding_walk_forward_folds(
+        len(sub),
+        bars_ahead=bars_ahead,
+        n_folds=proto.min_folds,
+        purge_gap=purge,
+        embargo=proto.min_embargo_bars,
+        val_frac_of_dev_fold=proto.val_frac_of_dev_fold,
+        holdout_frac=proto.holdout_frac,
+        min_train_rows=30,
+        min_val_rows=15,
+        min_test_rows=10,
+    )
+
+    if registry_path is not None:
+        for c_name in ("har_vix", "har_iv"):
+            for loss_name in ("qlike", "mse_log_rv"):
+                register_candidate_evaluation(
+                    registry_path,
+                    lineage=lineage,
+                    horizon=horizon_label,
+                    feature_set=f"{c_name}_v3",
+                    learner_family=c_name,
+                    target=f"realized_var_{loss_name}",
+                    protocol_version=proto.protocol_version,
+                    data_manifest_hash=data_manifest_hash,
+                    status="PRIMARY",
+                )
+        n_cand = max(1, count_lineage_candidates(registry_path, lineage))
+    else:
+        n_cand = 6
+
+    oof_y: list[np.ndarray] = []
+    oof_rat: list[np.ndarray] = []
+    oof_sme: list[np.ndarray] = []
+    oof_iv_var: list[np.ndarray] = []
+    oof_preds: dict[str, list[np.ndarray]] = {k: [] for k in feat_map}
+    fold_slices: list[slice] = []
+    cursor = 0
+
+    for f in folds:
+        trva = pd.concat([sub.iloc[f.train_idx], sub.iloc[f.val_idx]], ignore_index=True)
+        te = sub.iloc[f.test_idx]
+        verify_temporal_order(sub.iloc[f.train_idx]["event_time"], sub.iloc[f.val_idx]["event_time"], te["event_time"])
+        y_trva_log = trva["log_fwd_var"].to_numpy(dtype=float)
+
+        for c_name, cols in feat_map.items():
+            X_tr = sm.add_constant(trva[cols].to_numpy(dtype=float), has_constant="add")
+            X_te = sm.add_constant(te[cols].to_numpy(dtype=float), has_constant="add")
+            ols = sm.OLS(y_trva_log, X_tr).fit()
+            resid = y_trva_log - ols.predict(X_tr)
+            smear = math.exp(0.5 * float(np.var(resid, ddof=1)))
+            oof_preds[c_name].append(np.exp(np.clip(ols.predict(X_te), -20.0, 2.0)) * smear)
+
+        oof_y.append(te["fwd_var"].to_numpy(dtype=float))
+        oof_rat.append(np.maximum(te["ewma_gk_rat_k"].to_numpy(dtype=float), 1e-10))
+        oof_sme.append(np.maximum(te["ewma_gk_sme_k"].to_numpy(dtype=float), 1e-10))
+        oof_iv_var.append(np.maximum(te["iv_mo_var_k"].to_numpy(dtype=float), 1e-10))
+        fold_slices.append(slice(cursor, cursor + len(te)))
+        cursor += len(te)
+
+    y_all = np.concatenate(oof_y)
+    rat_all = np.concatenate(oof_rat)
+    sme_all = np.concatenate(oof_sme)
+    iv_var_all = np.concatenate(oof_iv_var)
+    har_all = np.concatenate(oof_preds["har_rv"])
+    n_oos = int(len(y_all))
+    n_eff = int(max(1, round(n_oos / max(1, bars_ahead))))
+
+    prim_baselines = ("har_rv", "ewma_gk_ratio_scaled", "ewma_gk_smeared")
+    baselines_map = (
+        ("har_rv", har_all),
+        ("ewma_gk_ratio_scaled", rat_all),
+        ("ewma_gk_smeared", sme_all),
+    )
+
+    out_models: dict[str, Any] = {}
+    overall_verdicts: dict[str, VolVerdict] = {}
+    for c_name in ("har_rv", "har_vix", "har_iv"):
+        p_all = np.concatenate(oof_preds[c_name])
+        res_c: dict[str, Any] = {}
+        for loss_name, loss_fn in (("qlike", qlike_loss), ("mse_log_rv", mse_log_rv)):
+            lm = loss_fn(y_all, p_all)
+            for b_name, b_vec in baselines_map:
+                lb = loss_fn(y_all, b_vec)
+                f_skills = [1.0 - float(np.mean(lm[sl])) / max(float(np.mean(lb[sl])), 1e-12) for sl in fold_slices]
+                res_c[f"{loss_name}_vs_{b_name}"] = evaluate_vol_loss_skill(
+                    loss_model=lm,
+                    loss_baseline=lb,
+                    bars_ahead=bars_ahead,
+                    fold_skills=f_skills,
+                    protocol=proto,
+                    n_candidates_tried=n_cand,
+                    median_bars_per_session=1,
+                )
+        if n_oos < proto.min_pooled_oos_samples or n_eff < proto.min_effective_oos_samples:
+            ov: VolVerdict = "INSUFFICIENT_SAMPLES"
+        elif all(res_c[f"qlike_vs_{bn}"]["verdict"] == "VERIFIED_VOL_SKILL" for bn in prim_baselines):
+            ov = "VERIFIED_VOL_SKILL"
+        else:
+            ov = "NO_VOL_SKILL"
+        overall_verdicts[c_name] = ov
+        out_models[c_name] = res_c
+
+    # HAC encompassing OLS: y_all = a + b1 * har_all + b2 * iv_var_all + u
+    max_lags = max(max(0, int(bars_ahead) - 1), int(math.floor(4.0 * ((max(n_oos, 1) / 100.0) ** (2.0 / 9.0)))))
+    max_lags = min(max_lags, max(1, n_oos - 3))
+    X_enc = sm.add_constant(np.column_stack([har_all, iv_var_all]), has_constant="add")
+    res_enc = sm.OLS(y_all, X_enc).fit(cov_type="HAC", cov_kwds={"maxlags": max_lags})
+
+    return {
+        "horizon": horizon_label,
+        "bars_ahead": bars_ahead,
+        "n_oos": n_oos,
+        "n_eff": n_eff,
+        "n_candidates_tried": n_cand,
+        "primary_baselines": list(prim_baselines),
+        "models": out_models,
+        "overall_qlike_verdicts": overall_verdicts,
+        "encompassing_har_and_iv_hac": {
+            "hac_maxlags": int(max_lags),
+            "intercept": round(float(res_enc.params[0]), 8),
+            "har_coef": round(float(res_enc.params[1]), 6),
+            "har_hac_se": round(float(res_enc.bse[1]), 6),
+            "har_p_value": round(float(res_enc.pvalues[1]), 8),
+            "iv_coef": round(float(res_enc.params[2]), 6),
+            "iv_hac_se": round(float(res_enc.bse[2]), 6),
+            "iv_p_value": round(float(res_enc.pvalues[2]), 8),
+            "r2": round(float(res_enc.rsquared), 6),
+        },
+    }

@@ -76,6 +76,7 @@ def build_report_markdown() -> str:
     cov = _load_json(docs / "nse_archive_coverage_report.json")
     vol17 = _load_json(docs / "phase17_vol_edge_report_v1_2_1.json")
     vol13 = _load_json(docs / "phase13_vol_edge_report.json")
+    fno18 = _load_json(docs / "phase18_fno_v3_and_iv_vol_report.json")
     opt16 = _load_json(docs / "phase16_option_replay_report.json")
     fo_man = _load_json(docs / "manifests" / "nse_fo_bhavcopy.json")
 
@@ -298,8 +299,50 @@ def build_report_markdown() -> str:
             f"> **INVALID (F2):** Phase 14's `vol_iv_evaluation` inside `docs/phase14_real_fno_eval.json` is **not** a valid IV-to-volatility test: "
             f"it reports identical `1d har_rv` QLIKE skill to Phase 13 (`{p14_har.get('skill')}` vs `{p13_har.get('skill')}`), "
             f"contains no IV-augmented HAR candidate (`har_iv` / `har_vix`), and relied on near-month future forwards for weekly expiries. "
-            f"Proper per-expiry parity-forward IV testing is scheduled for **Phase 18**."
+            f"Superseded by Phase 18 (`docs/phase18_fno_v3_and_iv_vol_report.json`)."
         )
+        lines.append("")
+
+    # Section 5d: Phase 18 Parity-Forward IV & IV-to-Volatility Test
+    if fno18:
+        lines.append(f"### 5d. Phase 18 Per-Expiry Parity-Forward (`v3`) & IV-to-Volatility Evaluation (`docs/phase18_fno_v3_and_iv_vol_report.json`)")
+        lines.append("")
+        lines.append(
+            f"- Protocol `{fno18.get('protocol_version')}` | `verified_skill_any={fno18.get('verified_skill_any')}` | "
+            f"`verified_vol_iv_skill_any={fno18.get('verified_vol_iv_skill_any')}` | `signal_wiring: NONE`"
+        )
+        lines.append(
+            f"- PCP forward recovery: weekly=`{fno18.get('fwd_source_weekly_counts')}`, monthly=`{fno18.get('fwd_source_monthly_counts')}`."
+        )
+        lines.append("")
+        lines.append("| Horizon | Feature Set (`v3`) | `logreg_l2` BSS (`MDE_80%` / Verdict) | `lgbm_small` BSS (`MDE_80%` / Verdict) |")
+        lines.append("| :--- | :--- | :--- | :--- |")
+        for h in ("1d", "3d", "7d"):
+            hv = (fno18.get("horizons") or {}).get(h, {})
+            for fs_name in ("price_plus_fno_v3", "price_plus_fno_iv_v3"):
+                fv = hv.get(fs_name) or {}
+                if "learners" not in fv:
+                    continue
+                lr = fv["learners"].get("logreg_l2", {})
+                lg = fv["learners"].get("lgbm_small", {})
+                lines.append(
+                    f"| **`{h}`** | `{fs_name}` | `{_fmt(lr.get('bss'))}` (`{lr.get('mde_bss_80pct')}` / **`{lr.get('skill_verdict')}`**) | "
+                    f"`{_fmt(lg.get('bss'))}` (`{lg.get('mde_bss_80pct')}` / **`{lg.get('skill_verdict')}`**) |"
+                )
+        lines.append("")
+        lines.append("| Vol Horizon (`n`/`n_eff`) | Candidate | `QLIKE` vs `har_rv` | `QLIKE` vs `ratio_scaled` | `QLIKE` vs `smeared` | Overall | Enc. `IV` coef (`p`) |")
+        lines.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+        for h, hv in (fno18.get("vol_iv_evaluation") or {}).items():
+            enc = hv.get("encompassing_har_and_iv_hac") or {}
+            for c in ("har_vix", "har_iv"):
+                mv = (hv.get("models") or {}).get(c) or {}
+                lines.append(
+                    f"| **`{h}`** (`{hv.get('n_oos')}`/`{hv.get('n_eff')}`) | `{c}` | "
+                    f"`{_fmt((mv.get('qlike_vs_har_rv') or {}).get('skill'), 4)}` (`{(mv.get('qlike_vs_har_rv') or {}).get('verdict')}`) | "
+                    f"`{_fmt((mv.get('qlike_vs_ewma_gk_ratio_scaled') or {}).get('skill'), 4)}` | "
+                    f"`{_fmt((mv.get('qlike_vs_ewma_gk_smeared') or {}).get('skill'), 4)}` | "
+                    f"**`{(hv.get('overall_qlike_verdicts') or {}).get(c)}`** | `{enc.get('iv_coef')}` (`p={enc.get('iv_p_value')}`) |"
+                )
         lines.append("")
 
     # Section 6: Phase 16 Option Replay

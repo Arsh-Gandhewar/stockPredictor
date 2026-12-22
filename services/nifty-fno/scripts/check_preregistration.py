@@ -148,6 +148,26 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
         for hv in (data.get("horizons") or {}).values():
             for fs_name in (hv.get("ablation") or {}).keys():
                 fs.add(str(fs_name))
+    elif name.startswith("phase18_fno_v3"):
+        for hv in (data.get("horizons") or {}).values():
+            if not isinstance(hv, dict):
+                continue
+            for k, v in hv.items():
+                if isinstance(v, dict) and "learners" in v:
+                    fs.add(str(k))
+                    for l_name in (v.get("learners") or {}).keys():
+                        lr.add(str(l_name))
+        for hv in (data.get("vol_iv_evaluation") or {}).values():
+            if not isinstance(hv, dict):
+                continue
+            for m_name, m_val in (hv.get("models") or {}).items():
+                lr.add(str(m_name))
+                if isinstance(m_val, dict):
+                    for metric_key in m_val.keys():
+                        if "_vs_" in metric_key:
+                            l_part, b_part = metric_key.split("_vs_", 1)
+                            lo.add(l_part)
+                            bl.add(b_part)
     elif name.startswith("phase16_option_replay"):
         for s_name, s_val in (data.get("baselines") or {}).items():
             if isinstance(s_val, dict) and s_val.get("structure"):

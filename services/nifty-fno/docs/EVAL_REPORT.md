@@ -5,7 +5,7 @@
 **Branch:** `fix/fno-eval-integrity`  
 **Active Evaluation Protocol Version:** `1.2.1` (`services/nifty-fno/config/eval_protocol_v1.2.1.yaml`)  
 **Actionable BSS Threshold:** `0.02` (`verdict_ci_rule`: `all_blocks_below_actionable`)  
-**Registry Lineages & Bonferroni Alphas:** `intraday_nsei` n=24 (alpha=0.002083, n_boot=9,600), `daily_nsei` n=90 (alpha=0.000556, n_boot=36,000), `vol_nsei` n=32 (alpha=0.001563, n_boot=12,800)  
+**Registry Lineages & Bonferroni Alphas:** `intraday_nsei` n=24 (alpha=0.002083, n_boot=9,600), `daily_nsei` n=102 (alpha=0.000490, n_boot=40,800), `vol_nsei` n=44 (alpha=0.001136, n_boot=17,600)  
 **Key Conclusion:** **Zero directional horizons demonstrate statistically verified skill.** All production signal paths fail closed to **`NO_TRADE`**. Zero artifacts have been exported to `apps/web`.
 
 ---
@@ -124,7 +124,30 @@ Pre-registered in `config/daily_fno_feature_sets.yaml` (Protocol `1.2.0`, `n_can
 
 ### 5c. Phase 14 `vol_iv_evaluation` Audit Status — **INVALID (F2)**
 
-> **INVALID (F2):** Phase 14's `vol_iv_evaluation` inside `docs/phase14_real_fno_eval.json` is **not** a valid IV-to-volatility test: it reports identical `1d har_rv` QLIKE skill to Phase 13 (`0.266007` vs `0.266007`), contains no IV-augmented HAR candidate (`har_iv` / `har_vix`), and relied on near-month future forwards for weekly expiries. Proper per-expiry parity-forward IV testing is scheduled for **Phase 18**.
+> **INVALID (F2):** Phase 14's `vol_iv_evaluation` inside `docs/phase14_real_fno_eval.json` is **not** a valid IV-to-volatility test: it reports identical `1d har_rv` QLIKE skill to Phase 13 (`0.266007` vs `0.266007`), contains no IV-augmented HAR candidate (`har_iv` / `har_vix`), and relied on near-month future forwards for weekly expiries. Superseded by Phase 18 (`docs/phase18_fno_v3_and_iv_vol_report.json`).
+
+### 5d. Phase 18 Per-Expiry Parity-Forward (`v3`) & IV-to-Volatility Evaluation (`docs/phase18_fno_v3_and_iv_vol_report.json`)
+
+- Protocol `1.2.1` | `verified_skill_any=False` | `verified_vol_iv_skill_any=False` | `signal_wiring: NONE`
+- PCP forward recovery: weekly=`{'pcp': 1235}`, monthly=`{'pcp': 1234, 'rejected_parity_residual': 1}`.
+
+| Horizon | Feature Set (`v3`) | `logreg_l2` BSS (`MDE_80%` / Verdict) | `lgbm_small` BSS (`MDE_80%` / Verdict) |
+| :--- | :--- | :--- | :--- |
+| **`1d`** | `price_plus_fno_v3` | `+0.00329` (`0.029689` / **`INCONCLUSIVE`**) | `+0.00666` (`0.020123` / **`INCONCLUSIVE`**) |
+| **`1d`** | `price_plus_fno_iv_v3` | `+0.01201` (`0.028456` / **`INCONCLUSIVE`**) | `+0.00690` (`0.017688` / **`INCONCLUSIVE`**) |
+| **`3d`** | `price_plus_fno_v3` | `-0.00755` (`0.023674` / **`NO_SKILL`**) | `-0.00884` (`0.018478` / **`NO_SKILL`**) |
+| **`3d`** | `price_plus_fno_iv_v3` | `-0.00539` (`0.021663` / **`NO_SKILL`**) | `-0.00242` (`0.0158` / **`NO_SKILL`**) |
+| **`7d`** | `price_plus_fno_v3` | `+0.01183` (`0.042944` / **`INSUFFICIENT_SAMPLES`**) | `+0.00148` (`0.023839` / **`INSUFFICIENT_SAMPLES`**) |
+| **`7d`** | `price_plus_fno_iv_v3` | `+0.00690` (`0.031498` / **`INSUFFICIENT_SAMPLES`**) | `+0.00080` (`0.019991` / **`INSUFFICIENT_SAMPLES`**) |
+
+| Vol Horizon (`n`/`n_eff`) | Candidate | `QLIKE` vs `har_rv` | `QLIKE` vs `ratio_scaled` | `QLIKE` vs `smeared` | Overall | Enc. `IV` coef (`p`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`1d`** (`966`/`966`) | `har_vix` | `-0.0885` (`NO_VOL_SKILL`) | `-0.0375` | `-0.0425` | **`NO_VOL_SKILL`** | `0.508775` (`p=0.01313532`) |
+| **`1d`** (`966`/`966`) | `har_iv` | `+0.0882` (`NO_VOL_SKILL`) | `+0.1310` | `+0.1267` | **`NO_VOL_SKILL`** | `0.508775` (`p=0.01313532`) |
+| **`3d`** (`961`/`320`) | `har_vix` | `+0.0037` (`NO_VOL_SKILL`) | `+0.0642` | `+0.0555` | **`NO_VOL_SKILL`** | `0.5941` (`p=0.04795254`) |
+| **`3d`** (`961`/`320`) | `har_iv` | `+0.1691` (`NO_VOL_SKILL`) | `+0.2195` | `+0.2122` | **`NO_VOL_SKILL`** | `0.5941` (`p=0.04795254`) |
+| **`5d`** (`956`/`191`) | `har_vix` | `+0.1019` (`INSUFFICIENT_SAMPLES`) | `+0.1243` | `+0.1153` | **`INSUFFICIENT_SAMPLES`** | `0.515318` (`p=0.03469186`) |
+| **`5d`** (`956`/`191`) | `har_iv` | `+0.1505` (`INSUFFICIENT_SAMPLES`) | `+0.1718` | `+0.1632` | **`INSUFFICIENT_SAMPLES`** | `0.515318` (`p=0.03469186`) |
 
 ## 6. Cost-Aware Daily Option Replay (`HISTORICAL_OPTION_REPLAY`, EOD Prices Only — No Bid/Ask)
 
