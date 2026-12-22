@@ -651,12 +651,12 @@ def test_e_strict_resolution_and_daily_trading_calendar_and_triggers(tmp_path: P
     with pytest.raises(sqlite3.IntegrityError):
         with sqlite3.connect(str(db_path)) as conn:
             conn.execute(
-                "INSERT INTO prediction_outcomes VALUES ('p-fut', 'SKIPPED_AMBIGUOUS', 0.01, 1, 25000.0, NULL, NULL, NULL, '2026-12-20T00:00:00+00:00', 1, 'bad')"
+                "INSERT INTO prediction_outcomes VALUES ('p-fut', 'SKIPPED_AMBIGUOUS', 0.01, 1, 25000.0, NULL, NULL, NULL, '2026-12-20T00:00:00+00:00', 999, 1, 'bad')"
             )
     with pytest.raises(sqlite3.IntegrityError):
         with sqlite3.connect(str(db_path)) as conn:
             conn.execute(
-                "INSERT INTO prediction_outcomes VALUES ('p-fut', 'RESOLVED', NULL, 2, 25000.0, NULL, NULL, NULL, '2026-12-20T00:00:00+00:00', 1, 'bad')"
+                "INSERT INTO prediction_outcomes VALUES ('p-fut', 'RESOLVED', NULL, 2, 25000.0, NULL, NULL, NULL, '2026-12-20T00:00:00+00:00', 999, 1, 'bad')"
             )
 
 
