@@ -1,0 +1,55 @@
+# Phase 25 — Pre-registered Asia Intraday Morning-Return Lead Study (G6b)
+# Committed ALONE before any Phase 25 code or evaluation run.
+
+schema_version: "asia-intraday-v1"
+protocol_version: "1.2.1"
+lineage: "asia_intraday_nsei"
+signal_wiring: "NONE"
+
+decision_cutoff_ist: "09:00"
+gift_nifty_status: "NO_FREE_HISTORICAL_SOURCE_SKIPPED"
+
+intraday_morning_sessions:
+  n225:
+    ticker: "^N225"
+    timezone: "Asia/Tokyo"
+    morning_open: "09:00"
+    morning_cutoff: "11:30"  # known 08:00 IST
+  hsi:
+    ticker: "^HSI"
+    timezone: "Asia/Hong_Kong"
+    morning_open: "09:30"
+    morning_cutoff: "11:30"  # known 09:00 IST
+  ks11:
+    ticker: "^KS11"
+    timezone: "Asia/Seoul"
+    morning_open: "09:00"
+    morning_cutoff: "12:30"  # known 09:00 IST
+
+controls_plus_gaps_feature_set:
+  - "ret_1"
+  - "vix_pctile_252d"
+  - "sp500_overnight_ret"
+  - "n225_open_gap"
+  - "hsi_open_gap"
+  - "ks11_open_gap"
+
+asia_intraday_feature_set:
+  - "n225_morning_ret"
+  - "hsi_morning_ret"
+  - "ks11_morning_ret"
+
+feature_sets:
+  controls_plus_gaps: {}
+  controls_plus_gaps_plus_asia_intraday: {}
+
+learners:
+  logreg_l2: {}
+  lgbm_small: {}
+
+conditional_tests:
+  abs_gap_terciles: 3
+  agreement_rule: "sign(nifty_gap) == sign(n225_morning_ret)"
+
+placebo_shifts: [-5, -1, 1, 5]
+leak_canary_feature: "n225_afternoon_ret_LEAK_CANARY"
