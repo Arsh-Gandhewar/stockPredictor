@@ -1,0 +1,97 @@
+# Pre-registered Daily F&O & Per-Expiry Put-Call-Parity IV Feature Sets (Phase 18 — F2)
+# Committed ALONE BEFORE any Phase 18 code or evaluation run.
+schema_version: "daily-fno-features-v3"
+protocol_version: "1.2.1"
+lineage: "daily_nsei"
+vol_lineage: "vol_nsei"
+
+amendment_rationale: >-
+  Audit finding F2: `daily_fno_features_v2.py` used the near-month futures price as the forward
+  for every option expiry including weeklies (introducing +2.29 vol pts spurious skew and +28 bps
+  ATM IV error on a flat 14% chain with a 72-pt carry gap). v3 derives per-expiry forwards from
+  put-call parity across traded strike pairs (`K* + exp(rT) * (C - P)`, averaged over +-2 strikes)
+  with a documented cost-of-carry fallback and strict parity-residual/deep-OTM NaN guards.
+
+parameters:
+  risk_free_rate_annual: 0.065  # 91-day T-bill proxy
+  dividend_yield_annual: 0.012  # Documented NIFTY 50 trailing dividend-yield proxy for fallback only
+  min_option_tick_inr: 0.05
+  min_pair_contracts_traded: 1
+  min_iv_option_price_inr: 0.50  # Tick-rounding guard against deep-OTM noise
+  parity_strikes_each_side: 2  # Average implied forward over K* +- 2 adjacent traded strikes
+  parity_residual_tol_pct: 0.005  # Max allowed dispersion/residual (0.50% of spot) across parity strikes; else NaN
+  strike_step_pts: 50.0
+  max_pain_strike_window_pct: 0.10
+  atm_pcr_strikes_each_side: 5
+  skew_otm_moneyness_pct: 0.03
+  expiry_day_rule: "strictly_next_expiry_gt_trade_date"
+  min_feature_coverage_frac: 0.90
+
+feature_sets:
+  price_plus_fno_v3:
+    role: "PRIMARY"
+    columns:
+      - ret_1
+      - ret_3
+      - ret_5
+      - ema_gap_20
+      - rsi_14_z
+      - atr_pct
+      - vix_pctile_252d
+      - vix_chg_5d
+      - is_expiry_day
+      - event_within_48h
+      - sp500_overnight_ret
+      - usdinr_ret_1d
+      - brent_ret_1d
+      - fut_basis_pct
+      - fut_ret_same_contract_pct
+      - fut_oi_chg_pct_v2
+      - fut_buildup_code_v2
+      - fut_roll_flag
+      - fut_calendar_spread_pct
+      - pcr_oi_weekly
+      - pcr_vol_weekly
+      - pcr_oi_monthly
+      - pcr_oi_atm_win_weekly
+      - max_pain_dist_pct_weekly
+      - max_pain_dist_pct_monthly
+      - fii_idx_fut_ls_ratio
+  price_plus_fno_iv_v3:
+    role: "PRIMARY"
+    columns:
+      - ret_1
+      - ret_3
+      - ret_5
+      - ema_gap_20
+      - rsi_14_z
+      - atr_pct
+      - vix_pctile_252d
+      - vix_chg_5d
+      - is_expiry_day
+      - event_within_48h
+      - sp500_overnight_ret
+      - usdinr_ret_1d
+      - brent_ret_1d
+      - fut_basis_pct
+      - fut_ret_same_contract_pct
+      - fut_oi_chg_pct_v2
+      - fut_buildup_code_v2
+      - fut_roll_flag
+      - fut_calendar_spread_pct
+      - pcr_oi_weekly
+      - pcr_vol_weekly
+      - pcr_oi_monthly
+      - pcr_oi_atm_win_weekly
+      - max_pain_dist_pct_weekly
+      - max_pain_dist_pct_monthly
+      - fii_idx_fut_ls_ratio
+      - iv_atm_weekly_v3
+      - iv_atm_monthly_v3
+      - iv_skew_3pct_weekly_v3
+      - iv_skew_3pct_monthly_v3
+      - iv_term_slope_v3
+      - iv_minus_gk_rv_20d_v3
+
+horizons: ["1d", "3d", "7d"]
+learners: ["logreg_l2", "lgbm_small"]

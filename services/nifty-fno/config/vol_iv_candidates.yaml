@@ -1,0 +1,57 @@
+# Pre-registered IV-to-Volatility Evaluation Candidates (Phase 18 — F2)
+# Committed ALONE BEFORE any Phase 18 code or evaluation run.
+schema_version: "vol-iv-candidates-v1"
+protocol_version: "1.2.1"
+lineage: "vol_nsei"
+estimator: "garman_klass"
+smearing_correction: "exp(0.5 * var(train_residuals, ddof=1))"
+
+amendment_rationale: >-
+  Audit finding F2: Phase 14's `vol_iv_evaluation` duplicated Phase 13 (1d HAR QLIKE 0.266007)
+  with no IV-augmented HAR candidate. This config pre-registers distinct `har_vix` and `har_iv`
+  models (using per-expiry put-call-parity IV/skew/term-slope v3 features) scored strictly on
+  QLIKE against `har_rv` AND the v1.2.1 level-consistent baselines, plus an HAC encompassing
+  regression of realised forward variance on [1, HAR, IV].
+
+candidates:
+  har_rv:
+    role: "BENCHMARK"
+    features: ["log_rv_d", "log_rv_w", "log_rv_m"]
+    bias_corrected: true
+  har_vix:
+    role: "PRIMARY"
+    features: ["log_rv_d", "log_rv_w", "log_rv_m", "log_vix_var_1d"]
+    bias_corrected: true
+  har_iv:
+    role: "PRIMARY"
+    features: ["log_rv_d", "log_rv_w", "log_rv_m", "log_iv_wk_var", "log_iv_mo_var", "iv_skew_3pct_monthly_v3", "iv_term_slope_v3"]
+    bias_corrected: true
+
+baselines:
+  har_rv:
+    role: "PRIMARY"
+  ewma_gk_ratio_scaled:
+    role: "PRIMARY"
+  ewma_gk_smeared:
+    role: "PRIMARY"
+
+losses:
+  qlike:
+    role: "PRIMARY"
+  mse_log_rv:
+    role: "SECONDARY"
+
+verdict_rule:
+  primary_loss: "qlike"
+  primary_baselines: ["har_rv", "ewma_gk_ratio_scaled", "ewma_gk_smeared"]
+  require_all_primary_baselines: true
+  require_all_block_multipliers: [1, 2, 4]
+  require_majority_positive_folds: true
+  min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300
+  verdict_labels: ["VERIFIED_VOL_SKILL", "NO_VOL_SKILL", "INSUFFICIENT_SAMPLES"]
+
+horizons:
+  "1d": {bars_ahead: 1}
+  "3d": {bars_ahead: 3}
+  "5d": {bars_ahead: 5}
