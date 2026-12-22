@@ -1,0 +1,117 @@
+# Pre-registered Volatility Candidates, Baselines, Filtering & Verdict Rule (Phase 22 — G2, G4a)
+# Committed ALONE BEFORE any Phase 22 code or volatility re-evaluation run.
+# Supersedes vol_candidates_v2.yaml (preserved intact for Phase 17 archive reproduction).
+
+schema_version: "vol-candidates-v3"
+protocol_version: "1.2.1"
+lineage: "vol_nsei"
+estimator: "garman_klass"
+ewma_decay: 0.94
+intraday_reset_per_session: true
+smearing_correction: "exp(0.5 * var(train_residuals, ddof=1))"
+symmetric_calibration: "causal_ratio_scaled"
+min_obs_recentre: 20
+scale_clip_bounds: [0.05, 20.0]
+
+amendment_rationale: >-
+  Audit findings G2 and G4a (Round 5, Phase 22):
+  (G2) Phase 17 GARCH(1,1) and EGARCH(1,1) held a single scalar variance forecast constant across
+  each entire test block (`np.full(len(te), g_var)`), yielding QLIKE skill -0.65 to -2.3 and
+  consuming 8 of 32-36 registry slots with an invalid implementation. `vol-candidates-v3` replaces
+  constant broadcasts with causal conditional-variance filtering using fixed fold parameters updated
+  step-by-step with each realized return <= t, and applies identical causal `y/f` ratio-scaling
+  to ALL candidates and baselines so level bias cannot confound variance-dynamics comparisons.
+  (G4a) Adds `mde_skill_80pct` (CI half-width + z_0.80 * boot_se) and an `INCONCLUSIVE` verdict
+  mirroring the directional rule: `NO_VOL_SKILL` requires max(CI high across b/2b/4b) < actionable_skill.
+
+garch_filtering:
+  method: "fixed_fold_params_causal_filter"
+  mean: "Constant"
+  p: 1
+  q: 1
+  rescale: false
+  multi_step_rule: "analytic_k_step_from_filtered_sigma2_t"
+  uses_returns_le_t_only: true
+  legacy_constant_forecast_status: "invalid implementation (constant forecast)"
+
+candidates:
+  har_rv:
+    role: "PRIMARY"
+    bias_corrected: true
+    symmetric_ratio_scaled: true
+    features: ["log_rv_d", "log_rv_w", "log_rv_m"]
+  ridge_log_rv:
+    role: "PRIMARY"
+    bias_corrected: true
+    symmetric_ratio_scaled: true
+    alpha_grid: [0.1, 1.0, 10.0, 100.0]
+  garch_11:
+    role: "SECONDARY"
+    bias_corrected: false
+    symmetric_ratio_scaled: true
+    filtering: "fixed_fold_params_causal_filter"
+  egarch_11:
+    role: "SECONDARY"
+    bias_corrected: false
+    symmetric_ratio_scaled: true
+    filtering: "fixed_fold_params_causal_filter"
+  har_rv_uncorrected:
+    role: "DIAGNOSTIC"
+    bias_corrected: false
+    symmetric_ratio_scaled: false
+  ridge_log_rv_uncorrected:
+    role: "DIAGNOSTIC"
+    bias_corrected: false
+    symmetric_ratio_scaled: false
+
+baselines:
+  ewma_gk_ratio_scaled:
+    role: "PRIMARY"
+    applies_to: ["daily", "intraday"]
+    note: "EWMA(0.94) of GK bar variance (k-scaled) multiplied by causal expanding mean(y/f) over s <= t-k."
+  ewma_gk_smeared:
+    role: "PRIMARY"
+    applies_to: ["daily", "intraday"]
+    note: "EWMA(0.94) of GK bar variance (k-scaled) multiplied by causal exp(mean(log(y/f)) + 0.5*var(log(y/f))) over s <= t-k."
+  seasonal_ewma_gk:
+    role: "PRIMARY"
+    applies_to: ["intraday"]
+    note: "Train-fold normalized IST (hour, minute) GK variance profile P(tod) x EWMA(0.94) of deseasonalized variance, ratio-scaled causally."
+  ewma_gk_recentred:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily", "intraday"]
+    note: "Legacy Phase 13 log-only baseline retained solely for before/after diagnostic comparison."
+  ewma_gk_094:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily", "intraday"]
+    note: "Unscaled same-estimator EWMA(0.94) of GK bar variance (k-scaled)."
+  persistence:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily", "intraday"]
+    note: "bar_var * k; informational only and NEVER sufficient for VERIFIED_VOL_SKILL."
+
+losses:
+  qlike:
+    role: "PRIMARY"
+  mse_log_rv:
+    role: "SECONDARY"
+
+verdict_rule:
+  primary_loss: "qlike"
+  primary_baselines_daily: ["ewma_gk_ratio_scaled", "ewma_gk_smeared"]
+  primary_baselines_intraday: ["ewma_gk_ratio_scaled", "ewma_gk_smeared", "seasonal_ewma_gk"]
+  require_all_primary_baselines: true
+  require_all_block_multipliers: [1, 2, 4]
+  require_majority_positive_folds: true
+  min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300
+  actionable_skill: 0.05  # >= 5% QLIKE reduction vs level-consistent baselines; meaningful post-cost variance-forecasting bar
+  mde_power_z: 0.841621  # norm.ppf(0.80): MDE_80 = CI_half_width + z_0.80 * boot_se
+  verdict_ci_rule: "all_blocks_below_actionable"  # NO_VOL_SKILL only if max(ci_high across b/2b/4b) < actionable_skill; else INCONCLUSIVE
+  verdict_labels: ["VERIFIED_VOL_SKILL", "NO_VOL_SKILL", "INCONCLUSIVE", "INSUFFICIENT_SAMPLES"]
+
+horizons:
+  "1d": {bars_ahead: 1, is_intraday: false}
+  "3d": {bars_ahead: 3, is_intraday: false}
+  "5d": {bars_ahead: 5, is_intraday: false}
+  "60m": {bars_ahead: 1, is_intraday: true}

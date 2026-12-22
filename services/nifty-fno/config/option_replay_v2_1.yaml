@@ -1,0 +1,103 @@
+# Phase 22 — Pre-registered Cost-Aware Daily Option Replay v2.1 Configuration (G3, G5)
+# Committed ALONE before any Phase 22 code or replay execution.
+# Supersedes option_replay_v2.yaml (preserved intact for Phase 19 archive reproduction).
+
+schema_version: "option-replay-v2.1"
+protocol_version: "1.2.1"
+mode: "HISTORICAL_OPTION_REPLAY"
+data_disclosure: >-
+  End-of-day NIFTY OPTIDX bhavcopy prices only (entry at next-day OPEN after T-1 08:45 IST decision,
+  exit at CLOSE k trading days later or intrinsic expiry payoff from official settlement index S_T).
+  No intraday bid/ask quotes exist; slippage_grid_pct_per_side evaluates friction sensitivity honestly.
+
+amendment_rationale: >-
+  Audit findings G3 and G5 (Round 5, Phase 22):
+  (G3) Fixed 1-lot sizing kept trading after account equity dropped below zero (ending equity
+  -452,888 INR on 500,000 INR; DD 125%-331%). Adds `sizing_mode` (`fixed_lot_unconstrained` |
+  `fixed_fractional_ruin_aware`). Ruin-aware halts trading when equity cannot fund the next entry
+  premium, caps drawdown at 100%, and reports `ruin_at_trade` and `min_equity_inr`. Unconstrained
+  drawdowns > 100% are explicitly labeled `"account wiped out"`.
+  (G5) Reports break-even slippage on BOTH bases: `break_even_slippage_inr_weighted_pct_per_side`
+  (Sum(gross - statutory) / Sum(slippage_base)) and `break_even_slippage_equal_weighted_pct_per_side`
+  (mean((gross - statutory) / entry_notional) / mean(slippage_base / entry_notional)), labeling
+  negative values `"NOT_ACHIEVABLE"`.
+
+contract_selection:
+  symbol: "NIFTY"
+  instrument_type: "OPTIDX"
+  min_entry_dte_calendar_days: 3
+  strike_step_pts: 50.0
+  atm_reference: "signal_day_spot_close"
+  pre_decision_min_signal_day_oi: 1
+  require_next_open_gt: 0.05
+  missing_exit_quote_rule: "last_known_settle_flagged"
+  lots: 1
+
+sizing:
+  starting_capital_inr: 500000.0
+  max_concurrent_positions: 5
+  fixed_lots_per_trade: 1
+  sizing_mode: "fixed_fractional_ruin_aware"
+  allowed_sizing_modes: ["fixed_lot_unconstrained", "fixed_fractional_ruin_aware"]
+  ruin_label: "account wiped out"
+  max_drawdown_cap_ruin_aware_pct: 100.0
+
+costs:
+  charges_schedule_file: "config/rules/charges_schedule.yaml"
+  lot_sizes_file: "config/rules/market_lot_sizes.yaml"
+  primary_slippage_pct_per_side: 0.01
+  slippage_grid_pct_per_side: [0.0, 0.0025, 0.005, 0.01, 0.02]
+  expiry_stt_mode: "options_stt_exercise_rate_when_itm_settled_else_zero"
+  break_even_bases: ["inr_weighted", "equal_weighted"]
+  negative_break_even_label: "NOT_ACHIEVABLE"
+
+horizons:
+  1d: 1
+  3d: 3
+  5d: 5
+
+strategies:
+  long_atm_call:
+    side: "long"
+    legs: ["CE"]
+  long_atm_put:
+    side: "long"
+    legs: ["PE"]
+  long_atm_straddle:
+    side: "long"
+    legs: ["CE", "PE"]
+  short_atm_call_info:
+    side: "short"
+    legs: ["CE"]
+    informational_only: true
+  short_atm_put_info:
+    side: "short"
+    legs: ["PE"]
+    informational_only: true
+  short_atm_straddle_info:
+    side: "short"
+    legs: ["CE", "PE"]
+    informational_only: true
+
+overlay_rules:
+  direction_overlay_1d_fno_iv_v3_lr:
+    horizon: "1d"
+    signal_source: "phase18_1d_price_plus_fno_iv_v3_logreg_l2_oos"
+    prob_threshold: 0.45
+    benchmark_strategy: "long_atm_call"
+  vol_filter_straddle_1d_har:
+    horizon: "1d"
+    signal_source: "phase17_1d_har_rv_smearing_vs_vix_1d_var"
+    benchmark_strategy: "long_atm_straddle"
+
+evaluation:
+  seed: 42
+  alpha_family: 0.05
+  multiplicity_correction: "holm_bonferroni"
+  min_block_length_multiplier_k: 2
+  min_block_length_floor: 5
+  n_boot_draws: 5000
+  placebo_draws: 10000
+  min_active_trades: 100
+  verdict_labels: ["VERIFIED_SELECTION_SKILL", "NO_SELECTION_SKILL", "INSUFFICIENT_TRADES"]
+  claim_option_pnl_as_live_edge: false
