@@ -1,0 +1,110 @@
+# Phase 21 — Pre-registered Asia-Lead (Japan & APAC) Incremental Evaluation Config
+# Committed ALONE before any Phase 21 code, data fetch, or evaluation run.
+
+schema_version: "asia-lead-v1"
+protocol_version: "1.2.1"
+lineage: "asia_lead_nsei"
+vol_lineage: "vol_asia_nsei"
+decision_time_ist: "09:00:00"
+signal_wiring: "NONE"
+
+exchange_hours_sources:
+  tse_ose:
+    tz: "Asia/Tokyo"
+    morning: ["09:00", "11:30"]
+    afternoon_until_2024_11_04: ["12:30", "15:00"]
+    afternoon_from_2024_11_05: ["12:30", "15:30"]
+    source: "JPX arrowhead 4.0 trading hours extension (effective 2024-11-05), verified 2026-12-22"
+  krx:
+    tz: "Asia/Seoul"
+    session: ["09:00", "15:30"]
+    source: "KRX regular equity continuous session, verified 2026-12-22"
+  hkex:
+    tz: "Asia/Hong_Kong"
+    morning: ["09:30", "12:00"]
+    afternoon: ["13:00", "16:00"]
+    source: "HKEX regular equity market schedule (closing auction ends 16:10), verified 2026-12-22"
+  sse:
+    tz: "Asia/Shanghai"
+    morning: ["09:30", "11:30"]
+    afternoon: ["13:00", "15:00"]
+    source: "Shanghai Stock Exchange regular session (UTC+8)"
+  asx:
+    tz: "Australia/Sydney"
+    session: ["10:00", "16:00"]
+    dst_aware: true
+    source: "ASX normal trading hours (AEST UTC+10 / AEDT UTC+11), verified 2026-12-22"
+  nse:
+    tz: "Asia/Kolkata"
+    session: ["09:15", "15:30"]
+  gift_nifty_status:
+    included: false
+    note: >-
+      Transitioned from SGX Nifty to NSE IX on 2023-07-03; NSE IX expanded to 23.5h trading
+      effective 2026-11-02 (GIFT Nifty Session I 05:15-15:40 IST, Session II 16:05-02:45 IST next day).
+      No legitimate free historical OHLC archive is available in this workspace; excluded, never proxied.
+
+data_symbols:
+  n225: "^N225"
+  hsi: "^HSI"
+  ks11: "^KS11"
+  axjo: "^AXJO"
+  sse: "000001.SS"
+
+known_at_rules:
+  open_known_at_offset_minutes: 1
+  close_known_at_offset_minutes: 0
+  foreign_closed_rule: "nan_plus_missing_indicator_never_ffill"
+  nse_closed_rule: "roll_forward_to_next_nse_trading_day"
+
+controls_feature_set:
+  - ret_1
+  - ret_3
+  - ret_5
+  - ema_gap_20
+  - rsi_14_z
+  - atr_pct
+  - vix_pctile_252d
+  - vix_chg_5d
+  - sp500_overnight_ret
+  - usdinr_ret_1d
+  - brent_ret_1d
+
+asia_feature_set:
+  - n225_prev_close_ret
+  - n225_open_gap
+  - ks11_open_gap
+  - hsi_open_gap
+  - sse_open_gap
+  - axjo_open_gap
+  - n225_open_gap_missing
+  - ks11_open_gap_missing
+  - hsi_open_gap_missing
+  - sse_open_gap_missing
+  - axjo_open_gap_missing
+
+feature_sets:
+  controls_only:
+    base: "controls_feature_set"
+  controls_plus_asia:
+    base: "controls_feature_set_plus_asia_feature_set"
+
+learners: ["logreg_l2", "lgbm_small"]
+
+targets:
+  T1_gap:
+    role: "CONTEXT_ONLY"
+    definition: "NIFTY open_D / close_{D-1} - 1 (sign accuracy & Ridge R2 vs S&P/zero baselines)"
+  T2_after_open_direction:
+    role: "PRIMARY_VERDICT"
+    definition: "NIFTY close_D / open_D - 1 with train-fold fitted 34th-percentile deadband (3-class BSS vs climatology)"
+  T3_after_open_range_vol:
+    role: "PRIMARY_VERDICT"
+    definition: "After-open Garman-Klass-style intraday variance log(H/L)^2/(4*ln(2)) via QLIKE under v1.2.1 baselines + |gap| + VIX"
+  T4_close_to_close:
+    role: "CONTEXT_ONLY_NON_TRADEABLE"
+    definition: "NIFTY close_D / close_{D-1} - 1 alongside naive sign(gap) and sign(S&P overnight) baselines; flagged NON_TRADEABLE"
+
+verdict_targets: ["T2_after_open_direction", "T3_after_open_range_vol"]
+placebo_shifts: [-5, -3, -2, -1, 1, 2, 3, 5]
+leak_canary_feature: "n225_same_day_close_ret_LEAK_CANARY"
