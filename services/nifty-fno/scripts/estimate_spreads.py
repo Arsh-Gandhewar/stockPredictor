@@ -17,6 +17,10 @@ import pandas as pd
 import yaml
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = SERVICE_ROOT.parents[1]
+sys.path.insert(0, str(SERVICE_ROOT / "src"))
+
+from nifty_fno.ml.provenance import build_run_provenance
 
 
 def estimate_spread_model(snapshots_df: pd.DataFrame, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -48,10 +52,12 @@ def estimate_spread_model(snapshots_df: pd.DataFrame, cfg: dict[str, Any]) -> di
 
 
 def main() -> None:
-    cfg = yaml.safe_load((SERVICE_ROOT / "config" / "spread_model_v1.yaml").read_text(encoding="utf-8"))
+    cfg_path = SERVICE_ROOT / "config" / "spread_model_v1.yaml"
+    prov = build_run_provenance([cfg_path], REPO_ROOT)
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     snap_path = SERVICE_ROOT / "data" / "chain_snapshots" / "snapshots.parquet"
     df = pd.read_parquet(snap_path) if snap_path.exists() else pd.DataFrame()
-    out = estimate_spread_model(df, cfg)
+    out = {**estimate_spread_model(df, cfg), **prov}
     out_path = SERVICE_ROOT / "docs" / "spread_model.json"
     out_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {out_path} (recorded_sessions={out['recorded_sessions']}, status={out['status']})")

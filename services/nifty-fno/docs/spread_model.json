@@ -4,5 +4,10 @@
   "min_recorded_sessions": 60,
   "status": "ASSUMED",
   "overall_median_half_spread_pct": null,
-  "by_bucket": {}
+  "by_bucket": {},
+  "git_head": "12e6468cd9f74d18128b74b7a7c8f4a85edccdf8",
+  "config_blob_sha256": {
+    "services/nifty-fno/config/spread_model_v1.yaml": "ebe780c567f5723e732daa2c4ad9deff90a2e52673ea58a3ff0bfc55a35b77eb"
+  },
+  "generated_at_utc": "2026-12-22T13:15:52.118897+00:00"
 }
