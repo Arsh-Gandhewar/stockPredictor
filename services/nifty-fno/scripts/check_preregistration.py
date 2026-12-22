@@ -33,8 +33,9 @@ NON_RESULT_FILES = frozenset(
 
 
 def _git_first_commit(rel_path: str) -> Optional[tuple[str, int]]:
+    # F7: Do NOT use --follow; rename-similarity heuristics misattribute newly added reports to older commits.
     proc = subprocess.run(
-        ["git", "log", "--diff-filter=A", "--follow", "--format=%H|%ct", "-n", "1", "--", rel_path],
+        ["git", "log", "--diff-filter=A", "--format=%H|%ct", "-n", "1", "--", rel_path],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
@@ -125,7 +126,7 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             pv.add(str(data[key]))
 
     name = path.name
-    if name == "vol_edge_report.json" or "vol_eval" in name or name.startswith("phase13_vol"):
+    if name == "vol_edge_report.json" or "vol_eval" in name or name.startswith(("phase13_vol", "phase17_vol")):
         for hv in (data.get("horizons") or {}).values():
             if not isinstance(hv, dict):
                 continue
@@ -172,7 +173,14 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
     }
 
 
-def check_preregistration(*, strict_from_commit: Optional[str] = None) -> dict[str, Any]:
+REQUIRED_STAMP_FIELDS = ("git_head", "config_blob_sha256", "generated_at_utc")
+
+
+def check_preregistration(
+    *,
+    strict_from_commit: Optional[str] = None,
+    require_stamps_from_commit: Optional[str] = None,
+) -> dict[str, Any]:
     config_dir = SERVICE_ROOT / "config"
     docs_dir = SERVICE_ROOT / "docs"
 
@@ -192,6 +200,8 @@ def check_preregistration(*, strict_from_commit: Optional[str] = None) -> dict[s
 
     violations: list[dict[str, Any]] = []
     checked: list[str] = []
+    unstamped_files: list[str] = []
+    stamp_violations: list[dict[str, Any]] = []
 
     for doc_path in sorted(docs_dir.glob("*.json")):
         if doc_path.name in NON_RESULT_FILES:
@@ -206,6 +216,15 @@ def check_preregistration(*, strict_from_commit: Optional[str] = None) -> dict[s
                 continue
 
         checked.append(doc_rel_short)
+        raw_doc = json.loads(doc_path.read_text(encoding="utf-8"))
+        missing_stamps = [k for k in REQUIRED_STAMP_FIELDS if not raw_doc.get(k)]
+        if missing_stamps:
+            unstamped_files.append(doc_rel_short)
+            if require_stamps_from_commit is not None:
+                is_old = first_c is not None and _git_is_ancestor(first_c[0], require_stamps_from_commit)
+                if not is_old:
+                    stamp_violations.append({"file": doc_rel_short, "missing_fields": missing_stamps})
+
         refs = _extract_result_refs(doc_path)
         missing_or_late: list[dict[str, Any]] = []
 
@@ -240,9 +259,12 @@ def check_preregistration(*, strict_from_commit: Optional[str] = None) -> dict[s
             )
 
     return {
-        "ok": len(violations) == 0,
+        "ok": len(violations) == 0 and len(stamp_violations) == 0,
         "strict_from_commit": strict_from_commit,
+        "require_stamps_from_commit": require_stamps_from_commit,
         "checked_files": checked,
+        "unstamped_files": unstamped_files,
+        "stamp_violations": stamp_violations,
         "violations": violations,
     }
 
@@ -250,18 +272,28 @@ def check_preregistration(*, strict_from_commit: Optional[str] = None) -> dict[s
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--strict-from-commit", default=None)
+    parser.add_argument("--require-stamps-from-commit", default=None)
     parser.add_argument("--format", default="text", choices=["text", "json"])
     args = parser.parse_args()
 
-    res = check_preregistration(strict_from_commit=args.strict_from_commit)
+    res = check_preregistration(
+        strict_from_commit=args.strict_from_commit,
+        require_stamps_from_commit=args.require_stamps_from_commit,
+    )
     if args.format == "json":
         print(json.dumps(res, indent=2))
     else:
-        print(f"Pre-registration check: ok={res['ok']} (checked={len(res['checked_files'])}, violations={len(res['violations'])})")
+        print(
+            f"Pre-registration check: ok={res['ok']} "
+            f"(checked={len(res['checked_files'])}, violations={len(res['violations'])}, "
+            f"unstamped={len(res['unstamped_files'])}, stamp_violations={len(res['stamp_violations'])})"
+        )
         for v in res["violations"]:
             print(f"  - {v['file']} (first={v['first_commit']}): {len(v['issues'])} issues")
             for iss in v["issues"][:10]:
                 print(f"      * {iss['category']}:{iss['symbol']} -> {iss['reason']}")
+        for sv in res["stamp_violations"]:
+            print(f"  - UNSTAMPED (required): {sv['file']} missing {sv['missing_fields']}")
     if not res["ok"]:
         sys.exit(1)
 

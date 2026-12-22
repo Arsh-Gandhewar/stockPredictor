@@ -18,7 +18,7 @@ SkillVerdict = Literal["VERIFIED_SKILL", "NO_SKILL", "INCONCLUSIVE", "INSUFFICIE
 PromotionStatus = Literal["PROMOTED", "REJECTED", "DEGRADED", "INSUFFICIENT_EVIDENCE"]
 TrainingStatus = Literal["FITTED", "UNFITTED", "HEURISTIC_FALLBACK"]
 
-DEFAULT_PROTOCOL_VERSION = "1.2.0"
+DEFAULT_PROTOCOL_VERSION = "1.2.1"
 DEFAULT_PROTOCOL_PATH = Path(__file__).resolve().parents[3] / "config" / "eval_protocol.yaml"
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 
@@ -77,9 +77,10 @@ def load_eval_protocol(path: Optional[Path] = None, *, version: Optional[str] = 
         if not target.exists():
             raise FileNotFoundError(f"Evaluation protocol v{ver_str} not found at {target}")
     else:
+        v121 = DEFAULT_CONFIG_DIR / "eval_protocol_v1.2.1.yaml"
         v12 = DEFAULT_CONFIG_DIR / "eval_protocol_v1.2.0.yaml"
         v11 = DEFAULT_CONFIG_DIR / "eval_protocol_v1.1.0.yaml"
-        target = v12 if v12.exists() else (DEFAULT_PROTOCOL_PATH if DEFAULT_PROTOCOL_PATH.exists() else v11)
+        target = v121 if v121.exists() else (v12 if v12.exists() else (DEFAULT_PROTOCOL_PATH if DEFAULT_PROTOCOL_PATH.exists() else v11))
     if not target.exists():
         return EvalProtocol(protocol_version="1.0.0")
     raw = yaml.safe_load(target.read_text(encoding="utf-8")) or {}

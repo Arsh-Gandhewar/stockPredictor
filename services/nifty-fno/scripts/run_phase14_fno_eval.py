@@ -26,11 +26,21 @@ from nifty_fno.ml.daily_learners import (
 )
 from nifty_fno.ml.evaluation import load_eval_protocol
 from nifty_fno.ml.evaluation_vol import evaluate_vol_series, garman_klass_bar_variance
+from nifty_fno.ml.provenance import build_run_provenance
 from nifty_fno.models.time_contracts import combine_ist
 from nifty_fno.storage.parquet_store import ParquetArchiveStore
 
 
 def main() -> None:
+    repo_root = SERVICE_ROOT.parents[1]
+    prov = build_run_provenance(
+        [
+            SERVICE_ROOT / "config" / "eval_protocol_v1.2.0.yaml",
+            SERVICE_ROOT / "config" / "daily_candidates.yaml",
+            SERVICE_ROOT / "config" / "daily_fno_feature_sets.yaml",
+        ],
+        repo_root,
+    )
     raw_dir = SERVICE_ROOT / "data" / "daily_raw"
     archive_base = SERVICE_ROOT / "data" / "nse_archives"
     docs_dir = SERVICE_ROOT / "docs"
@@ -141,6 +151,7 @@ def main() -> None:
         compute_perm_importance=True,
     )
     res["feature_coverage_v2"] = cov_v2
+    res.update(prov)
     res["dataset_manifest"] = ds_manifest.to_dict()
     res["excluded_features"] = v2_cfg["excluded_features"]
 

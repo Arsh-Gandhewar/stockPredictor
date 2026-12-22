@@ -300,6 +300,162 @@ def _compute_vrp_diagnostics(
     }
 
 
+def causal_ratio_scaled_variance_forecast(
+    raw_baseline_var: np.ndarray,
+    realized_fwd_var: np.ndarray,
+    *,
+    bars_ahead: int = 1,
+    min_obs: int = 20,
+    clip_bounds: tuple[float, float] = (0.05, 20.0),
+    eps: float = 1e-10,
+) -> np.ndarray:
+    """
+    QLIKE-optimal causal multiplicative scale calibration.
+    At index `t`, scales `raw_baseline_var[t]` by the expanding mean of `y[s] / f[s]`
+    strictly over already-realised windows `s <= t - bars_ahead`.
+    """
+    base = np.maximum(np.asarray(raw_baseline_var, dtype=float), eps)
+    real = np.asarray(realized_fwd_var, dtype=float)
+    n = len(base)
+    k = max(1, int(bars_ahead))
+    lo_c, hi_c = float(clip_bounds[0]), float(clip_bounds[1])
+    out = base.copy()
+    running_sum = 0.0
+    running_cnt = 0
+    for t in range(n):
+        s = t - k
+        if s >= 0 and math.isfinite(real[s]) and real[s] > 0.0 and math.isfinite(base[s]) and base[s] > 0.0:
+            running_sum += float(real[s]) / float(base[s])
+            running_cnt += 1
+        if running_cnt >= min_obs:
+            scale = max(lo_c, min(hi_c, running_sum / running_cnt))
+            out[t] = max(base[t] * scale, eps)
+    return out
+
+
+def causal_smeared_recentred_variance_forecast(
+    raw_baseline_var: np.ndarray,
+    realized_fwd_var: np.ndarray,
+    *,
+    bars_ahead: int = 1,
+    min_obs: int = 20,
+    clip_bounds: tuple[float, float] = (0.05, 20.0),
+    eps: float = 1e-10,
+) -> np.ndarray:
+    """
+    Causal log-space re-centring PLUS matched log-normal smearing correction `exp(mu + 0.5 * var)`.
+    Eliminates the F1 geometric-vs-arithmetic mismatch against smearing-corrected HAR/Ridge models.
+    Uses strictly already-realised windows `s <= t - bars_ahead` (Welford online mean & variance).
+    """
+    base = np.maximum(np.asarray(raw_baseline_var, dtype=float), eps)
+    real = np.asarray(realized_fwd_var, dtype=float)
+    n = len(base)
+    k = max(1, int(bars_ahead))
+    lo_c, hi_c = float(clip_bounds[0]), float(clip_bounds[1])
+    out = base.copy()
+    cnt = 0
+    mean = 0.0
+    m2 = 0.0
+    for t in range(n):
+        s = t - k
+        if s >= 0 and math.isfinite(real[s]) and real[s] > 0.0 and math.isfinite(base[s]) and base[s] > 0.0:
+            x = math.log(max(float(real[s]), eps)) - math.log(max(float(base[s]), eps))
+            cnt += 1
+            delta = x - mean
+            mean += delta / cnt
+            delta2 = x - mean
+            m2 += delta * delta2
+        if cnt >= max(2, min_obs):
+            var = m2 / (cnt - 1)
+            mult = math.exp(max(-4.0, min(4.0, mean + 0.5 * var)))
+            mult = max(lo_c, min(hi_c, mult))
+            out[t] = max(base[t] * mult, eps)
+    return out
+
+
+def _to_ist_series(event_time: pd.Series) -> pd.Series:
+    ev_ist = pd.to_datetime(event_time)
+    if ev_ist.dt.tz is None:
+        return ev_ist.dt.tz_localize(IST)
+    return ev_ist.dt.tz_convert(IST)
+
+
+def fit_apply_seasonal_ewma_gk(
+    trva_df: pd.DataFrame,
+    te_df: pd.DataFrame,
+    *,
+    decay: float = 0.94,
+    bars_ahead: int = 1,
+    min_obs: int = 20,
+    clip_bounds: tuple[float, float] = (0.05, 20.0),
+    eps: float = 1e-10,
+) -> np.ndarray:
+    """
+    Intraday seasonal EWMA(GK) baseline fit strictly on `trva_df` (zero test lookahead).
+    1. Estimates normalized IST `(hour, minute)` GK variance profile `P(tod)` from `trva_df`.
+    2. Deseasonalizes bar variances `bv / P(tod)` and runs within-session EWMA(`decay`).
+    3. Multiplies by `sum_{j=1..k} P(next_tod_j)` from the deterministic session clock schedule.
+    4. Applies causal expanding `y/f` QLIKE-optimal ratio scaling across `trva_df -> te_df`.
+    """
+    ev_tr = _to_ist_series(trva_df["event_time"])
+    ev_te = _to_ist_series(te_df["event_time"])
+    bv_tr = np.maximum(trva_df["bar_var"].to_numpy(dtype=float), eps)
+    bv_te = np.maximum(te_df["bar_var"].to_numpy(dtype=float), eps)
+    y_tr = trva_df["fwd_var"].to_numpy(dtype=float)
+    y_te = te_df["fwd_var"].to_numpy(dtype=float)
+
+    tods_tr = list(zip(ev_tr.dt.hour.to_list(), ev_tr.dt.minute.to_list()))
+    tods_te = list(zip(ev_te.dt.hour.to_list(), ev_te.dt.minute.to_list()))
+
+    # Fit normalized time-of-day current-bar profile & origin->target forward profile strictly on trva_df
+    overall_mean = max(float(np.mean(bv_tr)), eps)
+    buckets_curr: dict[tuple[int, int], list[float]] = {}
+    for tod, val in zip(tods_tr, bv_tr):
+        buckets_curr.setdefault(tod, []).append(float(val))
+    profile_curr: dict[tuple[int, int], float] = {
+        tod: max(float(np.mean(vals)) / overall_mean, 0.05)
+        for tod, vals in buckets_curr.items()
+        if len(vals) >= 5
+    }
+
+    valid_y = np.isfinite(y_tr) & (y_tr > 0.0)
+    overall_fwd = max(float(np.mean(y_tr[valid_y])), eps) if bool(valid_y.any()) else overall_mean
+    buckets_fwd: dict[tuple[int, int], list[float]] = {}
+    for tod, val, ok in zip(tods_tr, y_tr, valid_y):
+        if ok:
+            buckets_fwd.setdefault(tod, []).append(float(val))
+    profile_fwd: dict[tuple[int, int], float] = {
+        tod: max(float(np.mean(vals)) / overall_fwd, 0.02)
+        for tod, vals in buckets_fwd.items()
+        if len(vals) >= 5
+    }
+
+    all_tods = tods_tr + tods_te
+    all_dates = np.concatenate([ev_tr.dt.date.to_numpy(), ev_te.dt.date.to_numpy()])
+    all_bv = np.concatenate([bv_tr, bv_te])
+    all_y = np.concatenate([y_tr, y_te])
+
+    deseas_bv = np.array([max(v / profile_curr.get(tod, 1.0), eps) for v, tod in zip(all_bv, all_tods)], dtype=float)
+    # Within-bar GK variances contain zero overnight return gaps; running EWMA continuously over
+    # deseasonalized bars avoids injecting single-bar 09:15 reset variance into the entire session.
+    ew_deseas = ewma_gk_variance_forecast(deseas_bv, decay=decay, session_dates=all_dates, is_intraday=False, eps=eps)
+
+    raw_seasonal = np.array(
+        [max(ew_deseas[i] * profile_fwd.get(tod, 1.0), eps) for i, tod in enumerate(all_tods)],
+        dtype=float,
+    )
+
+    scaled_all = causal_ratio_scaled_variance_forecast(
+        raw_seasonal,
+        all_y,
+        bars_ahead=max(1, int(bars_ahead)),
+        min_obs=min_obs,
+        clip_bounds=clip_bounds,
+        eps=eps,
+    )
+    return scaled_all[len(trva_df) :]
+
+
 def evaluate_vol_series(
     df: pd.DataFrame,
     *,
@@ -314,18 +470,22 @@ def evaluate_vol_series(
     data_manifest_hash: str = "unknown",
     median_bars_per_session: int = 1,
     include_garch: bool = True,
+    primary_baselines: Optional[tuple[str, ...]] = None,
 ) -> dict[str, Any]:
     """
     Evaluate bias-corrected HAR-RV & Ridge(log-RV) (plus uncorrected diagnostics & optional GARCH/EGARCH)
-    against same-estimator `ewma_gk_recentred` (PRIMARY), `ewma_gk_094`, and `persistence`.
+    against v1.2.1 level-consistent PRIMARY baselines (`ewma_gk_ratio_scaled`, `ewma_gk_smeared`,
+    and intraday `seasonal_ewma_gk`), while retaining diagnostic `ewma_gk_recentred` (log-only),
+    `ewma_gk_094`, and `persistence`.
     """
     proto = protocol or load_eval_protocol()
+    prim_baselines = primary_baselines or (
+        ("ewma_gk_ratio_scaled", "ewma_gk_smeared", "seasonal_ewma_gk")
+        if is_intraday
+        else ("ewma_gk_ratio_scaled", "ewma_gk_smeared")
+    )
     work = df.sort_values("event_time").reset_index(drop=True).copy()
-    ev_ist = pd.to_datetime(work["event_time"])
-    if ev_ist.dt.tz is None:
-        ev_ist = ev_ist.dt.tz_localize(IST)
-    else:
-        ev_ist = ev_ist.dt.tz_convert(IST)
+    ev_ist = _to_ist_series(work["event_time"])
     sess_dates = ev_ist.dt.date.to_numpy()
 
     bar_var = garman_klass_bar_variance(work)
@@ -336,6 +496,8 @@ def evaluate_vol_series(
     fwd_var_cc = build_forward_realized_var(cc_sq_var, bars_ahead=bars_ahead, session_dates=sess_dates, is_intraday=is_intraday)
     ewma_gk_k_raw = ewma_gk_1 * bars_ahead
     ewma_gk_k_rec = causal_recentre_variance_forecast(ewma_gk_k_raw, fwd_var, bars_ahead=bars_ahead, min_obs=20)
+    ewma_gk_k_rat = causal_ratio_scaled_variance_forecast(ewma_gk_k_raw, fwd_var, bars_ahead=bars_ahead, min_obs=20)
+    ewma_gk_k_sme = causal_smeared_recentred_variance_forecast(ewma_gk_k_raw, fwd_var, bars_ahead=bars_ahead, min_obs=20)
 
     work["bar_var"] = bar_var
     work["log_rv_d"] = np.log(bar_var)
@@ -343,6 +505,8 @@ def evaluate_vol_series(
     work["log_rv_m"] = work["log_rv_d"].rolling(22, min_periods=1).mean()
     work["ewma_gk_k"] = ewma_gk_k_raw
     work["ewma_gk_rec_k"] = ewma_gk_k_rec
+    work["ewma_gk_rat_k"] = ewma_gk_k_rat
+    work["ewma_gk_sme_k"] = ewma_gk_k_sme
     work["persist_k"] = bar_var * bars_ahead
     work["fwd_var"] = fwd_var
     work["fwd_var_cc"] = fwd_var_cc
@@ -396,6 +560,9 @@ def evaluate_vol_series(
     oof_y_cc: list[np.ndarray] = []
     oof_ew_raw: list[np.ndarray] = []
     oof_ew_rec: list[np.ndarray] = []
+    oof_ew_rat: list[np.ndarray] = []
+    oof_ew_sme: list[np.ndarray] = []
+    oof_ew_seas: list[np.ndarray] = []
     oof_pers: list[np.ndarray] = []
     oof_preds: dict[str, list[np.ndarray]] = {c: [] for c in candidates}
     oof_vix_var: list[np.ndarray] = []
@@ -414,11 +581,15 @@ def evaluate_vol_series(
         y_cc_te = np.maximum(te["fwd_var_cc"].to_numpy(dtype=float), 1e-10)
         ew_raw_te = np.maximum(te["ewma_gk_k"].to_numpy(dtype=float), 1e-10)
         ew_rec_te = np.maximum(te["ewma_gk_rec_k"].to_numpy(dtype=float), 1e-10)
+        ew_rat_te = np.maximum(te["ewma_gk_rat_k"].to_numpy(dtype=float), 1e-10)
+        ew_sme_te = np.maximum(te["ewma_gk_sme_k"].to_numpy(dtype=float), 1e-10)
         pe_te = np.maximum(te["persist_k"].to_numpy(dtype=float), 1e-10)
         oof_y.append(y_te)
         oof_y_cc.append(y_cc_te)
         oof_ew_raw.append(ew_raw_te)
         oof_ew_rec.append(ew_rec_te)
+        oof_ew_rat.append(ew_rat_te)
+        oof_ew_sme.append(ew_sme_te)
         oof_pers.append(pe_te)
         if vix_col and vix_col in te.columns:
             v_arr = te[vix_col].to_numpy(dtype=float)
@@ -426,6 +597,10 @@ def evaluate_vol_series(
 
         # 1. HAR-RV on log realized variance + causal train+val smearing correction
         trva = pd.concat([tr, va], ignore_index=True)
+        if is_intraday:
+            oof_ew_seas.append(
+                fit_apply_seasonal_ewma_gk(trva, te, decay=0.94, bars_ahead=bars_ahead, min_obs=20)
+            )
         y_trva_log = trva["log_fwd_var"].to_numpy(dtype=float)
         X_har_tr = sm.add_constant(trva[har_cols].to_numpy(dtype=float), has_constant="add")
         X_har_te = sm.add_constant(te[har_cols].to_numpy(dtype=float), has_constant="add")
@@ -481,15 +656,31 @@ def evaluate_vol_series(
     y_cc_all = np.concatenate(oof_y_cc)
     ew_raw_all = np.concatenate(oof_ew_raw)
     ew_rec_all = np.concatenate(oof_ew_rec)
+    ew_rat_all = np.concatenate(oof_ew_rat)
+    ew_sme_all = np.concatenate(oof_ew_sme)
     pe_all = np.concatenate(oof_pers)
 
-    baselines_map = (
-        ("ewma_gk_recentred", ew_rec_all),
-        ("ewma_gk_094", ew_raw_all),
-        ("persistence", pe_all),
+    baselines_list: list[tuple[str, np.ndarray]] = [
+        ("ewma_gk_ratio_scaled", ew_rat_all),
+        ("ewma_gk_smeared", ew_sme_all),
+    ]
+    if is_intraday and oof_ew_seas:
+        ew_seas_all = np.concatenate(oof_ew_seas)
+        baselines_list.append(("seasonal_ewma_gk", ew_seas_all))
+    baselines_list.extend(
+        [
+            ("ewma_gk_recentred", ew_rec_all),
+            ("ewma_gk_094", ew_raw_all),
+            ("persistence", pe_all),
+        ]
     )
+    baselines_map = tuple(baselines_list)
+
+    n_oos_tot = int(len(y_all))
+    n_eff_tot = int(max(1, round(n_oos_tot / max(1, bars_ahead))))
 
     out_models: dict[str, Any] = {}
+    overall_verdicts: dict[str, VolVerdict] = {}
     for c_name in candidates:
         p_all = np.concatenate(oof_preds[c_name])
         res_c: dict[str, Any] = {}
@@ -507,6 +698,17 @@ def evaluate_vol_series(
                     n_candidates_tried=n_cand,
                     median_bars_per_session=median_bars_per_session,
                 )
+        # v1.2.1 composite verdict: must beat ALL primary baselines on QLIKE
+        if n_oos_tot < proto.min_pooled_oos_samples or n_eff_tot < proto.min_effective_oos_samples:
+            overall_verdict: VolVerdict = "INSUFFICIENT_SAMPLES"
+        elif all(
+            res_c.get(f"qlike_vs_{bn}", {}).get("verdict") == "VERIFIED_VOL_SKILL"
+            for bn in prim_baselines
+        ):
+            overall_verdict = "VERIFIED_VOL_SKILL"
+        else:
+            overall_verdict = "NO_VOL_SKILL"
+        overall_verdicts[c_name] = overall_verdict
         out_models[c_name] = res_c
 
     vrp_diag: Optional[dict[str, Any]] = None
@@ -521,23 +723,29 @@ def evaluate_vol_series(
 
     raw_log_bias = float(np.mean(np.log(np.maximum(ew_raw_all, 1e-10)) - np.log(np.maximum(y_all, 1e-10))))
     rec_log_bias = float(np.mean(np.log(np.maximum(ew_rec_all, 1e-10)) - np.log(np.maximum(y_all, 1e-10))))
+    rat_mean_ratio = float(np.mean(y_all / np.maximum(ew_rat_all, 1e-10)))
+    sme_mean_ratio = float(np.mean(y_all / np.maximum(ew_sme_all, 1e-10)))
 
     return {
         "horizon": horizon_label,
         "bars_ahead": bars_ahead,
         "is_intraday": is_intraday,
-        "n_oos": int(len(y_all)),
-        "n_eff": int(max(1, round(len(y_all) / max(1, bars_ahead)))),
+        "primary_baselines": list(prim_baselines),
+        "n_oos": n_oos_tot,
+        "n_eff": n_eff_tot,
         "n_candidates_tried": n_cand,
         "baseline_diagnostics": {
             "ewma_gk_raw_log_bias": round(raw_log_bias, 6),
             "ewma_gk_recentred_log_bias": round(rec_log_bias, 6),
+            "ewma_gk_ratio_scaled_mean_y_over_f": round(rat_mean_ratio, 6),
+            "ewma_gk_smeared_mean_y_over_f": round(sme_mean_ratio, 6),
         },
         "smearing_factors": {
             "har_rv_mean": round(float(np.mean(har_smear_list)), 6),
             "ridge_log_rv_mean": round(float(np.mean(ridge_smear_list)), 6),
         },
         "models": out_models,
+        "overall_qlike_verdicts": overall_verdicts,
         "vrp_diagnostics": vrp_diag,
         # Preserved disclaimer field for backward compatibility with Phase 10 test
         "vrp_proxy_test": vrp_diag,

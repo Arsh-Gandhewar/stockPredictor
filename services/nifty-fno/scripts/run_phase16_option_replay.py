@@ -38,6 +38,7 @@ from nifty_fno.ml.daily_learners import (
 from nifty_fno.ml.evaluation import expanding_walk_forward_folds, load_eval_protocol
 from nifty_fno.ml.evaluation_vol import garman_klass_bar_variance
 from nifty_fno.ml.horizons import fit_deadband_threshold
+from nifty_fno.ml.provenance import build_run_provenance
 from nifty_fno.storage.parquet_store import ParquetArchiveStore
 
 
@@ -158,7 +159,12 @@ def _build_oos_har_vs_vix_1d(daily_df: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
+    repo_root = SERVICE_ROOT.parents[1]
     cfg_path = SERVICE_ROOT / "config" / "option_replay.yaml"
+    prov = build_run_provenance(
+        [cfg_path, SERVICE_ROOT / "config" / "eval_protocol_v1.2.0.yaml"],
+        repo_root,
+    )
     cfg = load_option_replay_config(cfg_path)
     raw_dir = SERVICE_ROOT / "data" / "daily_raw"
     archive_base = SERVICE_ROOT / "data" / "nse_archives"
@@ -266,6 +272,7 @@ def main() -> None:
         "data_manifest_hash": {"nse_fo_bhavcopy_manifest": fo_man_hash, "spot_daily_csv_sha16": spot_sha},
         "claim_option_pnl_as_live_edge": False,
         "registry_note": "Replays already-registered Phase 13/14 forecasts; zero new candidate search performed.",
+        **prov,
         "baselines": replay["baselines"],
         "overlays": {
             "direction_overlay_1d_fno_iv_lr": res_dir,

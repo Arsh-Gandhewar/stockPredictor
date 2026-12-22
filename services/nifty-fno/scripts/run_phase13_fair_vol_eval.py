@@ -14,10 +14,16 @@ sys.path.insert(0, str(SERVICE_ROOT / "src"))
 
 from nifty_fno.ml.evaluation import load_eval_protocol
 from nifty_fno.ml.evaluation_vol import evaluate_vol_series
+from nifty_fno.ml.provenance import build_run_provenance
 from nifty_fno.models.time_contracts import IST
 
 
 def main() -> None:
+    repo_root = SERVICE_ROOT.parents[1]
+    prov = build_run_provenance(
+        [SERVICE_ROOT / "config" / "eval_protocol_v1.2.0.yaml", SERVICE_ROOT / "config" / "vol_candidates.yaml"],
+        repo_root,
+    )
     docs_dir = SERVICE_ROOT / "docs"
     reg_path = docs_dir / "candidate_registry.json"
     proto = load_eval_protocol(version="1.2.0")
@@ -42,6 +48,7 @@ def main() -> None:
         "primary_baseline": "ewma_gk_recentred",
         "signal_wiring": "NONE",
         "vrp_disclaimer": "India VIX is a 30-day constant-maturity implied volatility proxy, NOT the traded option's IV. Zero option P&L is claimed.",
+        **prov,
         "horizons": {},
         "vrp_diagnostics": {},
     }

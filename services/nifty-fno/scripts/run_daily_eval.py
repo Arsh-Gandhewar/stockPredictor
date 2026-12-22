@@ -136,11 +136,18 @@ def main() -> None:
     save_daily_fno_dataset(daily_df, ds_manifest, store, dataset_name="daily_fno_v1")
 
     proto = load_eval_protocol(version=args.protocol_version)
+    from nifty_fno.ml.provenance import build_run_provenance
+
+    prov = build_run_provenance(
+        [SERVICE_ROOT / "config" / f"eval_protocol_v{proto.protocol_version}.yaml"],
+        SERVICE_ROOT.parents[1],
+    )
     n_cand = max(1, count_lineage_candidates(reg_path, "daily_nsei")) if reg_path.exists() else 9
     comparison = compare_daily_feature_sets(daily_df, horizons=("1d", "3d", "7d"), protocol=proto)
     payload = {
         "generated_by": "scripts/run_daily_eval.py",
         "protocol_version": proto.protocol_version,
+        **prov,
         "cumulative_daily_candidates": n_cand,
         "source_manifest_hashes": manifest_hashes,
         "manifest": ds_manifest.to_dict(),

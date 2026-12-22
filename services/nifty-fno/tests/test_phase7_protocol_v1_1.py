@@ -37,8 +37,9 @@ def test_load_eval_protocol_selects_v1_0_0_and_v1_1_0() -> None:
     assert p11.use_candidate_registry is True
     assert p11.min_effective_oos_samples == 300
     assert p11.block_len_multipliers == (1, 2, 4)
-    # Default advanced to v1.2.0 in Phase 12 while archived v1.0.0 and v1.1.0 stay loadable
-    assert p_def.protocol_version == "1.2.0"
+    # Default advanced to v1.2.1 in Phase 17 while archived v1.0.0, v1.1.0, and v1.2.0 stay loadable
+    assert p_def.protocol_version == "1.2.1"
+    assert load_eval_protocol(version="1.2.0").protocol_version == "1.2.0"
 
 
 def test_candidate_registry_lineage_counting_and_omitting_raises(tmp_path: Path) -> None:

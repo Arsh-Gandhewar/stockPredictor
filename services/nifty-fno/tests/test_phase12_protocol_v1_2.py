@@ -24,16 +24,19 @@ REPO_ROOT = SERVICE_ROOT.parents[1]
 def test_eval_protocol_dataclass_matches_default_yaml() -> None:
     p_cls = EvalProtocol()
     p_yaml = load_eval_protocol()
-    assert p_yaml.protocol_version == "1.2.0"
+    # Default advanced to v1.2.1 in Phase 17 (F1) while v1.0.0, v1.1.0, and v1.2.0 stay loadable
+    assert p_yaml.protocol_version == "1.2.1"
     assert p_cls == p_yaml
     # Archived protocols remain cleanly loadable
     p10 = load_eval_protocol(version="1.0.0")
     p11 = load_eval_protocol(version="1.1.0")
+    p12 = load_eval_protocol(version="1.2.0")
     assert p10.protocol_version == "1.0.0"
     assert p10.use_candidate_registry is False
     assert p11.protocol_version == "1.1.0"
     assert p11.bootstrap_min_tail_hits == 0
     assert p11.actionable_bss is None
+    assert p12.protocol_version == "1.2.0"
 
 
 def test_bootstrap_resolution_matches_100k_within_3pct_and_seed_stable() -> None:
@@ -221,7 +224,8 @@ def test_preregistration_checker_detects_historical_violations() -> None:
 def test_eval_report_matches_artifacts_and_marks_s1_under_review() -> None:
     report_path = SERVICE_ROOT / "docs" / "EVAL_REPORT.md"
     txt = report_path.read_text(encoding="utf-8")
-    assert "1.2.0" in txt
+    assert "1.2.1" in txt
+    assert "1.2.0" in txt  # historical archive preserved and labeled
     # Phase 13 resolved S1 and replaced "UNDER REVIEW (S1)" with explicit retraction
     assert ("UNDER REVIEW (S1)" in txt) or ("Retraction of Phase 10 Claim" in txt)
     assert "VERIFIED_VOL_SKILL` TRIGGERED" not in txt

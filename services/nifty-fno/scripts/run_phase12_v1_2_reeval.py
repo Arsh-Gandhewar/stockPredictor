@@ -21,11 +21,19 @@ from nifty_fno.config_loader import DatedRuleResolver
 from nifty_fno.ml.daily_fno_dataset import build_daily_fno_table
 from nifty_fno.ml.daily_learners import evaluate_daily_learners_matrix, load_daily_candidates_config
 from nifty_fno.ml.evaluation import compute_required_bootstrap_draws, load_eval_protocol
+from nifty_fno.ml.provenance import build_run_provenance
 from nifty_fno.ml.registry import count_lineage_candidates
 from nifty_fno.ml.short_term_trainer import train_short_term_horizon
 
 
 def main() -> None:
+    prov = build_run_provenance(
+        [
+            SERVICE_ROOT / "config" / "eval_protocol_v1.2.0.yaml",
+            SERVICE_ROOT / "config" / "daily_candidates.yaml",
+        ],
+        SERVICE_ROOT.parents[1],
+    )
     docs_dir = SERVICE_ROOT / "docs"
     reg_path = docs_dir / "candidate_registry.json"
     proto = load_eval_protocol(version="1.2.0")
@@ -47,6 +55,7 @@ def main() -> None:
         "n_boot_required": compute_required_bootstrap_draws(proto.alpha_family / n_intra, proto),
         "actionable_bss": proto.actionable_bss,
         "exported_to_web": False,
+        **prov,
         "horizons": {},
     }
     for h, df, mh in (("15m", df_15, m15), ("30m", df_15, m15), ("60m", df_60, m60)):
@@ -119,6 +128,7 @@ def main() -> None:
         proto,
     )
     daily_res["actionable_bss"] = proto.actionable_bss
+    daily_res.update(prov)
     p_daily_out = docs_dir / "phase12_daily_v1_2_eval.json"
     p_daily_out.write_text(json.dumps(daily_res, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {p_daily_out}", flush=True)
