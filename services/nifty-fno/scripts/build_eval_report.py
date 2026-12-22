@@ -417,7 +417,7 @@ def build_report_markdown() -> str:
         f"logged predictions=`{pred_stats['predictions']}`, resolved=`{pred_stats['resolved']}`."
     )
     lines.append("- **Daily Ops Runner:** `nifty-fno daily-job` (schedule documented in `docs/DAILY_JOB_SCHEDULE.md`; retains raw HTTP bytes & headers under `data/nse_archives/raw/`).")
-    lines.append("- **Pending Audit Fix (F6, Phase 20):** Current `compute_live_oos()` uses exact equality `n_live in checkpoints`; Phase 20 replaces this with persistent append-only prefix evaluation at every crossed checkpoint.")
+    lines.append("- **Phase 20 Prefix Checkpoints (F6 Fixed):** Crossed checkpoints are evaluated strictly on the first `c` resolved outcomes and persisted append-only in `live_oos_checkpoint_results` (UPDATE/DELETE triggers abort); rolling degradation revocations persist in `live_oos_revocations`.")
     lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

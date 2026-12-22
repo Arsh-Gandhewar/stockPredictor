@@ -62,6 +62,7 @@ LIVE_OOS_STATUSES: tuple[str, ...] = (
     "PROVISIONAL",
     "ELIGIBLE",
     "INELIGIBLE",
+    "REVOKED",
     "STALE",
     "INVALID_DATA",
 )
@@ -681,6 +682,67 @@ class PredictionLogStore:
                     SELECT RAISE(ABORT, 'prediction_outcome_revisions is append-only: DELETE forbidden');
                 END;
 
+                CREATE TABLE IF NOT EXISTS live_oos_checkpoint_results (
+                    model_identity_fingerprint TEXT NOT NULL,
+                    checkpoint_n INTEGER NOT NULL CHECK (checkpoint_n > 0),
+                    horizon TEXT NOT NULL,
+                    model_version TEXT NOT NULL,
+                    artifact_checksum TEXT NOT NULL,
+                    feature_schema_version TEXT NOT NULL,
+                    data_manifest_hash TEXT NOT NULL,
+                    evaluation_protocol_version TEXT NOT NULL,
+                    data_provenance TEXT NOT NULL,
+                    prefix_prediction_ids_sha256 TEXT NOT NULL,
+                    n_prefix INTEGER NOT NULL,
+                    n_eff REAL NOT NULL,
+                    alpha_sequential REAL NOT NULL,
+                    n_boot_used INTEGER NOT NULL,
+                    bss REAL NOT NULL,
+                    bss_ci_low REAL NOT NULL,
+                    bss_ci_high REAL NOT NULL,
+                    passed INTEGER NOT NULL CHECK (passed IN (0, 1)),
+                    evaluated_at_utc TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    PRIMARY KEY (model_identity_fingerprint, checkpoint_n)
+                );
+
+                CREATE TRIGGER IF NOT EXISTS trg_cp_results_no_update
+                BEFORE UPDATE ON live_oos_checkpoint_results
+                BEGIN
+                    SELECT RAISE(ABORT, 'live_oos_checkpoint_results is append-only: UPDATE forbidden');
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS trg_cp_results_no_delete
+                BEFORE DELETE ON live_oos_checkpoint_results
+                BEGIN
+                    SELECT RAISE(ABORT, 'live_oos_checkpoint_results is append-only: DELETE forbidden');
+                END;
+
+                CREATE TABLE IF NOT EXISTS live_oos_revocations (
+                    revocation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    model_identity_fingerprint TEXT NOT NULL,
+                    artifact_checksum TEXT NOT NULL,
+                    horizon TEXT NOT NULL,
+                    after_checkpoint_n INTEGER NOT NULL,
+                    rolling_n INTEGER NOT NULL,
+                    rolling_bss REAL NOT NULL,
+                    rolling_bss_ci_high REAL NOT NULL,
+                    reason TEXT NOT NULL,
+                    revoked_at_utc TEXT NOT NULL
+                );
+
+                CREATE TRIGGER IF NOT EXISTS trg_revocations_no_update
+                BEFORE UPDATE ON live_oos_revocations
+                BEGIN
+                    SELECT RAISE(ABORT, 'live_oos_revocations is append-only: UPDATE forbidden');
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS trg_revocations_no_delete
+                BEFORE DELETE ON live_oos_revocations
+                BEGIN
+                    SELECT RAISE(ABORT, 'live_oos_revocations is append-only: DELETE forbidden');
+                END;
+
                 CREATE TABLE IF NOT EXISTS prediction_ops_log (
                     op_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     op_type TEXT NOT NULL CHECK (op_type IN ('COLLECT', 'RESOLVE')),
@@ -1280,6 +1342,7 @@ class PredictionLogStore:
             "non_causal_cutoff": 0,
         }
         eligible_rows: list[sqlite3.Row] = []
+        all_resolved_rows: list[sqlite3.Row] = []
 
         with self._connect() as conn:
             all_rows = conn.execute(
@@ -1323,6 +1386,7 @@ class PredictionLogStore:
             if dec_dt >= cutoff or t_ev > cutoff or t_kn > cutoff:
                 excluded_breakdown["non_causal_cutoff"] += 1
                 continue
+            all_resolved_rows.append(r)
             if dec_dt < window_start:
                 excluded_breakdown["outside_rolling_window"] += 1
                 continue
@@ -1490,6 +1554,159 @@ class PredictionLogStore:
                 f"Provenance '{ident.data_provenance}' is isolated to '{eval_scope}' and cannot qualify for production live signals."
             )
             return base_out
+
+        # Phase 20 (F6): Prefix checkpoint evaluation ordered deterministically by resolution time.
+        all_resolved_rows.sort(
+            key=lambda rr: (
+                ensure_ist(datetime.fromisoformat(str(rr["target_known_at"]))),
+                ensure_ist(datetime.fromisoformat(str(rr["decision_time"]))),
+                str(rr["prediction_id"]),
+            )
+        )
+        n_total_resolved = len(all_resolved_rows)
+        fp = ident.fingerprint()
+        crossed = [c for c in checkpoints if c <= n_total_resolved]
+        latest_cp_row: Optional[dict[str, Any]] = None
+
+        with self._connect() as conn:
+            for cp_n in crossed:
+                prefix = all_resolved_rows[:cp_n]
+                prefix_sha = hashlib.sha256(
+                    json.dumps([str(x["prediction_id"]) for x in prefix], separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+                existing_cp = conn.execute(
+                    "SELECT * FROM live_oos_checkpoint_results WHERE model_identity_fingerprint = ? AND checkpoint_n = ?",
+                    (fp, int(cp_n)),
+                ).fetchone()
+                if existing_cp is not None:
+                    if str(existing_cp["prefix_prediction_ids_sha256"]) != prefix_sha:
+                        base_out["status"] = "INVALID_DATA"
+                        base_out["live_oos_eligible"] = False
+                        base_out["reason"] = (
+                            f"Checkpoint {cp_n} prefix hash mismatch for {fp}: history altered after evaluation."
+                        )
+                        return base_out
+                    latest_cp_row = dict(existing_cp)
+                    continue
+
+                # Evaluate strictly on the FIRST `cp_n` resolved observations
+                try:
+                    pm_p = np.array(
+                        [_validate_prob_triple("Stored forecast", rr["prob_down"], rr["prob_sideways"], rr["prob_up"]) for rr in prefix],
+                        dtype=float,
+                    )
+                    pc_p = np.array(
+                        [_validate_prob_triple("Stored climatology", rr["train_clim_down"], rr["train_clim_sideways"], rr["train_clim_up"]) for rr in prefix],
+                        dtype=float,
+                    )
+                except PredictionValidationError as exc:
+                    base_out["status"] = "INVALID_DATA"
+                    base_out["reason"] = f"Corrupted prefix record at checkpoint {cp_n}: {exc}"
+                    return base_out
+                yd_p = np.array([int(rr["y_dir"]) for rr in prefix], dtype=int)
+                dt_p = [ensure_ist(datetime.fromisoformat(str(rr["decision_time"]))) for rr in prefix]
+                neff_p, ovf_p, _ = _compute_overlap_metrics(dt_p, horizon=ident.horizon)
+                lm_p = multiclass_brier_vector(yd_p, pm_p)
+                lc_p = multiclass_brier_vector(yd_p, pc_p)
+                min_bp = max(proto.min_block_length, int(math.ceil(ovf_p)), bars_ahead)
+                eff_bp = compute_adaptive_block_length(
+                    lm_p - lc_p,
+                    bars_ahead=bars_ahead,
+                    min_block_length=min_bp,
+                    cap_frac=proto.block_len_cap_frac,
+                    use_acf=proto.use_acf_block_length,
+                    use_session_median=False,
+                )
+                bs_p = moving_block_bootstrap_bss(
+                    lm_p, lc_p, bars_ahead=bars_ahead, block_len=eff_bp, alpha=alpha_seq, n_boot=n_boot, seed=proto.bootstrap_seed
+                )
+                ci_lows_p = [float(bs_p["bss_ci_low"])]
+                for mult in proto.block_len_multipliers:
+                    if mult <= 1:
+                        continue
+                    bm_p = eff_bp * int(mult)
+                    if cp_n >= 2 * bm_p:
+                        bs_mp = moving_block_bootstrap_bss(
+                            lm_p, lc_p, bars_ahead=bars_ahead, block_len=bm_p, alpha=alpha_seq, n_boot=n_boot, seed=proto.bootstrap_seed + int(mult)
+                        )
+                        ci_lows_p.append(float(bs_mp["bss_ci_low"]))
+                cons_lo_p = min(ci_lows_p)
+                passed_p = 1 if (neff_p >= req_eff and cp_n >= 2 * eff_bp and cons_lo_p > 0.0) else 0
+                eval_utc = datetime.now(tz=timezone.utc).isoformat()
+                cp_reason = (
+                    f"Checkpoint {cp_n} {'PASSED' if passed_p else 'FAILED'} "
+                    f"(n_eff={neff_p:.1f}, alpha_seq={alpha_seq:.6f}, bss={float(bs_p['bss']):.6f}, ci_low={cons_lo_p:.6f})."
+                )
+                conn.execute(
+                    """
+                    INSERT INTO live_oos_checkpoint_results (
+                        model_identity_fingerprint, checkpoint_n, horizon, model_version, artifact_checksum,
+                        feature_schema_version, data_manifest_hash, evaluation_protocol_version, data_provenance,
+                        prefix_prediction_ids_sha256, n_prefix, n_eff, alpha_sequential, n_boot_used,
+                        bss, bss_ci_low, bss_ci_high, passed, evaluated_at_utc, reason
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        fp, int(cp_n), ident.horizon, ident.model_version, ident.artifact_checksum,
+                        ident.feature_schema_version, ident.data_manifest_hash, ident.evaluation_protocol_version,
+                        ident.data_provenance, prefix_sha, int(cp_n), float(neff_p), float(alpha_seq), int(n_boot),
+                        float(bs_p["bss"]), float(cons_lo_p), float(bs_p["bss_ci_high"]), passed_p, eval_utc, cp_reason,
+                    ),
+                )
+                latest_cp_row = {
+                    "checkpoint_n": int(cp_n),
+                    "n_prefix": int(cp_n),
+                    "n_eff": float(neff_p),
+                    "bss": float(bs_p["bss"]),
+                    "bss_ci_low": float(cons_lo_p),
+                    "bss_ci_high": float(bs_p["bss_ci_high"]),
+                    "passed": passed_p,
+                    "evaluated_at_utc": eval_utc,
+                    "reason": cp_reason,
+                }
+
+            rev_row = conn.execute(
+                "SELECT * FROM live_oos_revocations WHERE model_identity_fingerprint = ? ORDER BY revocation_id DESC LIMIT 1",
+                (fp,),
+            ).fetchone()
+
+        # Rolling-window degradation monitor: may revoke at ANY time when n_live >= 50
+        latest_cp_n = int(latest_cp_row["checkpoint_n"]) if latest_cp_row is not None else 0
+        sticky_revoked = rev_row is not None and int(rev_row["after_checkpoint_n"]) >= latest_cp_n
+        newly_revoked = False
+        if (
+            latest_cp_row is not None
+            and int(latest_cp_row["passed"]) == 1
+            and not sticky_revoked
+            and n_live >= 50
+            and (float(bs_primary["bss"]) < 0.0 or float(bs_primary["bss_ci_high"]) < 0.0)
+        ):
+            newly_revoked = True
+            rev_reason = (
+                f"Rolling {rolling_window_days}d degradation revoked eligibility after checkpoint {latest_cp_n}: "
+                f"n_live={n_live}, rolling_bss={float(bs_primary['bss']):.6f}, ci_high={float(bs_primary['bss_ci_high']):.6f}."
+            )
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO live_oos_revocations (
+                        model_identity_fingerprint, artifact_checksum, horizon, after_checkpoint_n,
+                        rolling_n, rolling_bss, rolling_bss_ci_high, reason, revoked_at_utc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        fp, ident.artifact_checksum, ident.horizon, latest_cp_n,
+                        int(n_live), float(bs_primary["bss"]), float(bs_primary["bss_ci_high"]),
+                        rev_reason, datetime.now(tz=timezone.utc).isoformat(),
+                    ),
+                )
+
+        base_out["latest_evaluated_checkpoint"] = latest_cp_n if latest_cp_row is not None else None
+        base_out["checkpoint_n_prefix"] = int(latest_cp_row["n_prefix"]) if latest_cp_row is not None else None
+        base_out["next_checkpoint"] = next((c for c in checkpoints if c > n_total_resolved), None)
+        base_out["checkpoint_hit"] = latest_cp_row is not None
+        base_out["revoked"] = bool(sticky_revoked or newly_revoked)
+
         if is_stale:
             base_out["status"] = "STALE"
             base_out["provisional"] = True
@@ -1497,43 +1714,39 @@ class PredictionLogStore:
                 f"Latest resolved observation ({last_target.isoformat()}) is {age_hours:.1f}h old (> {max_staleness_hours:.1f}h limit)."
             )
             return base_out
-        if n_live < req_live:
-            base_out["status"] = "EVALUATING"
-            base_out["provisional"] = True
-            base_out["reason"] = f"Accumulating live resolved observations: {n_live}/{req_live} required."
+        if latest_cp_row is None:
+            if n_total_resolved < req_live:
+                base_out["status"] = "EVALUATING"
+                base_out["provisional"] = True
+                base_out["reason"] = f"Accumulating live resolved observations: {n_total_resolved}/{req_live} required."
+            else:
+                base_out["status"] = "PROVISIONAL"
+                base_out["provisional"] = True
+                base_out["reason"] = f"PROVISIONAL: no checkpoint reached in {list(checkpoints)}."
             return base_out
-        if n_eff < req_eff or n_live < 2 * eff_b:
-            base_out["status"] = "INSUFFICIENT_EFFECTIVE_SAMPLE"
-            base_out["provisional"] = True
-            base_out["reason"] = (
-                f"Overlap-adjusted n_eff={n_eff:.1f} (< {req_eff} required; overlap_factor={overlap_factor:.2f}, "
-                f"n_live={n_live}, block_len={eff_b})."
-            )
-            return base_out
-        if not checkpoint_hit:
-            base_out["status"] = "PROVISIONAL"
-            base_out["provisional"] = True
-            base_out["live_oos_eligible"] = False
-            base_out["reason"] = (
-                f"PROVISIONAL: n_live={n_live} is between pre-registered sequential checkpoints {list(checkpoints)}; "
-                f"next checkpoint is {base_out['next_checkpoint']} (prevents optional stopping)."
-            )
-            return base_out
-        if conservative_ci_low <= 0.0:
-            base_out["status"] = "INELIGIBLE"
+        if sticky_revoked or newly_revoked:
+            base_out["status"] = "REVOKED"
             base_out["provisional"] = False
-            base_out["reason"] = (
-                f"Conservative block-bootstrap BSS CI lower bound ({conservative_ci_low:.6f}) <= 0.0 "
-                f"at sequential checkpoint n_live={n_live} (alpha_seq={alpha_seq:.6f}) across {list(ci_by_block.keys())}."
-            )
+            base_out["live_oos_eligible"] = False
+            base_out["reason"] = f"Eligibility REVOKED by rolling degradation monitor (after checkpoint {latest_cp_n})."
+            return base_out
+        if int(latest_cp_row["passed"]) == 0:
+            if float(latest_cp_row["n_eff"]) < req_eff:
+                base_out["status"] = "INSUFFICIENT_EFFECTIVE_SAMPLE"
+            else:
+                base_out["status"] = "INELIGIBLE"
+            base_out["provisional"] = False
+            base_out["live_oos_eligible"] = False
+            base_out["reason"] = str(latest_cp_row["reason"])
             return base_out
 
         base_out["status"] = "ELIGIBLE"
         base_out["provisional"] = False
         base_out["live_oos_eligible"] = True
         base_out["reason"] = (
-            f"ELIGIBLE at checkpoint n_live={n_live}: n_eff={n_eff:.1f}, alpha_seq={alpha_seq:.6f}, "
-            f"rolling_bss={base_out['rolling_bss']:.6f}, conservative_ci_low={conservative_ci_low:.6f} > 0.0."
+            f"ELIGIBLE (persisted from checkpoint {latest_cp_n}, no active revocation): "
+            f"cp_bss={float(latest_cp_row['bss']):.6f}, cp_ci_low={float(latest_cp_row['bss_ci_low']):.6f}, "
+            f"rolling_bss={base_out['rolling_bss']:.6f}."
         )
         return base_out
 

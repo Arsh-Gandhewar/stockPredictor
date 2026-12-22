@@ -83,7 +83,8 @@ def test_sequential_checkpoints_and_provisional_status(tmp_path: Path) -> None:
     assert r250["status"] == "ELIGIBLE"
     assert r250["live_oos_eligible"] is True
 
-    # Add 10 more observations -> n_live=260 is BETWEEN checkpoints {250, 500, 1000} -> PROVISIONAL!
+    # Updated in Phase 20 (F6): jumping straight to 260 evaluates prefix checkpoint 250 append-only
+    # and persists ELIGIBLE (no longer reverts to PROVISIONAL at 251..499 unless revoked).
     store2 = PredictionLogStore(tmp_path / "seq260.db")
     t_260 = _seed_live(store2, ident, 260, datetime(2026, 10, 1, 9, 30, tzinfo=IST))
     r260 = store2.compute_live_oos(
@@ -93,11 +94,11 @@ def test_sequential_checkpoints_and_provisional_status(tmp_path: Path) -> None:
         n_boot_override=2000,
     )
     assert r260["n_live"] == 260
-    assert r260["checkpoint_hit"] is False
-    assert r260["provisional"] is True
+    assert r260["latest_evaluated_checkpoint"] == 250
+    assert r260["checkpoint_n_prefix"] == 250
     assert r260["next_checkpoint"] == 500
-    assert r260["status"] == "PROVISIONAL"
-    assert r260["live_oos_eligible"] is False
+    assert r260["status"] == "ELIGIBLE"
+    assert r260["live_oos_eligible"] is True
 
 
 def test_daily_job_idempotent_with_mocked_http(tmp_path: Path) -> None:
