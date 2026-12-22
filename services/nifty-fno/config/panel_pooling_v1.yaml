@@ -1,0 +1,27 @@
+# Phase 26 — Pre-registered Panel Pooling Configuration (BANKNIFTY, FINNIFTY, MIDCPNIFTY)
+# Committed ALONE before any Phase 26 ingestion or evaluation run.
+
+schema_version: "panel-pooling-v1"
+protocol_version: "1.2.1"
+lineage: "panel_vrp_nse"
+signal_wiring: "NONE"
+
+underlyings:
+  - "NIFTY"
+  - "BANKNIFTY"
+  - "FINNIFTY"
+  - "MIDCPNIFTY"
+
+encompassing_test:
+  model: "OLS(fwd_var ~ 1 + har_rv_var + iv_var)"
+  cov_type: "cluster"
+  cluster_col: "trade_date"
+  alpha_family: 0.05
+
+vrp_model:
+  target: "log(RV_fwd_k / IV_var_k)"
+  horizons:
+    "1d": 1
+    "3d": 3
+    "5d": 5
+  candidates: ["const_ratio", "har_ratio", "ridge_ratio"]
