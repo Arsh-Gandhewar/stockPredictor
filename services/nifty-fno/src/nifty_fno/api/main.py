@@ -75,6 +75,34 @@ def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
             "data_mode": orch.data_mode,
         }
 
+    @app.get("/api/system/live-evidence")
+    def get_live_evidence() -> dict[str, object]:
+        """Phase 23 (G1): Live OOS evidence telemetry (logged/resolved per horizon, last_run, staleness, next_checkpoint)."""
+        from pathlib import Path
+        from nifty_fno.storage.prediction_log import PredictionLogStore
+
+        store = PredictionLogStore(Path(__file__).resolve().parents[3] / "data" / "prediction_log.db")
+        ops = store.get_ops_status()
+        horizons_out: dict[str, dict[str, int]] = {}
+        with store._connect() as conn:
+            for h in ("15m", "30m", "60m", "1d"):
+                logged_n = int(conn.execute("SELECT COUNT(*) FROM predictions_log WHERE horizon = ?", (h,)).fetchone()[0])
+                resolved_n = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM predictions_log p JOIN prediction_outcomes o ON p.prediction_id = o.prediction_id "
+                        "WHERE p.horizon = ? AND o.status = 'RESOLVED'",
+                        (h,),
+                    ).fetchone()[0]
+                )
+                horizons_out[h] = {"logged": logged_n, "resolved": resolved_n, "pending": max(0, logged_n - resolved_n)}
+        return {
+            "horizons": horizons_out,
+            "last_run": ops.get("last_collect_utc") or ops.get("last_resolve_utc"),
+            "staleness_hours": ops.get("staleness_hours"),
+            "next_checkpoint": 250,
+            "checkpoints": [250, 500, 1000],
+        }
+
     @app.get("/api/v1/rules/{trade_date}")
     def get_rules_for_date(trade_date: date) -> dict[str, object]:
         lot_rule = orch.rules.get_lot_size_rule(trade_date)

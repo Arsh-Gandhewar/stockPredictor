@@ -1,0 +1,8 @@
+{
+  "schema_version": "spread-model-v1",
+  "recorded_sessions": 0,
+  "min_recorded_sessions": 60,
+  "status": "ASSUMED",
+  "overall_median_half_spread_pct": null,
+  "by_bucket": {}
+}

@@ -57,6 +57,19 @@ def _setup_file_logger(log_file: Path) -> logging.Logger:
     return logger
 
 
+def ensure_daily_job_logged_on_trading_day(
+    *,
+    trade_date: date,
+    is_trading_day: bool,
+    logged_count: int,
+) -> None:
+    """Phase 23 (G1): Fail non-zero if `daily-job` logged 0 predictions on an NSE trading day."""
+    if is_trading_day and int(logged_count) <= 0:
+        raise RuntimeError(
+            f"daily-job failed on trading day {trade_date.isoformat()}: 0 predictions logged."
+        )
+
+
 def run_daily_job(
     *,
     settings: AppSettings,

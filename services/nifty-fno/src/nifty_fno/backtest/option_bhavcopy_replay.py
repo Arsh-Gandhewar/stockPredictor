@@ -220,6 +220,28 @@ def _moving_block_bootstrap_mean_ci(
     return (lo, hi, min(1.0, max(0.0, p_two_sided)))
 
 
+def resolve_slippage_from_spread_model(
+    spread_model_path: Optional[Path],
+    *,
+    min_sessions: int = 60,
+    fallback_pct: float = 0.01,
+) -> tuple[float, str]:
+    """Phase 23 (G1): Use measured spread model ONLY if recorded_sessions >= min_sessions; else 1% ASSUMED."""
+    import json
+
+    if spread_model_path is None or not spread_model_path.exists():
+        return float(fallback_pct), "ASSUMED"
+    try:
+        data = json.loads(spread_model_path.read_text(encoding="utf-8"))
+        n_sess = int(data.get("recorded_sessions", 0))
+        med = data.get("overall_median_half_spread_pct")
+        if n_sess >= int(min_sessions) and med is not None and np.isfinite(float(med)) and float(med) >= 0.0:
+            return float(med), "MEASURED_QUOTES"
+    except Exception:
+        pass
+    return float(fallback_pct), "ASSUMED"
+
+
 def compute_break_even_slippages(df_t: pd.DataFrame) -> dict[str, Any]:
     """Phase 22 (G5): Compute break-even slippage (% per side) on BOTH INR-weighted and equal-weighted bases."""
     if df_t is None or df_t.empty:
