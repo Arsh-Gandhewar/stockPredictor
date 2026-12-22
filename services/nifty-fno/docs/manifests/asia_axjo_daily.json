@@ -1,0 +1,12 @@
+{
+  "dataset_name": "asia_axjo_daily",
+  "source": "yfinance",
+  "symbol": "^AXJO",
+  "interval": "1d",
+  "fetched_at_utc": "2026-12-22T03:37:38.196757+00:00",
+  "rows": 1278,
+  "first_date": "2021-12-01",
+  "last_date": "2026-12-18",
+  "sha256": "595a5ab3887de10aaf7cf40b7fc4e5b3998dc36175aa2b2fbee724a16edb0cac",
+  "raw_csv_relative_path": "services/nifty-fno/data/daily_raw/asia/axjo_daily.csv"
+}

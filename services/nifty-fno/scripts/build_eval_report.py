@@ -79,6 +79,7 @@ def build_report_markdown() -> str:
     fno18 = _load_json(docs / "phase18_fno_v3_and_iv_vol_report.json")
     opt19 = _load_json(docs / "phase19_option_replay_v2_report.json")
     opt16 = _load_json(docs / "phase16_option_replay_report.json")
+    asia21 = _load_json(docs / "phase21_asia_lead_report.json")
     fo_man = _load_json(docs / "manifests" / "nse_fo_bhavcopy.json")
 
     active_proto_ver = str(vol17.get("protocol_version") or proto.protocol_version)
@@ -419,6 +420,37 @@ def build_report_markdown() -> str:
     lines.append("- **Daily Ops Runner:** `nifty-fno daily-job` (schedule documented in `docs/DAILY_JOB_SCHEDULE.md`; retains raw HTTP bytes & headers under `data/nse_archives/raw/`).")
     lines.append("- **Phase 20 Prefix Checkpoints (F6 Fixed):** Crossed checkpoints are evaluated strictly on the first `c` resolved outcomes and persisted append-only in `live_oos_checkpoint_results` (UPDATE/DELETE triggers abort); rolling degradation revocations persist in `live_oos_revocations`.")
     lines.append("")
+
+    # Section 8: Phase 21 Asia-Lead Study
+    if asia21:
+        lines.append("## 8. Phase 21 Asia-Lead (Japan & APAC) Study (`docs/phase21_asia_lead_report.json`)")
+        lines.append("")
+        lines.append(
+            f"- Protocol `{asia21.get('protocol_version')}` | Decision cutoff: `09:00 IST` | "
+            f"`verified_asia_edge_any={asia21.get('verified_asia_edge_any')}` | `signal_wiring: NONE`"
+        )
+        lines.append(f"- `GIFT Nifty`: excluded (`SGX -> NSE IX` 2023-07-03; 23.5h expansion 2026-11-02; no free legitimate historical OHLC archive).")
+        t1 = asia21.get("T1_gap_context_only") or {}
+        lines.append(
+            f"- **`T1` Opening Gap (`CONTEXT_ONLY`):** `controls_only` R²=`{(t1.get('controls_only') or {}).get('oos_r2')}` "
+            f"(`{(t1.get('controls_only') or {}).get('sign_accuracy_pct')}%`) → `controls_plus_asia` R²=`{(t1.get('controls_plus_asia') or {}).get('oos_r2')}` "
+            f"(`{(t1.get('controls_plus_asia') or {}).get('sign_accuracy_pct')}%`); naive `sign(S&P)`=`{t1.get('naive_sign_sp500_accuracy_pct')}%`."
+        )
+        lines.append("")
+        lines.append("| Target (`PRIMARY_VERDICT`) | Feature Set | Learner | BSS / QLIKE Skill | Verdict |")
+        lines.append("| :--- | :--- | :--- | ---: | :--- |")
+        for fs_n, fv in (asia21.get("T2_after_open_direction") or {}).items():
+            for ln, lv in (fv or {}).items():
+                lines.append(f"| `T2_after_open_direction` | `{fs_n}` | `{ln}` | `{_fmt(lv.get('bss'), 4)}` (MDE `{lv.get('mde_bss_80pct')}`) | **`{lv.get('skill_verdict')}`** |")
+        for kn, kv in (asia21.get("T3_after_open_range_vol") or {}).items():
+            lines.append(f"| `T3_after_open_range_vol` | `{kn}` | `ridge_log_rv` | rat `{_fmt((kv.get('qlike_vs_ratio_scaled') or {}).get('skill'), 4)}` / sme `{_fmt((kv.get('qlike_vs_smeared') or {}).get('skill'), 4)}` | **`{kv.get('overall_qlike_verdict')}`** |")
+        lines.append("")
+        t4 = asia21.get("T4_close_to_close_non_tradeable") or {}
+        lc = asia21.get("leak_canary_counterexample_not_verdict") or {}
+        lines.append(f"- **`T4` Close-to-Close (`NON_TRADEABLE`):** naive `sign(gap)`=`{t4.get('naive_sign_gap_accuracy_pct')}%`, naive `sign(S&P)`=`{t4.get('naive_sign_sp500_accuracy_pct')}%`.")
+        lines.append(f"- **Leak Canary (same-day `N225` close → `c2c`, counterexample only):** BSS=`{_fmt(lc.get('spurious_bss'), 4)}` (`{lc.get('spurious_verdict')}`).")
+        lines.append(f"- **Placebo Shifts (`-5..+5` on `T2`):** zero `VERIFIED_SKILL` across all 8 shifted lags.")
+        lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
 

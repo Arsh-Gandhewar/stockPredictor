@@ -2550,6 +2550,66 @@
       "recorded_at_utc": "2026-12-22T03:27:26.987409+00:00",
       "notes": null,
       "first_registered_at_utc": "2026-12-22T03:27:26.987409+00:00"
+    },
+    {
+      "lineage": "asia_lead_nsei",
+      "horizon": "1d_T2",
+      "feature_set": "controls_only",
+      "learner_family": "logreg_l2",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T03:38:23.857026+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T03:37:50.555243+00:00"
+    },
+    {
+      "lineage": "asia_lead_nsei",
+      "horizon": "1d_T2",
+      "feature_set": "controls_only",
+      "learner_family": "lgbm_small",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T03:38:23.869893+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T03:37:50.577378+00:00"
+    },
+    {
+      "lineage": "asia_lead_nsei",
+      "horizon": "1d_T2",
+      "feature_set": "controls_plus_asia",
+      "learner_family": "logreg_l2",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T03:38:23.885717+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T03:37:50.593995+00:00"
+    },
+    {
+      "lineage": "asia_lead_nsei",
+      "horizon": "1d_T2",
+      "feature_set": "controls_plus_asia",
+      "learner_family": "lgbm_small",
+      "target": "after_open_dir",
+      "protocol_version": "1.2.1",
+      "data_manifest_hash": "asia_v1",
+      "status": "PRIMARY",
+      "verdict": null,
+      "bss": null,
+      "recorded_at_utc": "2026-12-22T03:38:23.899998+00:00",
+      "notes": null,
+      "first_registered_at_utc": "2026-12-22T03:37:50.607039+00:00"
     }
   ]
 }

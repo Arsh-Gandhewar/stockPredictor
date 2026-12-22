@@ -168,6 +168,12 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
                             l_part, b_part = metric_key.split("_vs_", 1)
                             lo.add(l_part)
                             bl.add(b_part)
+    elif name.startswith("phase21_asia_lead"):
+        for fs_name, fv in (data.get("T2_after_open_direction") or {}).items():
+            fs.add(str(fs_name))
+            if isinstance(fv, dict):
+                for l_name in fv.keys():
+                    lr.add(str(l_name))
     elif name.startswith(("phase16_option_replay", "phase19_option_replay")):
         for s_name, s_val in (data.get("baselines") or {}).items():
             if isinstance(s_val, dict) and s_val.get("structure"):

@@ -1,0 +1,12 @@
+{
+  "dataset_name": "asia_n225_daily",
+  "source": "yfinance",
+  "symbol": "^N225",
+  "interval": "1d",
+  "fetched_at_utc": "2026-12-22T03:37:38.196757+00:00",
+  "rows": 1234,
+  "first_date": "2021-12-01",
+  "last_date": "2026-12-18",
+  "sha256": "ac15198f212e2787a86afb85b383e4f27d05f676996977a416cf2477950cbb45",
+  "raw_csv_relative_path": "services/nifty-fno/data/daily_raw/asia/n225_daily.csv"
+}

@@ -1,0 +1,259 @@
+{
+  "schema_version": "asia-lead-v1",
+  "protocol_version": "1.2.1",
+  "signal_wiring": "NONE",
+  "gift_nifty_status": {
+    "included": false,
+    "note": "Transitioned from SGX Nifty to NSE IX on 2023-07-03; NSE IX expanded to 23.5h trading effective 2026-11-02 (GIFT Nifty Session I 05:15-15:40 IST, Session II 16:05-02:45 IST next day). No legitimate free historical OHLC archive is available in this workspace; excluded, never proxied."
+  },
+  "git_head": "030c2d6f2fc135e35476b2ffbb8f56696611206d",
+  "config_blob_sha256": {
+    "services/nifty-fno/config/asia_lead_candidates.yaml": "98b70d3ef39971a436f44affadf47bef40bdbbdf45e87c270dc98adaecf5da5e",
+    "services/nifty-fno/config/daily_candidates.yaml": "848b5c24f0e8838484cd334a85acaf962eb7f5c20c1aedaab6e21de0862e7093",
+    "services/nifty-fno/config/eval_protocol_v1.2.1.yaml": "ea7859094171d6a22407c0f54a0dc529f9c8d176e0eefecd0d77e8ee9d50af46"
+  },
+  "generated_at_utc": "2026-12-22T03:38:23.243765+00:00",
+  "n_rows_aligned": 1215,
+  "pit_records_verified": 6994,
+  "asia_feature_coverage": {
+    "n225_prev_close_ret": 0.9333,
+    "n225_open_gap": 0.9333,
+    "ks11_open_gap": 0.9424,
+    "hsi_open_gap": 0.9481,
+    "sse_open_gap": 0.9325,
+    "axjo_open_gap": 0.9786
+  },
+  "n_candidates_tried": 4,
+  "T1_gap_context_only": {
+    "controls_only": {
+      "n_oos": 976,
+      "oos_r2": 0.2143,
+      "sign_accuracy_pct": 69.16
+    },
+    "controls_plus_asia": {
+      "n_oos": 976,
+      "oos_r2": 0.284,
+      "sign_accuracy_pct": 73.16
+    },
+    "naive_sign_sp500_accuracy_pct": 70.29,
+    "role": "CONTEXT_ONLY"
+  },
+  "T2_after_open_direction": {
+    "controls_only": {
+      "logreg_l2": {
+        "n_oos": 976,
+        "n_eff": 976,
+        "bss": 0.011106,
+        "bss_ci_low": 2.6e-05,
+        "bss_ci_high": 0.022995,
+        "mde_bss_80pct": 0.015453,
+        "skill_verdict": "INCONCLUSIVE"
+      },
+      "lgbm_small": {
+        "n_oos": 976,
+        "n_eff": 976,
+        "bss": 0.007104,
+        "bss_ci_low": -0.001551,
+        "bss_ci_high": 0.015802,
+        "mde_bss_80pct": 0.011795,
+        "skill_verdict": "NO_SKILL"
+      }
+    },
+    "controls_plus_asia": {
+      "logreg_l2": {
+        "n_oos": 976,
+        "n_eff": 976,
+        "bss": -0.003828,
+        "bss_ci_low": -0.019232,
+        "bss_ci_high": 0.011988,
+        "mde_bss_80pct": 0.021006,
+        "skill_verdict": "NO_SKILL"
+      },
+      "lgbm_small": {
+        "n_oos": 976,
+        "n_eff": 976,
+        "bss": 0.008385,
+        "bss_ci_low": -0.000971,
+        "bss_ci_high": 0.018078,
+        "mde_bss_80pct": 0.012778,
+        "skill_verdict": "NO_SKILL"
+      }
+    }
+  },
+  "T3_after_open_range_vol": {
+    "har_vix_gap": {
+      "qlike_vs_ratio_scaled": {
+        "n_oos": 956,
+        "n_eff": 956,
+        "n_boot_used": 1600,
+        "mean_loss_model": 0.394061,
+        "mean_loss_baseline": 0.437428,
+        "skill": 0.09914,
+        "block_len": 5,
+        "block_len_cis": {
+          "1x": {
+            "block_len": 5,
+            "ci_low": -0.021483,
+            "ci_high": 0.186815
+          },
+          "2x": {
+            "block_len": 10,
+            "ci_low": -0.033412,
+            "ci_high": 0.203271
+          },
+          "4x": {
+            "block_len": 20,
+            "ci_low": -0.049785,
+            "ci_high": 0.218555
+          }
+        },
+        "alpha_bonferroni": 0.0125,
+        "folds_positive": 4,
+        "folds_evaluated": 5,
+        "verdict": "NO_VOL_SKILL"
+      },
+      "qlike_vs_smeared": {
+        "n_oos": 956,
+        "n_eff": 956,
+        "n_boot_used": 1600,
+        "mean_loss_model": 0.394061,
+        "mean_loss_baseline": 0.432283,
+        "skill": 0.088419,
+        "block_len": 5,
+        "block_len_cis": {
+          "1x": {
+            "block_len": 5,
+            "ci_low": -0.040421,
+            "ci_high": 0.18441
+          },
+          "2x": {
+            "block_len": 10,
+            "ci_low": -0.049675,
+            "ci_high": 0.19623
+          },
+          "4x": {
+            "block_len": 20,
+            "ci_low": -0.072175,
+            "ci_high": 0.211978
+          }
+        },
+        "alpha_bonferroni": 0.0125,
+        "folds_positive": 3,
+        "folds_evaluated": 5,
+        "verdict": "NO_VOL_SKILL"
+      },
+      "overall_qlike_verdict": "NO_VOL_SKILL"
+    },
+    "har_vix_gap_plus_asia": {
+      "qlike_vs_ratio_scaled": {
+        "n_oos": 956,
+        "n_eff": 956,
+        "n_boot_used": 1600,
+        "mean_loss_model": 0.404903,
+        "mean_loss_baseline": 0.437428,
+        "skill": 0.074355,
+        "block_len": 5,
+        "block_len_cis": {
+          "1x": {
+            "block_len": 5,
+            "ci_low": -0.043073,
+            "ci_high": 0.166539
+          },
+          "2x": {
+            "block_len": 10,
+            "ci_low": -0.067877,
+            "ci_high": 0.184068
+          },
+          "4x": {
+            "block_len": 20,
+            "ci_low": -0.082051,
+            "ci_high": 0.200076
+          }
+        },
+        "alpha_bonferroni": 0.0125,
+        "folds_positive": 4,
+        "folds_evaluated": 5,
+        "verdict": "NO_VOL_SKILL"
+      },
+      "qlike_vs_smeared": {
+        "n_oos": 956,
+        "n_eff": 956,
+        "n_boot_used": 1600,
+        "mean_loss_model": 0.404903,
+        "mean_loss_baseline": 0.432283,
+        "skill": 0.063339,
+        "block_len": 5,
+        "block_len_cis": {
+          "1x": {
+            "block_len": 5,
+            "ci_low": -0.058461,
+            "ci_high": 0.156593
+          },
+          "2x": {
+            "block_len": 10,
+            "ci_low": -0.079699,
+            "ci_high": 0.174561
+          },
+          "4x": {
+            "block_len": 20,
+            "ci_low": -0.091239,
+            "ci_high": 0.190953
+          }
+        },
+        "alpha_bonferroni": 0.0125,
+        "folds_positive": 3,
+        "folds_evaluated": 5,
+        "verdict": "NO_VOL_SKILL"
+      },
+      "overall_qlike_verdict": "NO_VOL_SKILL"
+    }
+  },
+  "T4_close_to_close_non_tradeable": {
+    "role": "CONTEXT_ONLY_NON_TRADEABLE",
+    "naive_sign_gap_accuracy_pct": 68.81,
+    "naive_sign_sp500_accuracy_pct": 58.52,
+    "warning": "NON_TRADEABLE: gap is already priced in at 09:15 IST open; never cite T4 as tradeable alpha."
+  },
+  "leak_canary_counterexample_not_verdict": {
+    "feature": "n225_same_day_close_ret_LEAK_CANARY",
+    "target": "c2c_ret",
+    "spurious_bss": 0.034867,
+    "spurious_verdict": "VERIFIED_SKILL",
+    "note": "Counterexample proving same-day Nikkei close (known 11:30/12:00 IST) leaks future info into 09:00 IST decisions."
+  },
+  "placebo_shifts_T2_logreg_l2": {
+    "shift_-5": {
+      "bss": 0.0089,
+      "skill_verdict": "INCONCLUSIVE"
+    },
+    "shift_-3": {
+      "bss": 0.002679,
+      "skill_verdict": "NO_SKILL"
+    },
+    "shift_-2": {
+      "bss": 0.004153,
+      "skill_verdict": "NO_SKILL"
+    },
+    "shift_-1": {
+      "bss": 0.004242,
+      "skill_verdict": "NO_SKILL"
+    },
+    "shift_+1": {
+      "bss": 0.012525,
+      "skill_verdict": "INCONCLUSIVE"
+    },
+    "shift_+2": {
+      "bss": 0.008626,
+      "skill_verdict": "INCONCLUSIVE"
+    },
+    "shift_+3": {
+      "bss": 0.000252,
+      "skill_verdict": "NO_SKILL"
+    },
+    "shift_+5": {
+      "bss": 0.00779,
+      "skill_verdict": "INCONCLUSIVE"
+    }
+  },
+  "verified_asia_edge_any": false
+}

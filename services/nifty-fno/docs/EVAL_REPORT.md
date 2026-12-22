@@ -188,3 +188,22 @@ Pre-registered in `config/daily_fno_feature_sets.yaml` (Protocol `1.2.0`, `n_can
 - **Local `data/prediction_log.db`:** exists=`True`, logged predictions=`0`, resolved=`0`.
 - **Daily Ops Runner:** `nifty-fno daily-job` (schedule documented in `docs/DAILY_JOB_SCHEDULE.md`; retains raw HTTP bytes & headers under `data/nse_archives/raw/`).
 - **Phase 20 Prefix Checkpoints (F6 Fixed):** Crossed checkpoints are evaluated strictly on the first `c` resolved outcomes and persisted append-only in `live_oos_checkpoint_results` (UPDATE/DELETE triggers abort); rolling degradation revocations persist in `live_oos_revocations`.
+
+## 8. Phase 21 Asia-Lead (Japan & APAC) Study (`docs/phase21_asia_lead_report.json`)
+
+- Protocol `1.2.1` | Decision cutoff: `09:00 IST` | `verified_asia_edge_any=False` | `signal_wiring: NONE`
+- `GIFT Nifty`: excluded (`SGX -> NSE IX` 2023-07-03; 23.5h expansion 2026-11-02; no free legitimate historical OHLC archive).
+- **`T1` Opening Gap (`CONTEXT_ONLY`):** `controls_only` R²=`0.2143` (`69.16%`) → `controls_plus_asia` R²=`0.284` (`73.16%`); naive `sign(S&P)`=`70.29%`.
+
+| Target (`PRIMARY_VERDICT`) | Feature Set | Learner | BSS / QLIKE Skill | Verdict |
+| :--- | :--- | :--- | ---: | :--- |
+| `T2_after_open_direction` | `controls_only` | `logreg_l2` | `+0.0111` (MDE `0.015453`) | **`INCONCLUSIVE`** |
+| `T2_after_open_direction` | `controls_only` | `lgbm_small` | `+0.0071` (MDE `0.011795`) | **`NO_SKILL`** |
+| `T2_after_open_direction` | `controls_plus_asia` | `logreg_l2` | `-0.0038` (MDE `0.021006`) | **`NO_SKILL`** |
+| `T2_after_open_direction` | `controls_plus_asia` | `lgbm_small` | `+0.0084` (MDE `0.012778`) | **`NO_SKILL`** |
+| `T3_after_open_range_vol` | `har_vix_gap` | `ridge_log_rv` | rat `+0.0991` / sme `+0.0884` | **`NO_VOL_SKILL`** |
+| `T3_after_open_range_vol` | `har_vix_gap_plus_asia` | `ridge_log_rv` | rat `+0.0744` / sme `+0.0633` | **`NO_VOL_SKILL`** |
+
+- **`T4` Close-to-Close (`NON_TRADEABLE`):** naive `sign(gap)`=`68.81%`, naive `sign(S&P)`=`58.52%`.
+- **Leak Canary (same-day `N225` close → `c2c`, counterexample only):** BSS=`+0.0349` (`VERIFIED_SKILL`).
+- **Placebo Shifts (`-5..+5` on `T2`):** zero `VERIFIED_SKILL` across all 8 shifted lags.
