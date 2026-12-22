@@ -1,0 +1,94 @@
+# Phase 19 — Pre-registered Cost-Aware Daily Option Replay v2 Configuration (F3, F4, F5, F9)
+# Committed ALONE before any Phase 19 code or replay execution.
+# Supersedes option_replay.yaml (preserved intact for Phase 16 archive reproduction).
+
+schema_version: "option-replay-v2"
+protocol_version: "1.2.1"
+mode: "HISTORICAL_OPTION_REPLAY"
+data_disclosure: >-
+  End-of-day NIFTY OPTIDX bhavcopy prices only (entry at next-day OPEN after T-1 08:45 IST decision,
+  exit at CLOSE k trading days later or intrinsic expiry payoff from official settlement index S_T).
+  No intraday bid/ask quotes exist; slippage_grid_pct_per_side evaluates friction sensitivity honestly.
+
+amendment_rationale: >-
+  Audit findings F3, F4, F5, F9: replaces cumulative-sum percent drawdown with a fixed-capital
+  INR equity curve and concurrency cap; adds gross / statutory / slippage / net decomposition,
+  slippage grid {0, 0.25, 0.5, 1.0, 2.0}% per side, and break-even slippage; replaces cash-hiding
+  overlay deltas with per-trade selection effect (active minus inactive), >=10,000 clustered placebo
+  draws, >=100 active trade gate, and Holm-Bonferroni correction across 18 cells + overlays; replaces
+  same-day entry volume filtering with pre-decision liquidity check + skip-if-no-trade-at-next-open
+  + last-settle fallback flagging for missing exit quotes.
+
+contract_selection:
+  symbol: "NIFTY"
+  instrument_type: "OPTIDX"
+  min_entry_dte_calendar_days: 3
+  strike_step_pts: 50.0
+  atm_reference: "signal_day_spot_close"
+  pre_decision_min_signal_day_oi: 1
+  require_next_open_gt: 0.05
+  missing_exit_quote_rule: "last_known_settle_flagged"
+  lots: 1
+
+sizing:
+  starting_capital_inr: 500000.0
+  max_concurrent_positions: 5
+  fixed_lots_per_trade: 1
+
+costs:
+  charges_schedule_file: "config/rules/charges_schedule.yaml"
+  lot_sizes_file: "config/rules/market_lot_sizes.yaml"
+  primary_slippage_pct_per_side: 0.01
+  slippage_grid_pct_per_side: [0.0, 0.0025, 0.005, 0.01, 0.02]
+  expiry_stt_mode: "options_stt_exercise_rate_when_itm_settled_else_zero"
+
+horizons:
+  1d: 1
+  3d: 3
+  5d: 5
+
+strategies:
+  long_atm_call:
+    side: "long"
+    legs: ["CE"]
+  long_atm_put:
+    side: "long"
+    legs: ["PE"]
+  long_atm_straddle:
+    side: "long"
+    legs: ["CE", "PE"]
+  short_atm_call_info:
+    side: "short"
+    legs: ["CE"]
+    informational_only: true
+  short_atm_put_info:
+    side: "short"
+    legs: ["PE"]
+    informational_only: true
+  short_atm_straddle_info:
+    side: "short"
+    legs: ["CE", "PE"]
+    informational_only: true
+
+overlay_rules:
+  direction_overlay_1d_fno_iv_v3_lr:
+    horizon: "1d"
+    signal_source: "phase18_1d_price_plus_fno_iv_v3_logreg_l2_oos"
+    prob_threshold: 0.45
+    benchmark_strategy: "long_atm_call"
+  vol_filter_straddle_1d_har:
+    horizon: "1d"
+    signal_source: "phase17_1d_har_rv_smearing_vs_vix_1d_var"
+    benchmark_strategy: "long_atm_straddle"
+
+evaluation:
+  seed: 42
+  alpha_family: 0.05
+  multiplicity_correction: "holm_bonferroni"
+  min_block_length_multiplier_k: 2
+  min_block_length_floor: 5
+  n_boot_draws: 5000
+  placebo_draws: 10000
+  min_active_trades: 100
+  verdict_labels: ["VERIFIED_SELECTION_SKILL", "NO_SELECTION_SKILL", "INSUFFICIENT_TRADES"]
+  claim_option_pnl_as_live_edge: false
