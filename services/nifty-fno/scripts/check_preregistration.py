@@ -105,6 +105,16 @@ def _collect_config_symbols(config_path: Path) -> dict[str, set[str]]:
     # Support replay config keys
     if isinstance(raw.get("strategies"), dict):
         learners.update(str(k) for k in raw["strategies"].keys())
+    # Support nested touch_model section (trade_view_v1.yaml)
+    touch_cfg = raw.get("touch_model")
+    if isinstance(touch_cfg, dict):
+        for section in ("learners", "candidates"):
+            if isinstance(touch_cfg.get(section), dict):
+                learners.update(str(k) for k in touch_cfg[section].keys())
+        if isinstance(touch_cfg.get("losses"), dict):
+            losses.update(str(k) for k in touch_cfg["losses"].keys())
+        if isinstance(touch_cfg.get("baselines"), dict):
+            baselines.update(str(k) for k in touch_cfg["baselines"].keys())
     return {
         "feature_sets": feature_sets,
         "learners": learners,
