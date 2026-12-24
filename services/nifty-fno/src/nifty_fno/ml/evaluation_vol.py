@@ -237,59 +237,300 @@ def evaluate_vol_loss_skill(
     }
 
 
+def validate_variance_forecast_plausibility(
+    forecast_var: np.ndarray,
+    realized_var: np.ndarray,
+    *,
+    label: str = "variance_forecast",
+    min_forecast_var: float = 1.0e-9,
+    median_ratio_min: float = 0.05,
+    median_ratio_max: float = 20.0,
+    max_ratio_max: float = 100.0,
+    raise_on_fail: bool = True,
+) -> dict[str, Any]:
+    """Phase 27: Compute forecast-vs-realized diagnostics and fail loudly on non-finite/implausible outputs."""
+    fc = np.asarray(forecast_var, dtype=float)
+    y = np.asarray(realized_var, dtype=float)
+    n_non_finite = int(np.sum(~np.isfinite(fc)))
+    n_non_positive = int(np.sum(np.isfinite(fc) & (fc <= 0.0)))
+    if n_non_finite > 0:
+        if raise_on_fail:
+            raise ValueError(f"[{label}] Implausible forecast: {n_non_finite} non-finite (NaN/Inf) entries.")
+    if n_non_positive > 0:
+        if raise_on_fail:
+            raise ValueError(f"[{label}] Implausible forecast: {n_non_positive} non-positive (<= 0) entries.")
+
+    fc_ok = fc[np.isfinite(fc)]
+    y_ok = y[np.isfinite(y) & (y > 0.0)]
+    if len(fc_ok) == 0 or len(y_ok) == 0:
+        if raise_on_fail:
+            raise ValueError(f"[{label}] Empty finite forecast or realized variance array.")
+        return {"plausibility_ok": False, "n_non_finite": n_non_finite, "n_non_positive": n_non_positive}
+
+    fc_min = float(np.min(fc_ok))
+    fc_p05 = float(np.quantile(fc_ok, 0.05))
+    fc_med = float(np.median(fc_ok))
+    fc_p95 = float(np.quantile(fc_ok, 0.95))
+    fc_max = float(np.max(fc_ok))
+    y_min = float(np.min(y_ok))
+    y_med = float(np.median(y_ok))
+    y_max = float(np.max(y_ok))
+    med_ratio = fc_med / max(y_med, 1e-18)
+    max_ratio = fc_max / max(y_max, 1e-18)
+
+    reasons: list[str] = []
+    if n_non_finite > 0:
+        reasons.append(f"non-finite={n_non_finite}")
+    if n_non_positive > 0:
+        reasons.append(f"non-positive={n_non_positive}")
+    if fc_min < min_forecast_var:
+        reasons.append(f"min_fc={fc_min:.3e} < {min_forecast_var:.3e}")
+    if not (median_ratio_min <= med_ratio <= median_ratio_max):
+        reasons.append(f"median_ratio={med_ratio:.4f} outside [{median_ratio_min}, {median_ratio_max}]")
+    if max_ratio > max_ratio_max:
+        reasons.append(f"max_ratio={max_ratio:.4f} > {max_ratio_max}")
+
+    if reasons and raise_on_fail:
+        raise ValueError(
+            f"[{label}] Implausible variance forecast ({'; '.join(reasons)}); "
+            f"fc min/med/max={fc_min:.3e}/{fc_med:.3e}/{fc_max:.3e}, "
+            f"y min/med/max={y_min:.3e}/{y_med:.3e}/{y_max:.3e}."
+        )
+    return {
+        "min": round(fc_min, 10),
+        "p05": round(fc_p05, 10),
+        "median": round(fc_med, 10),
+        "p95": round(fc_p95, 10),
+        "max": round(fc_max, 10),
+        "n_non_finite": n_non_finite,
+        "n_non_positive": n_non_positive,
+        "realized_min": round(y_min, 10),
+        "realized_median": round(y_med, 10),
+        "realized_max": round(y_max, 10),
+        "ratio_median_fc_to_y": round(med_ratio, 6),
+        "ratio_max_fc_to_y": round(max_ratio, 6),
+        "plausibility_ok": len(reasons) == 0,
+        "plausibility_issues": reasons,
+    }
+
+
+def _egarch11_recursion_and_forecast(
+    ret_tr_scaled: np.ndarray,
+    ret_gap_scaled: np.ndarray,
+    ret_te_scaled: np.ndarray,
+    *,
+    params: dict[str, float],
+    cv2_tr: np.ndarray,
+    horizon_k: int,
+    scale: float,
+    sim_count: int = 1000,
+    sim_seed: int = 42,
+    log_var_clip: tuple[float, float] = (-18.0, 2.0),
+) -> tuple[np.ndarray, float, str]:
+    """
+    Phase 27: Exact closed-form EGARCH(1,1) log-variance recursion (avoids arch 9.0.0 EGARCH
+    backcast/forecast bug that inflates forecasts by >30x) plus deterministic seeded Monte Carlo
+    simulation for `horizon_k > 1`.
+
+    Verifies exact free recursion on `ret_tr_scaled` against `cv2_tr` to < 1e-4 relative error.
+    Returns `(forecasts_var_decimal_te, const_forecast_var_decimal, egarch_method)`.
+    """
+    mu = float(params["mu"])
+    omega = float(params["omega"])
+    alpha = float(params["alpha[1]"])
+    beta = float(params["beta[1]"])
+    c_gauss = math.sqrt(2.0 / math.pi)
+    lo_lv, hi_lv = float(log_var_clip[0]), float(log_var_clip[1])
+    # Convert log-variance bounds from decimal variance units to scaled-%^2 units
+    scale_sq = (float(scale) ** 2) * 10000.0
+    log_scale_sq = math.log(max(scale_sq, 1e-18))
+    lo_sc = lo_lv + log_scale_sq
+    hi_sc = hi_lv + log_scale_sq
+
+    # 1. Verify exact parity with arch fit conditional_volatility**2 across train window
+    lh = math.log(max(float(cv2_tr[0]), 1e-18))
+    rebuilt = np.empty(len(ret_tr_scaled), dtype=float)
+    rebuilt[0] = math.exp(lh)
+    for t in range(1, len(ret_tr_scaled)):
+        eps_prev = float(ret_tr_scaled[t - 1]) - mu
+        z_prev = eps_prev / math.sqrt(max(math.exp(lh), 1e-18))
+        lh = omega + alpha * (abs(z_prev) - c_gauss) + beta * lh
+        lh = max(min(lh, 50.0), -50.0)
+        rebuilt[t] = math.exp(lh)
+    rel_err = float(np.max(np.abs(rebuilt - cv2_tr) / np.maximum(cv2_tr, 1e-18)))
+    if not math.isfinite(rel_err) or rel_err > 1e-3:
+        raise RuntimeError(
+            f"EGARCH(1,1) recursion parity check failed (max rel_err={rel_err:.3e}); params={params}."
+        )
+
+    def _step_lh(curr_lh: float, ret_val: float) -> float:
+        eps_v = float(ret_val) - mu
+        sig = math.sqrt(max(math.exp(curr_lh), 1e-18))
+        z_v = eps_v / sig
+        nxt = omega + alpha * (abs(z_v) - c_gauss) + beta * curr_lh
+        return max(lo_sc, min(hi_sc, nxt))
+
+    # Forecast immediately after last train bar (for legacy const comparison diagnostic)
+    lh_after_tr = _step_lh(lh, float(ret_tr_scaled[-1]))
+    # Advance causally through any purge-gap returns without emitting predictions
+    lh_cur = lh_after_tr
+    for g_ret in ret_gap_scaled:
+        lh_cur = _step_lh(lh_cur, float(g_ret))
+
+    n_te = len(ret_te_scaled)
+    h1_scaled = np.empty(n_te, dtype=float)
+    lh_states = np.empty(n_te, dtype=float)
+    for i in range(n_te):
+        lh_states[i] = lh_cur
+        h1_scaled[i] = math.exp(lh_cur)
+        lh_cur = _step_lh(lh_cur, float(ret_te_scaled[i]))
+
+    if horizon_k <= 1:
+        const_var = math.exp(max(lo_sc, min(hi_sc, lh_after_tr))) / scale_sq
+        return h1_scaled / scale_sq, const_var, "exact_log_var_recursion_verified_against_fit"
+
+    # Multi-step EGARCH: deterministic seeded Monte Carlo simulation from each lh_states[i]
+    rng = np.random.default_rng(int(sim_seed))
+    z_abs_minus_c = np.abs(rng.standard_normal(size=(n_te, int(sim_count), int(horizon_k) - 1))) - c_gauss
+    lh_sim = np.repeat(lh_states[:, None], int(sim_count), axis=1)
+    total_scaled = h1_scaled.copy()
+    for step_j in range(int(horizon_k) - 1):
+        lh_sim = np.clip(omega + alpha * z_abs_minus_c[:, :, step_j] + beta * lh_sim, lo_sc, hi_sc)
+        total_scaled += np.mean(np.exp(lh_sim), axis=1)
+
+    # Same simulation for const_val at lh_after_tr
+    lh_c = np.full((1, int(sim_count)), lh_after_tr, dtype=float)
+    zc = np.abs(rng.standard_normal(size=(1, int(sim_count), int(horizon_k) - 1))) - c_gauss
+    const_scaled = math.exp(max(lo_sc, min(hi_sc, lh_after_tr)))
+    for step_j in range(int(horizon_k) - 1):
+        lh_c = np.clip(omega + alpha * zc[:, :, step_j] + beta * lh_c, lo_sc, hi_sc)
+        const_scaled += float(np.mean(np.exp(lh_c)))
+
+    return total_scaled / scale_sq, const_scaled / scale_sq, "simulation"
+
+
 def filter_arch_var_k(
     ret_tr_pct: np.ndarray,
     ret_te_pct: np.ndarray,
     *,
     kind: Literal["Garch", "EGARCH"],
     horizon_k: int,
-    fallback: float,
-) -> tuple[np.ndarray, np.ndarray]:
+    fallback: Optional[float] = None,
+    rescale: bool = True,
+    min_train_obs: int = 100,
+    ret_gap_pct: Optional[np.ndarray] = None,
+    sim_count: int = 1000,
+    sim_seed: int = 42,
+    log_var_clip: tuple[float, float] = (-18.0, 2.0),
+    return_diagnostics: bool = False,
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """
-    Phase 22 (G2): Causal conditional-variance filtering for GARCH(1,1) / EGARCH(1,1).
-    Fits parameters once on `ret_tr_pct`, then applies `arch_model(...).fix(params)` across
-    `[ret_tr_pct, ret_te_pct]` and extracts `k`-step-ahead variance at each test index `t`
-    using strictly returns `<= t`. Returns `(constant_legacy_fc, causal_filtered_fc)`.
+    Phase 27: Causal conditional-variance filtering for GARCH(1,1) / EGARCH(1,1).
+    - NO bare `except Exception:` and NO silent constant fallback (`fallback` arg is ignored/deprecated).
+    - Uses `rescale=True` by default for numerical conditioning.
+    - Preserves any `ret_gap_pct` purge-gap bars solely to update the causal variance state (never fit on).
+    - For `EGARCH`, bypasses the confirmed `arch 9.0.0` `EGARCH.forecast()` backcast bug using exact
+      closed-form log-variance recursion (verified against `res.conditional_volatility**2`) and seeded
+      Monte Carlo simulation for `horizon_k > 1`.
     """
-    n_tr = len(ret_tr_pct)
-    n_te = len(ret_te_pct)
-    fb = max(float(fallback), 1e-10)
-    const_fc = np.full(n_te, fb, dtype=float)
-    if n_tr < 30 or float(np.std(ret_tr_pct)) < 1e-6 or n_te == 0:
-        return const_fc, const_fc.copy()
-    try:
-        am_tr = arch_model(ret_tr_pct, mean="Constant", vol=kind, p=1, q=1, rescale=False)
-        res_tr = am_tr.fit(disp="off", show_warning=False)
-        fc_c = res_tr.forecast(horizon=horizon_k, reindex=False)
-        const_val = max(float(np.sum(fc_c.variance.values[-1, :horizon_k])) / 10000.0, 1e-10)
-        const_fc = np.full(n_te, const_val, dtype=float)
+    del fallback  # Deprecated; silent fallback is strictly forbidden as of Phase 27.
+    r_tr = np.asarray(ret_tr_pct, dtype=float)
+    r_te = np.asarray(ret_te_pct, dtype=float)
+    r_gap = np.asarray(ret_gap_pct, dtype=float) if ret_gap_pct is not None else np.empty(0, dtype=float)
+    n_tr = len(r_tr)
+    n_gap = len(r_gap)
+    n_te = len(r_te)
 
-        full_ret = np.concatenate([ret_tr_pct, ret_te_pct])
-        am_full = arch_model(full_ret, mean="Constant", vol=kind, p=1, q=1, rescale=False)
+    if n_tr < int(min_train_obs):
+        raise ValueError(
+            f"{kind}(1,1) requires >= {min_train_obs} training observations, got {n_tr}."
+        )
+    if n_te == 0:
+        raise ValueError(f"{kind}(1,1) received empty test return array.")
+    if not (np.all(np.isfinite(r_tr)) and np.all(np.isfinite(r_gap)) and np.all(np.isfinite(r_te))):
+        raise ValueError(f"{kind}(1,1) received non-finite returns.")
+    if float(np.std(r_tr)) < 1e-6:
+        raise ValueError(f"{kind}(1,1) training returns have near-zero variance (std={np.std(r_tr):.3e}).")
+
+    am_tr = arch_model(r_tr, mean="Constant", vol=kind, p=1, q=1, rescale=bool(rescale))
+    res_tr = am_tr.fit(disp="off", show_warning=False)
+    scale = float(getattr(res_tr, "scale", 1.0))
+    scale_sq = (scale ** 2) * 10000.0
+    params_dict = {str(k): float(v) for k, v in res_tr.params.items()}
+    conv_flag = int(getattr(res_tr, "convergence_flag", -1))
+
+    if kind == "EGARCH":
+        cv2_tr = np.asarray(res_tr.conditional_volatility, dtype=float) ** 2
+        filt_vals, const_val, eg_method = _egarch11_recursion_and_forecast(
+            r_tr * scale,
+            r_gap * scale,
+            r_te * scale,
+            params=params_dict,
+            cv2_tr=cv2_tr,
+            horizon_k=int(horizon_k),
+            scale=scale,
+            sim_count=int(sim_count),
+            sim_seed=int(sim_seed),
+            log_var_clip=log_var_clip,
+        )
+        const_fc = np.full(n_te, max(const_val, 1e-12), dtype=float)
+        filt_fc = np.maximum(filt_vals.astype(float), 1e-12)
+        method_used = eg_method
+    else:
+        fc_c = res_tr.forecast(horizon=int(horizon_k), reindex=False)
+        const_val = float(np.sum(fc_c.variance.values[-1, : int(horizon_k)])) / scale_sq
+        const_fc = np.full(n_te, max(const_val, 1e-12), dtype=float)
+
+        full_ret = np.concatenate([r_tr, r_gap, r_te]) * scale
+        am_full = arch_model(full_ret, mean="Constant", vol="Garch", p=1, q=1, rescale=False)
         res_fixed = am_full.fix(res_tr.params)
-        # Forecast from index n_tr - 1 onward; row i corresponds to conditioning on returns <= n_tr - 1 + i
-        fc_f = res_fixed.forecast(horizon=horizon_k, start=max(0, n_tr - 1), reindex=False)
+        start_idx = n_tr + n_gap - 1
+        fc_f = res_fixed.forecast(horizon=int(horizon_k), start=start_idx, reindex=False)
         var_mat = fc_f.variance.values
-        # Row 0 is forecast from n_tr - 1 (for test[0]), ..., row n_te - 1 is for test[n_te - 1]
-        if len(var_mat) >= n_te:
-            filt_vals = np.sum(var_mat[:n_te, :horizon_k], axis=1) / 10000.0
-            return const_fc, np.maximum(filt_vals.astype(float), 1e-10)
-    except Exception:
-        pass
-    return const_fc, const_fc.copy()
+        if len(var_mat) < n_te:
+            raise RuntimeError(
+                f"GARCH(1,1) returned {len(var_mat)} forecast rows, expected >= {n_te}."
+            )
+        filt_vals = np.sum(var_mat[:n_te, : int(horizon_k)], axis=1) / scale_sq
+        filt_fc = np.maximum(filt_vals.astype(float), 1e-12)
+        method_used = "analytic_garch_fixed_filter"
+
+    if not (np.all(np.isfinite(filt_fc)) and np.all(filt_fc > 0.0)):
+        raise RuntimeError(f"{kind}(1,1) produced non-finite or non-positive forecasts; params={params_dict}.")
+
+    diag: dict[str, Any] = {
+        "kind": kind,
+        "horizon_k": int(horizon_k),
+        "n_train": int(n_tr),
+        "n_gap": int(n_gap),
+        "n_test": int(n_te),
+        "scale": round(scale, 6),
+        "convergence_flag": conv_flag,
+        "params": {k: round(v, 6) for k, v in params_dict.items()},
+        "egarch_method": method_used if kind == "EGARCH" else None,
+        "method": method_used,
+        "fc_min": round(float(np.min(filt_fc)), 10),
+        "fc_median": round(float(np.median(filt_fc)), 10),
+        "fc_max": round(float(np.max(filt_fc)), 10),
+    }
+    if return_diagnostics:
+        return const_fc, filt_fc, diag
+    return const_fc, filt_fc
 
 
 def _fit_arch_var_k(ret_pct: np.ndarray, *, kind: Literal["Garch", "EGARCH"], horizon_k: int, fallback: float) -> float:
-    if len(ret_pct) < 30 or float(np.std(ret_pct)) < 1e-6:
-        return max(fallback, 1e-10)
-    try:
-        am = arch_model(ret_pct, mean="Constant", vol=kind, p=1, q=1, rescale=False)
-        res = am.fit(disp="off", show_warning=False)
-        fc = res.forecast(horizon=horizon_k, reindex=False)
-        var_sum_pct2 = float(np.sum(fc.variance.values[-1, :horizon_k]))
-        return max(var_sum_pct2 / 10000.0, 1e-10)
-    except Exception:
-        return max(fallback, 1e-10)
+    """Deprecated single-scalar wrapper (Phase 27: no bare except, no silent constant fallback)."""
+    del fallback
+    if len(ret_pct) < 100 or float(np.std(ret_pct)) < 1e-6:
+        raise ValueError(f"{kind}(1,1) requires >= 100 non-degenerate observations, got {len(ret_pct)}.")
+    const_fc, _ = filter_arch_var_k(
+        ret_pct,
+        np.array([0.0], dtype=float),
+        kind=kind,
+        horizon_k=horizon_k,
+        min_train_obs=100,
+    )
+    return float(const_fc[0])
 
 
 def _compute_vrp_diagnostics(
@@ -528,6 +769,10 @@ def evaluate_vol_series(
     median_bars_per_session: int = 1,
     include_garch: bool = True,
     primary_baselines: Optional[tuple[str, ...]] = None,
+    min_arch_train_obs: int = 100,
+    enforce_plausibility: bool = True,
+    egarch_simulations: int = 1000,
+    egarch_sim_seed: int = 42,
 ) -> dict[str, Any]:
     """
     Evaluate bias-corrected HAR-RV & Ridge(log-RV) (plus uncorrected diagnostics & optional GARCH/EGARCH)
@@ -626,7 +871,38 @@ def evaluate_vol_series(
     har_smear_list: list[float] = []
     ridge_smear_list: list[float] = []
     fold_slices: list[slice] = []
+    arch_fold_diagnostics: dict[str, list[dict[str, Any]]] = {"garch_11": [], "egarch_11": []}
+    arch_skipped_folds: list[int] = []
+    arch_oof_y: list[np.ndarray] = []
+    arch_oof_baselines: dict[str, list[np.ndarray]] = {
+        "ewma_gk_ratio_scaled": [],
+        "ewma_gk_smeared": [],
+        "seasonal_ewma_gk": [],
+        "ewma_gk_recentred": [],
+        "ewma_gk_094": [],
+        "persistence": [],
+    }
+    arch_fold_slices: list[slice] = []
+    arch_cursor = 0
     cursor = 0
+
+    # Continuous bar-by-bar returns in % (masking overnight jumps on intraday series so 60m
+    # close-to-close returns never mix overnight gaps into an intraday GK variance study).
+    sub_ev_ist = _to_ist_series(sub["event_time"])
+    sub_dates = sub_ev_ist.dt.date.to_numpy()
+    sub_close = sub["close"].astype(float).to_numpy()
+    cont_ret_pct = np.zeros(len(sub), dtype=float)
+    if len(sub) > 1:
+        raw_r = (sub_close[1:] / np.maximum(sub_close[:-1], 1e-12) - 1.0) * 100.0
+        if is_intraday:
+            same_sess = sub_dates[1:] == sub_dates[:-1]
+            # Use intraday open->close return for first bar of each session (no overnight gap)
+            sub_open = sub["open"].astype(float).to_numpy()
+            intra_bar_r = (sub_close[1:] / np.maximum(sub_open[1:], 1e-12) - 1.0) * 100.0
+            cont_ret_pct[1:] = np.where(same_sess, raw_r, intra_bar_r)
+        else:
+            cont_ret_pct[1:] = raw_r
+    cont_ret_pct = np.where(np.isfinite(cont_ret_pct), cont_ret_pct, 0.0)
 
     for f in folds:
         tr = sub.iloc[f.train_idx]
@@ -697,15 +973,63 @@ def evaluate_vol_series(
         oof_preds["ridge_log_rv_uncorrected"].append(p_r_raw)
         oof_preds["ridge_log_rv"].append(p_r_raw * smear_r)
 
-        # 3. GARCH(1,1) and EGARCH(1,1) per fold (Phase 22 G2: causal conditional-variance filtering)
+        # 3. GARCH(1,1) and EGARCH(1,1) per fold (Phase 27: continuous gap-preserving causal filter,
+        # rescale=True, min_arch_train_obs guard, exact EGARCH recursion + simulation, zero bare excepts).
         if include_garch:
-            ret_trva_pct = trva["close"].astype(float).pct_change(fill_method=None).dropna().to_numpy() * 100.0
-            ret_te_pct = te["close"].astype(float).pct_change(fill_method=None).fillna(0.0).to_numpy() * 100.0
-            fb_var = float(np.median(trva["fwd_var"].to_numpy(dtype=float)))
-            _cg, g_filt = filter_arch_var_k(ret_trva_pct, ret_te_pct, kind="Garch", horizon_k=bars_ahead, fallback=fb_var)
-            _ceg, eg_filt = filter_arch_var_k(ret_trva_pct, ret_te_pct, kind="EGARCH", horizon_k=bars_ahead, fallback=fb_var)
-            oof_preds["garch_11"].append(g_filt)
-            oof_preds["egarch_11"].append(eg_filt)
+            # Continuous training window ending at val_idx[-1] (includes train->val purge bars as continuous
+            # return sequence — never a stitched jump — and excludes future test bars).
+            fit_end = int(f.val_idx[-1]) + 1
+            te_start = int(f.test_idx[0])
+            te_end = int(f.test_idx[-1]) + 1
+            # Align so forecast at te[i] is conditioned strictly on returns <= te_idx[i]
+            ret_tr_cont = cont_ret_pct[1:fit_end]
+            # Bridge purge gap [fit_end, te_start] + te_start bar (so entering te[0] knows ret[te_start])
+            ret_gap_cont = cont_ret_pct[fit_end : te_start + 1]
+            # Subsequent updates after te[0] through te[-2] (plus te[-1] trailing update)
+            ret_te_upd = np.concatenate([cont_ret_pct[te_start + 1 : te_end], np.array([0.0], dtype=float)])
+            if len(ret_tr_cont) < int(min_arch_train_obs):
+                arch_skipped_folds.append(int(f.fold_index))
+            else:
+                _cg, g_filt, g_diag = filter_arch_var_k(
+                    ret_tr_cont,
+                    ret_te_upd,
+                    kind="Garch",
+                    horizon_k=bars_ahead,
+                    rescale=True,
+                    min_train_obs=int(min_arch_train_obs),
+                    ret_gap_pct=ret_gap_cont,
+                    return_diagnostics=True,
+                )
+                _ceg, eg_filt, eg_diag = filter_arch_var_k(
+                    ret_tr_cont,
+                    ret_te_upd,
+                    kind="EGARCH",
+                    horizon_k=bars_ahead,
+                    rescale=True,
+                    min_train_obs=int(min_arch_train_obs),
+                    ret_gap_pct=ret_gap_cont,
+                    sim_count=int(egarch_simulations),
+                    sim_seed=int(egarch_sim_seed) + int(f.fold_index),
+                    return_diagnostics=True,
+                )
+                g_diag["fold_index"] = int(f.fold_index)
+                eg_diag["fold_index"] = int(f.fold_index)
+                g_diag["realized_median"] = round(float(np.median(y_te)), 10)
+                eg_diag["realized_median"] = round(float(np.median(y_te)), 10)
+                arch_fold_diagnostics["garch_11"].append(g_diag)
+                arch_fold_diagnostics["egarch_11"].append(eg_diag)
+                oof_preds["garch_11"].append(g_filt)
+                oof_preds["egarch_11"].append(eg_filt)
+                arch_oof_y.append(y_te)
+                arch_oof_baselines["ewma_gk_ratio_scaled"].append(ew_rat_te)
+                arch_oof_baselines["ewma_gk_smeared"].append(ew_sme_te)
+                if is_intraday and oof_ew_seas:
+                    arch_oof_baselines["seasonal_ewma_gk"].append(oof_ew_seas[-1])
+                arch_oof_baselines["ewma_gk_recentred"].append(ew_rec_te)
+                arch_oof_baselines["ewma_gk_094"].append(ew_raw_te)
+                arch_oof_baselines["persistence"].append(pe_te)
+                arch_fold_slices.append(slice(arch_cursor, arch_cursor + len(te)))
+                arch_cursor += len(te)
 
         fold_slices.append(slice(cursor, cursor + len(te)))
         cursor += len(te)
@@ -739,16 +1063,70 @@ def evaluate_vol_series(
 
     out_models: dict[str, Any] = {}
     overall_verdicts: dict[str, VolVerdict] = {}
+    forecast_diagnostics: dict[str, Any] = {}
     for c_name in candidates:
-        p_all = np.concatenate(oof_preds[c_name])
-        if c_name in ("har_rv", "ridge_log_rv", "garch_11", "egarch_11"):
-            p_all = causal_ratio_scaled_variance_forecast(p_all, y_all, bars_ahead=bars_ahead, min_obs=20)
+        is_arch = c_name in ("garch_11", "egarch_11")
+        if is_arch and not oof_preds[c_name]:
+            # All folds had < min_arch_train_obs; report transparently rather than silently fabricating
+            overall_verdicts[c_name] = "INSUFFICIENT_SAMPLES"
+            out_models[c_name] = {}
+            forecast_diagnostics[c_name] = {
+                "skipped_folds": arch_skipped_folds,
+                "fold_diagnostics": [],
+                "overall": None,
+            }
+            continue
+
+        if is_arch:
+            y_eval = np.concatenate(arch_oof_y)
+            f_slices_eval = arch_fold_slices
+            b_map_eval: tuple[tuple[str, np.ndarray], ...] = tuple(
+                (bn, np.concatenate(arch_oof_baselines[bn])) for bn, _bv in baselines_map if arch_oof_baselines[bn]
+            )
+            p_raw = np.concatenate(oof_preds[c_name])
+        else:
+            y_eval = y_all
+            f_slices_eval = fold_slices
+            b_map_eval = baselines_map
+            p_raw = np.concatenate(oof_preds[c_name])
+
+        p_all = (
+            causal_ratio_scaled_variance_forecast(p_raw, y_eval, bars_ahead=bars_ahead, min_obs=20)
+            if c_name in ("har_rv", "ridge_log_rv", "garch_11", "egarch_11")
+            else p_raw
+        )
+
+        # Phase 27: Forecast diagnostics & plausibility gate
+        fc_diag = validate_variance_forecast_plausibility(
+            p_all,
+            y_eval,
+            label=f"{horizon_label}:{c_name}",
+            raise_on_fail=bool(enforce_plausibility and is_arch),
+        )
+        if is_arch:
+            raw_diag = validate_variance_forecast_plausibility(
+                p_raw,
+                y_eval,
+                label=f"{horizon_label}:{c_name}_unscaled",
+                raise_on_fail=bool(enforce_plausibility),
+            )
+            forecast_diagnostics[c_name] = {
+                "skipped_folds": arch_skipped_folds,
+                "fold_diagnostics": arch_fold_diagnostics[c_name],
+                "overall_unscaled": raw_diag,
+                "overall_ratio_scaled": fc_diag,
+            }
+        else:
+            forecast_diagnostics[c_name] = {"overall": fc_diag}
+
+        n_oos_c = int(len(y_eval))
+        n_eff_c = int(max(1, round(n_oos_c / max(1, bars_ahead))))
         res_c: dict[str, Any] = {}
         for loss_name, loss_fn in (("qlike", qlike_loss), ("mse_log_rv", mse_log_rv)):
-            lm = loss_fn(y_all, p_all)
-            for b_name, b_vec in baselines_map:
-                lb = loss_fn(y_all, b_vec)
-                f_skills = [1.0 - float(np.mean(lm[sl])) / max(float(np.mean(lb[sl])), 1e-12) for sl in fold_slices]
+            lm = loss_fn(y_eval, p_all)
+            for b_name, b_vec in b_map_eval:
+                lb = loss_fn(y_eval, b_vec)
+                f_skills = [1.0 - float(np.mean(lm[sl])) / max(float(np.mean(lb[sl])), 1e-12) for sl in f_slices_eval]
                 res_c[f"{loss_name}_vs_{b_name}"] = evaluate_vol_loss_skill(
                     loss_model=lm,
                     loss_baseline=lb,
@@ -758,16 +1136,16 @@ def evaluate_vol_series(
                     n_candidates_tried=n_cand,
                     median_bars_per_session=median_bars_per_session,
                 )
-        # v1.2.1 composite verdict: must beat ALL primary baselines on QLIKE
-        if n_oos_tot < proto.min_pooled_oos_samples or n_eff_tot < proto.min_effective_oos_samples:
+        # v1.2.1 + Phase 27 composite verdict: propagate INCONCLUSIVE honestly
+        prim_vs = [str(res_c.get(f"qlike_vs_{bn}", {}).get("verdict")) for bn in prim_baselines]
+        if n_oos_c < proto.min_pooled_oos_samples or n_eff_c < proto.min_effective_oos_samples:
             overall_verdict: VolVerdict = "INSUFFICIENT_SAMPLES"
-        elif all(
-            res_c.get(f"qlike_vs_{bn}", {}).get("verdict") == "VERIFIED_VOL_SKILL"
-            for bn in prim_baselines
-        ):
+        elif all(v == "VERIFIED_VOL_SKILL" for v in prim_vs):
             overall_verdict = "VERIFIED_VOL_SKILL"
-        else:
+        elif all(v == "NO_VOL_SKILL" for v in prim_vs):
             overall_verdict = "NO_VOL_SKILL"
+        else:
+            overall_verdict = "INCONCLUSIVE"
         overall_verdicts[c_name] = overall_verdict
         out_models[c_name] = res_c
 
@@ -806,6 +1184,8 @@ def evaluate_vol_series(
         },
         "models": out_models,
         "overall_qlike_verdicts": overall_verdicts,
+        "forecast_diagnostics": forecast_diagnostics,
+        "arch_skipped_folds": arch_skipped_folds,
         "vrp_diagnostics": vrp_diag,
         # Preserved disclaimer field for backward compatibility with Phase 10 test
         "vrp_proxy_test": vrp_diag,

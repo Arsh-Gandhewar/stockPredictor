@@ -1,0 +1,31 @@
+{
+  "schema_version": "panel-pooling-v1",
+  "protocol_version": "1.2.1",
+  "signal_wiring": "NONE",
+  "status": "NIFTY_ONLY",
+  "note": "Explicitly labeled NIFTY-only encompassing regression with Driscoll-Kraay/HAC autocorrelation-corrected SEs. Not a multi-underlying pooled panel.",
+  "git_head": "0dcbe1e54057dedec8b222650aa2db602c53fba8",
+  "config_blob_sha256": {
+    "services/nifty-fno/config/eval_protocol_v1.2.1.yaml": "ea7859094171d6a22407c0f54a0dc529f9c8d176e0eefecd0d77e8ee9d50af46",
+    "services/nifty-fno/config/panel_pooling_v1.yaml": "fc25336adb120a416b6cba09db64f64f9f1a4bcb239b2110747f94794cd95f34"
+  },
+  "generated_at_utc": "2026-12-24T03:43:46.923011+00:00",
+  "per_underlying_results": {
+    "NIFTY": {
+      "n_obs": 1233,
+      "n_dates": 1233,
+      "dk_max_lags": 6,
+      "har_coef": 0.279069,
+      "har_cluster_se": 0.259707,
+      "har_cluster_p_value": 0.28257542,
+      "har_dk_se": 0.180513,
+      "har_dk_p_value": 0.12236643,
+      "iv_coef": 0.414657,
+      "iv_cluster_se": 0.110179,
+      "iv_cluster_p_value": 0.00016755,
+      "iv_dk_se": 0.111842,
+      "iv_dk_p_value": 0.0002186,
+      "r2": 0.097048
+    }
+  }
+}

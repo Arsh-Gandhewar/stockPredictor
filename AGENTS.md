@@ -56,3 +56,9 @@ To add `quantx-engineering-context` to an MCP client configuration (e.g. `claude
 }
 ```
 *(Note: Keep this completely separate from the financial trading MCP server `apps/mcp-server`)*.
+
+---
+
+## Local AI Rewriter Contract
+
+The app offers an offline local LLM (Ollama) that only rewrites verified facts into plain English; deterministic text is always the fallback.

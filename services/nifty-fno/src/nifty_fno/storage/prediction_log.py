@@ -36,6 +36,7 @@ DEFAULT_LIVE_OOS_MIN_EFF_SAMPLES = 100
 DEFAULT_ROLLING_WINDOW_DAYS = 90
 DEFAULT_MAX_STALENESS_HOURS = 72.0
 PROB_SUM_TOL = 1e-4
+CURRENT_SCHEMA_VERSION = 2
 
 VALID_PROVENANCES: tuple[str, ...] = (
     "LIVE",
@@ -524,7 +525,68 @@ class PredictionLogStore:
         finally:
             conn.close()
 
+    def _backup_db_file(self, from_version: int, to_version: int) -> Path:
+        """Create a consistent SQLite backup before running any schema migration (never overwrites)."""
+        ts = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        base_name = f"{self.db_path.stem}.bak.v{from_version}_to_v{to_version}.{ts}"
+        backup_path = self.db_path.parent / f"{base_name}.db"
+        counter = 1
+        while backup_path.exists():
+            backup_path = self.db_path.parent / f"{base_name}_{counter}.db"
+            counter += 1
+        src = sqlite3.connect(str(self.db_path))
+        dst = sqlite3.connect(str(backup_path))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        return backup_path
+
     def _init_schema(self) -> None:
+        # Phase 27: Detect pre-existing DB version and create a safe backup BEFORE migrating.
+        backup_path_str: Optional[str] = None
+        needs_v2_migration = False
+        is_new_db = not self.db_path.exists() or self.db_path.stat().st_size == 0
+        from_version = 0
+
+        if not is_new_db:
+            with self._connect() as conn:
+                from_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+                has_pred = (
+                    conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='predictions_log'"
+                    ).fetchone()
+                    is not None
+                )
+                has_out = (
+                    conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='prediction_outcomes'"
+                    ).fetchone()
+                    is not None
+                )
+                if has_pred:
+                    if from_version == 0:
+                        from_version = 1
+                    missing_seq = False
+                    if has_out:
+                        out_cols = {r["name"] for r in conn.execute("PRAGMA table_info(prediction_outcomes)").fetchall()}
+                        missing_seq = "resolved_seq" not in out_cols
+                    pred_cols = {r["name"] for r in conn.execute("PRAGMA table_info(predictions_log)").fetchall()}
+                    missing_pred = _REQUIRED_PRED_COLUMNS - pred_cols
+                    if missing_pred:
+                        row_count = int(conn.execute("SELECT COUNT(*) FROM predictions_log").fetchone()[0])
+                        if row_count > 0:
+                            raise SchemaMigrationError(
+                                f"Legacy predictions_log at {self.db_path} has {row_count} rows and lacks Phase 11.1 columns "
+                                f"{sorted(missing_pred)}. Refusing to backfill fabricated metadata; archive legacy DB before continuing."
+                            )
+                    if (from_version < CURRENT_SCHEMA_VERSION or missing_seq) and not missing_pred:
+                        needs_v2_migration = True
+
+        if needs_v2_migration:
+            backup_path_str = str(self._backup_db_file(from_version, CURRENT_SCHEMA_VERSION))
+
         with self._connect() as conn:
             existing_tbl = conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='predictions_log'"
@@ -787,8 +849,71 @@ class PredictionLogStore:
                 BEGIN
                     SELECT RAISE(ABORT, 'prediction_ops_log is append-only: DELETE forbidden');
                 END;
+
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    migration_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    from_version INTEGER NOT NULL,
+                    to_version INTEGER NOT NULL,
+                    backup_path TEXT,
+                    applied_at_utc TEXT NOT NULL,
+                    note TEXT NOT NULL
+                );
                 """
             )
+
+            # Phase 27: Versioned v1 -> v2 migration adding resolved_seq backfilled strictly in rowid (insertion) order.
+            out_cols_now = {r["name"] for r in conn.execute("PRAGMA table_info(prediction_outcomes)").fetchall()}
+            did_backfill = False
+            if "resolved_seq" not in out_cols_now:
+                conn.execute("ALTER TABLE prediction_outcomes ADD COLUMN resolved_seq INTEGER")
+                did_backfill = True
+            null_rows = conn.execute(
+                "SELECT rowid, prediction_id FROM prediction_outcomes WHERE resolved_seq IS NULL ORDER BY rowid ASC"
+            ).fetchall()
+            if null_rows:
+                next_seq = int(
+                    conn.execute("SELECT COALESCE(MAX(resolved_seq), 0) + 1 FROM prediction_outcomes").fetchone()[0]
+                )
+                conn.execute("DROP TRIGGER IF EXISTS trg_prediction_outcomes_no_update")
+                try:
+                    for offset, r in enumerate(null_rows):
+                        conn.execute(
+                            "UPDATE prediction_outcomes SET resolved_seq = ? WHERE rowid = ?",
+                            (next_seq + offset, int(r["rowid"])),
+                        )
+                finally:
+                    conn.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prediction_outcomes_no_update
+                        BEFORE UPDATE ON prediction_outcomes
+                        BEGIN
+                            SELECT RAISE(ABORT, 'prediction_outcomes is immutable: use prediction_outcome_revisions for corrections');
+                        END
+                        """
+                    )
+                did_backfill = True
+
+            current_user_ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if needs_v2_migration or did_backfill or current_user_ver < CURRENT_SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version = {CURRENT_SCHEMA_VERSION}")
+                note = (
+                    "Initial v2 schema creation."
+                    if is_new_db
+                    else f"Migrated schema v{from_version} -> v{CURRENT_SCHEMA_VERSION}; backfilled {len(null_rows)} resolved_seq rows in insertion order."
+                )
+                conn.execute(
+                    """
+                    INSERT INTO schema_migrations (from_version, to_version, backup_path, applied_at_utc, note)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        int(from_version),
+                        int(CURRENT_SCHEMA_VERSION),
+                        backup_path_str,
+                        datetime.now(tz=timezone.utc).isoformat(),
+                        note,
+                    ),
+                )
 
     def record_op(
         self,

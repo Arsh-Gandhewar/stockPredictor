@@ -126,7 +126,7 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             pv.add(str(data[key]))
 
     name = path.name
-    if name == "vol_edge_report.json" or "vol_eval" in name or name.startswith(("phase13_vol", "phase17_vol", "phase22_vol")):
+    if name == "vol_edge_report.json" or "vol_eval" in name or name.startswith(("phase13_vol", "phase17_vol", "phase22_vol", "phase27_vol")):
         for hv in (data.get("horizons") or {}).values():
             if not isinstance(hv, dict):
                 continue
@@ -185,7 +185,7 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             if isinstance(hv, dict):
                 for m_name in (hv.get("models") or {}).keys():
                     lr.add(str(m_name))
-    elif name.startswith("phase26_panel_pooling"):
+    elif name.startswith(("phase26_panel_pooling", "phase26_nifty_only")):
         pass
     else:
         for hv in (data.get("horizons") or {}).values():
