@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dj.add_argument("--date", default=None, help="Target trade date YYYY-MM-DD (defaults to today IST)")
     p_dj.add_argument("--skip-http", action="store_true")
     p_dj.add_argument("--skip-predictions", action="store_true")
+    p_dj.add_argument("--no-catch-up", action="store_true")
 
     args = parser.parse_args(argv)
     settings = get_settings()
@@ -268,7 +269,9 @@ def main(argv: list[str] | None = None) -> int:
             target_date=td,
             skip_http=bool(args.skip_http),
             skip_predictions=bool(args.skip_predictions),
+            catch_up_missed_days=not bool(args.no_catch_up),
         )
+        print(res["status_line"])
         print(json.dumps(res, indent=2))
         return int(res["exit_code"])
 

@@ -1,45 +1,58 @@
 # Daily Job Scheduling Guide (`nifty-fno daily-job`)
 
-`nifty-fno daily-job` logs predictions for every horizon (`15m`, `30m`, `60m`, `1d`) on every NSE trading day (including `NO_SKILL` models, tagged by `model_identity`), resolves matured outcomes, and exits non-zero if `0` predictions are logged on a trading day.
+`nifty-fno daily-job` is idempotent, catches up missed NSE trading days after downtime (using `data/logs/daily_job_state.json`, capped at 10 sessions per run), logs predictions for every available horizon (including unverified/no-skill models, tagged by `model_identity`), resolves matured outcomes, and prints a plain single-line status summary:
 
-## 1. Linux / macOS Cron (IST `09:20` Mon–Fri)
+```text
+DAILY_JOB OK | date=2026-12-24 | catchup=1d | predictions_logged=4 | resolved=0 | spreads=SKIPPED_NO_CREDENTIALS | slippage=ASSUMED (0/60 sessions)
+```
+
+Slippage remains strictly labeled **`ASSUMED`** (1.0% per side) until **>= 60** real option bid/ask sessions are recorded and processed by `scripts/estimate_spreads.py`.
+
+## 1. Windows Task Scheduler Install (Recommended)
+
+A ready-to-import Task Scheduler XML file is saved at [nifty_fno_daily_job.xml](nifty_fno_daily_job.xml) (`StartWhenAvailable=true` ensures missed runs execute after sleep/reboot, `MultipleInstancesPolicy=IgnoreNew` prevents overlap).
+
+### Exact `schtasks` command (Windows PowerShell / cmd)
+
+```powershell
+schtasks /Create /TN "QuantX_NiftyFnO_DailyJob" /XML "C:\Users\arshg\OneDrive\Desktop\stockPredictor\services\nifty-fno\docs\nifty_fno_daily_job.xml" /F
+```
+
+### Alternative PowerShell cmdlet (UTF-8 safe if `schtasks` asks for UTF-16)
+
+```powershell
+$xml = Get-Content -Path "C:\Users\arshg\OneDrive\Desktop\stockPredictor\services\nifty-fno\docs\nifty_fno_daily_job.xml" -Raw
+Register-ScheduledTask -TaskName "QuantX_NiftyFnO_DailyJob" -Xml $xml -Force
+```
+
+Verify or run manually on demand:
+
+```powershell
+schtasks /Query /TN "QuantX_NiftyFnO_DailyJob" /V /FO LIST
+schtasks /Run /TN "QuantX_NiftyFnO_DailyJob"
+```
+
+## 2. Linux / macOS Cron (IST `09:20` Mon–Fri)
 
 ```cron
 CRON_TZ=Asia/Kolkata
 20 9 * * 1-5 cd /path/to/stockPredictor/services/nifty-fno && /path/to/python -m nifty_fno.cli daily-job >> /var/log/nifty_fno_daily.log 2>&1
 ```
 
-## 2. Windows Task Scheduler XML
+## 3. Recording Option Bid/Ask Snapshots (Broker Credentials Setup)
 
-Save as `nifty_fno_daily_job.xml` and import via `schtasks /Create /TN "QuantX_NiftyFnO_DailyJob" /XML nifty_fno_daily_job.xml`:
+Without broker credentials, `daily-job` reports `spreads=SKIPPED_NO_CREDENTIALS` and **never** fabricates bid/ask quotes. To collect empirical spreads:
 
-```xml
-<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <Triggers>
-    <CalendarTrigger>
-      <StartBoundary>2026-12-22T09:20:00+05:30</StartBoundary>
-      <Enabled>true</Enabled>
-      <ScheduleByWeek>
-        <DaysOfWeek>
-          <Monday /><Tuesday /><Wednesday /><Thursday /><Friday />
-        </DaysOfWeek>
-        <WeeksInterval>1</WeeksInterval>
-      </ScheduleByWeek>
-    </CalendarTrigger>
-  </Triggers>
-  <Actions Context="Author">
-    <Exec>
-      <Command>python</Command>
-      <Arguments>-m nifty_fno.cli daily-job</Arguments>
-      <WorkingDirectory>C:\Users\arshg\OneDrive\Desktop\stockPredictor\services\nifty-fno</WorkingDirectory>
-    </Exec>
-  </Actions>
-</Task>
-```
-
-## 3. Broker Credentials Setup (for Live Spread Recording)
-
-1. Set `GROWW_API_KEY` and `GROWW_ACCESS_TOKEN` in `services/nifty-fno/.env` (gitignored).
-2. Run the chain recorder at `09:30`, `11:00`, `13:00`, `15:00` IST (`ATM +- 5` strikes).
-3. Once `>= 60` sessions are recorded, run `python scripts/estimate_spreads.py` to populate `docs/spread_model.json`.
+1. Copy `services/nifty-fno/.env.example` to `services/nifty-fno/.env` (gitignored — never commit secrets).
+2. Add read-only credentials for **one** supported feed:
+   - **Groww:** `DATA_PROVIDER=groww`, `GROWW_API_KEY=...`, `GROWW_ACCESS_TOKEN=...`
+   - **Upstox:** `DATA_PROVIDER=upstox`, `UPSTOX_ACCESS_TOKEN=...`
+   - **DhanHQ:** `DATA_PROVIDER=dhanhq`, `DHAN_CLIENT_ID=...`, `DHAN_ACCESS_TOKEN=...`
+   - **Zerodha Kite:** `DATA_PROVIDER=kite`, `KITE_API_KEY=...`, `KITE_ACCESS_TOKEN=...`
+3. Record ATM `+- 5` strike bid/ask snapshots at `09:30`, `11:00`, `13:00`, `15:00` IST into `data/chain_snapshots/snapshots.parquet`.
+4. After **>= 60** recorded trading sessions, run:
+   ```powershell
+   cd C:\Users\arshg\OneDrive\Desktop\stockPredictor\services\nifty-fno
+   python scripts/estimate_spreads.py
+   ```
+   Until `recorded_sessions >= 60`, `resolve_slippage_from_spread_model()` enforces `slippage_label = "ASSUMED"`.
