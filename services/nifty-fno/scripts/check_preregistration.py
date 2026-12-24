@@ -186,6 +186,10 @@ def _extract_result_refs(path: Path) -> dict[str, set[str]]:
             if isinstance(hv, dict):
                 for m_name in (hv.get("models") or {}).keys():
                     lr.add(str(m_name))
+    elif name.startswith("phase32_touch"):
+        lr.add("logreg_touch_l2")
+        bl.add("vol_scaled_historical")
+        lo.add("brier")
     elif name.startswith(("phase26_panel_pooling", "phase26_nifty_only")):
         pass
     else:

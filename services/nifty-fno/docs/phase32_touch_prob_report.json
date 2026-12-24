@@ -1,0 +1,583 @@
+{
+  "schema_version": "trade-view-v1",
+  "protocol_version": "1.2.1",
+  "git_head": "1d02bd9c0007a9caa1432ebbbedf37b4952ff676",
+  "config_blob_sha256": {
+    "services/nifty-fno/config/eval_protocol_v1.2.1.yaml": "ea7859094171d6a22407c0f54a0dc529f9c8d176e0eefecd0d77e8ee9d50af46",
+    "services/nifty-fno/config/trade_view_v1.yaml": "613ff18c6b767d8487c4a8a56abf53a9abe122ae723df3fa6d40c748adcbc840"
+  },
+  "generated_at_utc": "2026-12-24T09:50:00.447124+00:00",
+  "horizons": {
+    "15m": {
+      "horizon": "15m",
+      "bars_ahead": 1,
+      "is_intraday": true,
+      "sigma_mult": 1.0,
+      "n_candidates_tried": 2,
+      "up": {
+        "n_oos": 1156,
+        "n_eff": 1156,
+        "base_rate": 0.2561,
+        "brier_model": 0.18889,
+        "brier_baseline": 0.188776,
+        "bss_vs_vol_baseline": -0.0006,
+        "bss_ci_low": -0.041194,
+        "bss_ci_high": 0.037548,
+        "alpha_bonferroni": 0.025,
+        "block_len": 24,
+        "ece_model": 0.0571,
+        "ece_baseline": 0.053284,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 42,
+            "mean_pred": 0.0723,
+            "empirical_rate": 0.1905
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 532,
+            "mean_pred": 0.1559,
+            "empirical_rate": 0.2293
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 401,
+            "mean_pred": 0.2443,
+            "empirical_rate": 0.2244
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 153,
+            "mean_pred": 0.3389,
+            "empirical_rate": 0.4183
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 17,
+            "mean_pred": 0.4423,
+            "empirical_rate": 0.4118
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 8,
+            "mean_pred": 0.5418,
+            "empirical_rate": 0.5
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 2,
+            "mean_pred": 0.6587,
+            "empirical_rate": 0.5
+          },
+          {
+            "bin_low": 0.7,
+            "bin_high": 0.8,
+            "count": 1,
+            "mean_pred": 0.7222,
+            "empirical_rate": 0.0
+          }
+        ],
+        "verdict": "INCONCLUSIVE"
+      },
+      "down": {
+        "n_oos": 1156,
+        "n_eff": 1156,
+        "base_rate": 0.2388,
+        "brier_model": 0.182856,
+        "brier_baseline": 0.181593,
+        "bss_vs_vol_baseline": -0.006952,
+        "bss_ci_low": -0.045051,
+        "bss_ci_high": 0.028584,
+        "alpha_bonferroni": 0.025,
+        "block_len": 24,
+        "ece_model": 0.049686,
+        "ece_baseline": 0.036556,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 8,
+            "mean_pred": 0.0827,
+            "empirical_rate": 0.5
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 230,
+            "mean_pred": 0.1725,
+            "empirical_rate": 0.1739
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 528,
+            "mean_pred": 0.2444,
+            "empirical_rate": 0.2235
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 255,
+            "mean_pred": 0.3432,
+            "empirical_rate": 0.2471
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 79,
+            "mean_pred": 0.4412,
+            "empirical_rate": 0.3038
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 36,
+            "mean_pred": 0.5457,
+            "empirical_rate": 0.4444
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 15,
+            "mean_pred": 0.6489,
+            "empirical_rate": 0.6
+          },
+          {
+            "bin_low": 0.7,
+            "bin_high": 0.8,
+            "count": 2,
+            "mean_pred": 0.7328,
+            "empirical_rate": 1.0
+          },
+          {
+            "bin_low": 0.8,
+            "bin_high": 0.9,
+            "count": 3,
+            "mean_pred": 0.8293,
+            "empirical_rate": 0.0
+          }
+        ],
+        "verdict": "INCONCLUSIVE"
+      }
+    },
+    "30m": {
+      "horizon": "30m",
+      "bars_ahead": 2,
+      "is_intraday": true,
+      "sigma_mult": 1.0,
+      "n_candidates_tried": 4,
+      "up": {
+        "n_oos": 1101,
+        "n_eff": 550,
+        "base_rate": 0.2561,
+        "brier_model": 0.189107,
+        "brier_baseline": 0.186686,
+        "bss_vs_vol_baseline": -0.01297,
+        "bss_ci_low": -0.073907,
+        "bss_ci_high": 0.042913,
+        "alpha_bonferroni": 0.0125,
+        "block_len": 23,
+        "ece_model": 0.044952,
+        "ece_baseline": 0.055262,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 55,
+            "mean_pred": 0.07,
+            "empirical_rate": 0.1636
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 467,
+            "mean_pred": 0.1493,
+            "empirical_rate": 0.197
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 292,
+            "mean_pred": 0.2467,
+            "empirical_rate": 0.2842
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 205,
+            "mean_pred": 0.3408,
+            "empirical_rate": 0.322
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 59,
+            "mean_pred": 0.4404,
+            "empirical_rate": 0.3898
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 16,
+            "mean_pred": 0.5399,
+            "empirical_rate": 0.4375
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 6,
+            "mean_pred": 0.6348,
+            "empirical_rate": 0.3333
+          },
+          {
+            "bin_low": 0.8,
+            "bin_high": 0.9,
+            "count": 1,
+            "mean_pred": 0.818,
+            "empirical_rate": 0.0
+          }
+        ],
+        "verdict": "INCONCLUSIVE"
+      },
+      "down": {
+        "n_oos": 1101,
+        "n_eff": 550,
+        "base_rate": 0.238,
+        "brier_model": 0.185066,
+        "brier_baseline": 0.17954,
+        "bss_vs_vol_baseline": -0.030779,
+        "bss_ci_low": -0.073314,
+        "bss_ci_high": 0.007046,
+        "alpha_bonferroni": 0.0125,
+        "block_len": 23,
+        "ece_model": 0.034625,
+        "ece_baseline": 0.011447,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 7,
+            "mean_pred": 0.0623,
+            "empirical_rate": 0.7143
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 131,
+            "mean_pred": 0.1848,
+            "empirical_rate": 0.1832
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 702,
+            "mean_pred": 0.2482,
+            "empirical_rate": 0.2379
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 222,
+            "mean_pred": 0.3335,
+            "empirical_rate": 0.2613
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 34,
+            "mean_pred": 0.4298,
+            "empirical_rate": 0.1471
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 4,
+            "mean_pred": 0.5106,
+            "empirical_rate": 0.5
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 1,
+            "mean_pred": 0.6132,
+            "empirical_rate": 1.0
+          }
+        ],
+        "verdict": "NO_TOUCH_SKILL"
+      }
+    },
+    "60m": {
+      "horizon": "60m",
+      "bars_ahead": 1,
+      "is_intraday": true,
+      "sigma_mult": 1.0,
+      "n_candidates_tried": 6,
+      "up": {
+        "n_oos": 3641,
+        "n_eff": 3641,
+        "base_rate": 0.2027,
+        "brier_model": 0.170179,
+        "brier_baseline": 0.160462,
+        "bss_vs_vol_baseline": -0.060553,
+        "bss_ci_low": -0.096862,
+        "bss_ci_high": -0.028375,
+        "alpha_bonferroni": 0.008333,
+        "block_len": 6,
+        "ece_model": 0.050412,
+        "ece_baseline": 0.012045,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 378,
+            "mean_pred": 0.0647,
+            "empirical_rate": 0.1931
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 1827,
+            "mean_pred": 0.1541,
+            "empirical_rate": 0.1746
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 973,
+            "mean_pred": 0.2377,
+            "empirical_rate": 0.2425
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 239,
+            "mean_pred": 0.3439,
+            "empirical_rate": 0.272
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 101,
+            "mean_pred": 0.4477,
+            "empirical_rate": 0.2376
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 67,
+            "mean_pred": 0.5502,
+            "empirical_rate": 0.209
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 37,
+            "mean_pred": 0.6411,
+            "empirical_rate": 0.1081
+          },
+          {
+            "bin_low": 0.7,
+            "bin_high": 0.8,
+            "count": 13,
+            "mean_pred": 0.7427,
+            "empirical_rate": 0.1538
+          },
+          {
+            "bin_low": 0.8,
+            "bin_high": 0.9,
+            "count": 6,
+            "mean_pred": 0.8504,
+            "empirical_rate": 0.1667
+          }
+        ],
+        "verdict": "NO_TOUCH_SKILL"
+      },
+      "down": {
+        "n_oos": 3641,
+        "n_eff": 3641,
+        "base_rate": 0.2271,
+        "brier_model": 0.175683,
+        "brier_baseline": 0.172757,
+        "bss_vs_vol_baseline": -0.016932,
+        "bss_ci_low": -0.044071,
+        "bss_ci_high": 0.010816,
+        "alpha_bonferroni": 0.008333,
+        "block_len": 6,
+        "ece_model": 0.026432,
+        "ece_baseline": 0.022375,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 36,
+            "mean_pred": 0.0802,
+            "empirical_rate": 0.1389
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 1539,
+            "mean_pred": 0.161,
+            "empirical_rate": 0.178
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 1512,
+            "mean_pred": 0.2416,
+            "empirical_rate": 0.2533
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 368,
+            "mean_pred": 0.3391,
+            "empirical_rate": 0.288
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 120,
+            "mean_pred": 0.4396,
+            "empirical_rate": 0.3083
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 46,
+            "mean_pred": 0.5419,
+            "empirical_rate": 0.3478
+          },
+          {
+            "bin_low": 0.6,
+            "bin_high": 0.7,
+            "count": 20,
+            "mean_pred": 0.642,
+            "empirical_rate": 0.3
+          }
+        ],
+        "verdict": "NO_TOUCH_SKILL"
+      }
+    },
+    "1d": {
+      "horizon": "1d",
+      "bars_ahead": 1,
+      "is_intraday": false,
+      "sigma_mult": 1.0,
+      "n_candidates_tried": 8,
+      "up": {
+        "n_oos": 986,
+        "n_eff": 986,
+        "base_rate": 0.286,
+        "brier_model": 0.205676,
+        "brier_baseline": 0.20419,
+        "bss_vs_vol_baseline": -0.007278,
+        "bss_ci_low": -0.036922,
+        "bss_ci_high": 0.022558,
+        "alpha_bonferroni": 0.00625,
+        "block_len": 5,
+        "ece_model": 0.028017,
+        "ece_baseline": 0.027582,
+        "reliability_bins": [
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 1,
+            "mean_pred": 0.1927,
+            "empirical_rate": 0.0
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 669,
+            "mean_pred": 0.2611,
+            "empirical_rate": 0.284
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 303,
+            "mean_pred": 0.322,
+            "empirical_rate": 0.2838
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 13,
+            "mean_pred": 0.4228,
+            "empirical_rate": 0.4615
+          }
+        ],
+        "verdict": "INCONCLUSIVE"
+      },
+      "down": {
+        "n_oos": 986,
+        "n_eff": 986,
+        "base_rate": 0.2799,
+        "brier_model": 0.206947,
+        "brier_baseline": 0.205343,
+        "bss_vs_vol_baseline": -0.007812,
+        "bss_ci_low": -0.044891,
+        "bss_ci_high": 0.025408,
+        "alpha_bonferroni": 0.00625,
+        "block_len": 5,
+        "ece_model": 0.038853,
+        "ece_baseline": 0.043201,
+        "reliability_bins": [
+          {
+            "bin_low": 0.0,
+            "bin_high": 0.1,
+            "count": 1,
+            "mean_pred": 0.055,
+            "empirical_rate": 1.0
+          },
+          {
+            "bin_low": 0.1,
+            "bin_high": 0.2,
+            "count": 55,
+            "mean_pred": 0.1738,
+            "empirical_rate": 0.1818
+          },
+          {
+            "bin_low": 0.2,
+            "bin_high": 0.3,
+            "count": 452,
+            "mean_pred": 0.2599,
+            "empirical_rate": 0.2677
+          },
+          {
+            "bin_low": 0.3,
+            "bin_high": 0.4,
+            "count": 337,
+            "mean_pred": 0.3318,
+            "empirical_rate": 0.3145
+          },
+          {
+            "bin_low": 0.4,
+            "bin_high": 0.5,
+            "count": 110,
+            "mean_pred": 0.4488,
+            "empirical_rate": 0.2636
+          },
+          {
+            "bin_low": 0.5,
+            "bin_high": 0.6,
+            "count": 31,
+            "mean_pred": 0.5232,
+            "empirical_rate": 0.2903
+          }
+        ],
+        "verdict": "INCONCLUSIVE"
+      }
+    }
+  },
+  "verified_touch_skill_any": false
+}

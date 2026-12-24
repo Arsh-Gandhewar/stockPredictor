@@ -1402,3 +1402,88 @@ class PlatformOrchestrator:
             horizon_hint=horizon_hint,
             use_local_llm=use_local_llm,
         ).to_dict()
+
+    # ── Phase 32: Local-Only Paper-Trade View (zero order placement) ─────────
+    def get_paper_trade_view(self, *, horizon: str = "15m", log_view: bool = True) -> dict[str, Any]:
+        from nifty_fno.backtest.option_bhavcopy_replay import resolve_slippage_from_spread_model
+        from nifty_fno.ml.touch_prob import predict_latest_touch_probs
+        from nifty_fno.storage.trade_view_log import TradeViewLogStore
+        from nifty_fno.trade_view.card import build_paper_trade_card
+
+        h = horizon if horizon in ("15m", "30m", "60m", "1d") else "15m"
+        as_of, _, chain, spot_px, _ = self._current_context()
+        preds, _ = self.get_predictions_and_signals()
+        pred = next((p for p in preds if p.get("horizon") == h), None)
+
+        spec_map = {
+            "15m": (1, True, self._short_term_15m_df),
+            "30m": (2, True, self._short_term_15m_df),
+            "60m": (1, True, self._short_term_60m_df),
+            "1d": (1, False, self._candles_df),
+        }
+        k_bars, is_intra, src_df = spec_map[h]
+        bar_df = src_df if (src_df is not None and not src_df.empty) else self._candles_df
+        touch = predict_latest_touch_probs(
+            bar_df,
+            bars_ahead=k_bars,
+            is_intraday=is_intra,
+            vol_window=20,
+            min_vol_obs=10,
+            sigma_mult=1.0,
+        )
+
+        store = TradeViewLogStore(self.settings.trade_view_log_db_path, rules=self.rules)
+        summary = store.summarize_outcomes(h)
+        _, slip_label = resolve_slippage_from_spread_model(
+            self.settings.service_root / "docs" / "spread_model.json",
+            min_sessions=60,
+            fallback_pct=0.01,
+        )
+
+        # In demo/replay mode do NOT pass synthetic/replay quotes as a fresh live chain for premium pricing.
+        fresh_chain = chain if (self.data_provenance == "LIVE" and not self.is_demo) else None
+        wf_verdict = str((pred or {}).get("skill_verdict") or "NO_SKILL")
+        live_oos_status = str(((pred or {}).get("live_oos") or {}).get("status") or "INSUFFICIENT_DATA")
+        card = build_paper_trade_card(
+            horizon=h,
+            as_of_ist=as_of,
+            spot=spot_px,
+            prob_up=(pred or {}).get("prob_up") if (pred and pred.get("available")) else None,
+            prob_sideways=(pred or {}).get("prob_sideways") if (pred and pred.get("available")) else None,
+            prob_down=(pred or {}).get("prob_down") if (pred and pred.get("available")) else None,
+            touch_up_prob=touch.get("touch_up_prob"),
+            touch_down_prob=touch.get("touch_down_prob"),
+            barrier_pts=touch.get("barrier_pts"),
+            chain=fresh_chain,
+            rules=self.rules,
+            walk_forward_verdict=wf_verdict,
+            live_oos_status=live_oos_status,
+            measured_hit_rate=summary.get("measured_hit_rate"),
+            sample_size=int(summary.get("sample_size", 0)),
+            min_prob_gap=0.05,
+            max_quote_age_sec=300.0,
+            lots=1,
+            slippage_bps_per_side=100.0,
+            slippage_label=slip_label,
+            data_provenance=self.data_provenance,
+        )
+        if log_view:
+            store.log_view(card)
+        return card
+
+    def reword_paper_trade_view(self, *, horizon: str = "15m") -> dict[str, Any]:
+        from nifty_fno.trade_view.card import reword_paper_trade_card
+
+        card = self.get_paper_trade_view(horizon=horizon, log_view=True)
+        rewriter = self.chatbot._local_rewriter if self.settings.local_llm_enabled else None
+        reworded = reword_paper_trade_card(card, rewriter=rewriter)
+        return {"card": card, **reworded}
+
+    def get_paper_trade_view_history(self, *, horizon: Optional[str] = None, limit: int = 50) -> dict[str, Any]:
+        from nifty_fno.storage.trade_view_log import TradeViewLogStore
+
+        store = TradeViewLogStore(self.settings.trade_view_log_db_path, rules=self.rules)
+        return {
+            "summary": store.summarize_outcomes(horizon),
+            "items": store.list_recent(limit=limit),
+        }

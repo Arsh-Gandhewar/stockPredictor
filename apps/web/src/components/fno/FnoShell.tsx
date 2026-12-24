@@ -7,6 +7,8 @@ import { MessageSquare, X } from 'lucide-react';
 import { fetchFnoJson, FnoOverviewResponse, getFnoWsUrl } from '@/lib/fno-api';
 import { ModelPredictionChat } from '@/components/fno/ModelPredictionChat';
 
+const TRADE_VIEW_UI_ENABLED = process.env.NEXT_PUBLIC_TRADE_VIEW_ENABLED === 'true';
+
 const FNO_TABS = [
   { href: '/fno', label: 'Overview' },
   { href: '/fno/chain', label: 'Option Chain' },
@@ -18,6 +20,7 @@ const FNO_TABS = [
   { href: '/fno/models', label: 'Models' },
   { href: '/fno/data-health', label: 'Data Health' },
   { href: '/fno/chat', label: 'AI Chat' },
+  ...(TRADE_VIEW_UI_ENABLED ? [{ href: '/fno/paper-view', label: 'Paper View' }] : []),
 ];
 
 export function FnoShell({ children }: { children: ReactNode }) {

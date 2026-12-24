@@ -84,6 +84,10 @@ class AppSettings(BaseSettings):
     local_llm_timeout_sec: float = Field(default=10.0, gt=0.0, le=60.0)
     local_llm_keep_alive: str = Field(default="10m")
 
+    # Local-only paper-trade view (never enabled on Vercel; zero order execution).
+    trade_view_enabled: bool = Field(default=False)
+    trade_view_log_db_path: Path = Field(default=DEFAULT_SERVICE_ROOT / "data" / "trade_view_log.db")
+
     def resolved_prediction_log_db_path(self) -> Path:
         """Return the single canonical absolute path to the append-only prediction log SQLite DB."""
         return Path(self.prediction_log_db_path).expanduser().resolve()
@@ -110,6 +114,7 @@ class AppSettings(BaseSettings):
                 "fallback_model": self.local_llm_fallback_model,
                 "timeout_sec": self.local_llm_timeout_sec,
             },
+            "trade_view_enabled": self.trade_view_enabled,
             "providers_configured": {
                 "groww": bool(
                     (self.groww_access_token and self.groww_access_token.get_secret_value())

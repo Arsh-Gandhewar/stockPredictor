@@ -43,6 +43,10 @@ class ChatQueryRequest(BaseModel):
     use_local_llm: bool = Field(default=False)
 
 
+class TradeViewRewordRequest(BaseModel):
+    horizon: str = Field(default="15m")
+
+
 def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
     settings = custom_settings or get_settings()
     orch = PlatformOrchestrator(settings)
@@ -353,7 +357,36 @@ def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
             "local_llm_enabled": settings.local_llm_enabled,
             "local_llm_model": settings.local_llm_model,
             "local_llm_fallback_model": settings.local_llm_fallback_model,
+            "trade_view_enabled": settings.trade_view_enabled,
         }
+
+    # ── Phase 32: Local-Only Paper-Trade View (strictly off by default) ──────
+    def _require_trade_view_enabled() -> None:
+        if not settings.trade_view_enabled:
+            raise HTTPException(
+                status_code=403,
+                detail="Paper-trade view is disabled (TRADE_VIEW_ENABLED=false).",
+            )
+
+    @app.get("/api/trade-view")
+    def api_trade_view(horizon: str = Query("15m")) -> dict[str, object]:
+        _require_trade_view_enabled()
+        rate_limiter.acquire()
+        return orch.get_paper_trade_view(horizon=horizon, log_view=True)
+
+    @app.get("/api/trade-view/history")
+    def api_trade_view_history(
+        horizon: Optional[str] = Query(None),
+        limit: int = Query(50, ge=1, le=200),
+    ) -> dict[str, object]:
+        _require_trade_view_enabled()
+        return orch.get_paper_trade_view_history(horizon=horizon, limit=limit)
+
+    @app.post("/api/trade-view/reword")
+    def api_trade_view_reword(req: TradeViewRewordRequest) -> dict[str, object]:
+        _require_trade_view_enabled()
+        rate_limiter.acquire()
+        return orch.reword_paper_trade_view(horizon=req.horizon)
 
     @app.post("/api/chat")
     def api_prediction_chat(req: ChatQueryRequest) -> dict[str, object]:
