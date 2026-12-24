@@ -1223,6 +1223,7 @@ def evaluate_vol_iv_series(
     registry_path: Optional[Path] = None,
     lineage: str = "vol_nsei",
     data_manifest_hash: str = "unknown",
+    variance_estimator: Literal["garman_klass", "gk_plus_overnight"] = "garman_klass",
 ) -> dict[str, Any]:
     """
     Phase 18 (F2): Genuine IV-to-volatility evaluation under Protocol v1.2.1.
