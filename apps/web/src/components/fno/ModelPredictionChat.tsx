@@ -11,8 +11,10 @@ interface ChatCitation {
 
 interface ChatResponse {
   answer: string;
+  original_answer?: string | null;
   grounded: boolean;
   mode:
+    | 'LOCAL_LLM'
     | 'GEMINI_GROUNDED'
     | 'DETERMINISTIC_GROUNDED'
     | 'REFUSED_OUT_OF_SCOPE'
@@ -28,6 +30,8 @@ interface ChatTurn {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  originalText?: string | null;
+  showingOriginal?: boolean;
   meta?: ChatResponse;
 }
 
@@ -77,11 +81,14 @@ function FormattedAnswer({ text }: { text: string }) {
 }
 
 function humanModeLabel(mode: ChatResponse['mode']): string {
+  if (mode === 'LOCAL_LLM') return 'Local AI Simplified';
   if (mode === 'GEMINI_GROUNDED') return 'AI + Model Verified';
   if (mode === 'DETERMINISTIC_GROUNDED') return 'Model Verified';
   if (mode === 'REFUSED_OUT_OF_SCOPE') return 'Out of Scope';
   return 'Unavailable';
 }
+
+const LOCAL_LLM_UI_ENABLED = process.env.NEXT_PUBLIC_LOCAL_LLM_ENABLED === 'true';
 
 export function ModelPredictionChat({ compact = false }: { compact?: boolean }) {
   const [turns, setTurns] = useState<ChatTurn[]>([
@@ -94,24 +101,60 @@ export function ModelPredictionChat({ compact = false }: { compact?: boolean }) 
   const [input, setInput] = useState('');
   const [horizon, setHorizon] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [simplifyWithLocalAi, setSimplifyWithLocalAi] = useState(false);
+
+  const toggleOriginal = (turnId: string) => {
+    setTurns((prev) =>
+      prev.map((t) => (t.id === turnId ? { ...t, showingOriginal: !t.showingOriginal } : t))
+    );
+  };
 
   const submitQuestion = async (rawQuestion: string) => {
     const q = rawQuestion.trim();
     if (!q || loading) return;
 
+    const assistantId = `a-${Date.now()}`;
     setTurns((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: q }]);
     setInput('');
     setLoading(true);
 
     try {
-      const res = await fetchFnoJson<ChatResponse>('/api/chat', {
+      // Always render the deterministic grounded answer immediately first.
+      const detRes = await fetchFnoJson<ChatResponse>('/api/chat', {
         method: 'POST',
-        body: JSON.stringify({ question: q, horizon: horizon || null }),
+        body: JSON.stringify({ question: q, horizon: horizon || null, use_local_llm: false }),
       });
       setTurns((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: 'assistant', text: res.answer, meta: res },
+        { id: assistantId, role: 'assistant', text: detRes.answer, originalText: null, showingOriginal: false, meta: detRes },
       ]);
+      setLoading(false);
+
+      if (LOCAL_LLM_UI_ENABLED && simplifyWithLocalAi && detRes.grounded) {
+        try {
+          const llmRes = await fetchFnoJson<ChatResponse>('/api/chat', {
+            method: 'POST',
+            body: JSON.stringify({ question: q, horizon: horizon || null, use_local_llm: true }),
+          });
+          if (llmRes.mode === 'LOCAL_LLM' && llmRes.answer) {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.id === assistantId
+                  ? {
+                      ...t,
+                      text: llmRes.answer,
+                      originalText: llmRes.original_answer ?? detRes.answer,
+                      showingOriginal: false,
+                      meta: llmRes,
+                    }
+                  : t
+              )
+            );
+          }
+        } catch {
+          // Local AI rewrite is strictly optional; keep the deterministic answer visible.
+        }
+      }
     } catch (err) {
       setTurns((prev) => [
         ...prev,
@@ -121,7 +164,6 @@ export function ModelPredictionChat({ compact = false }: { compact?: boolean }) 
           text: err instanceof Error ? `Unable to fetch model answer: ${err.message}` : 'Unable to process query.',
         },
       ]);
-    } finally {
       setLoading(false);
     }
   };
@@ -138,23 +180,36 @@ export function ModelPredictionChat({ compact = false }: { compact?: boolean }) 
           <Bot className="h-4 w-4 text-primary" />
           <span className="text-xs font-semibold text-foreground">Prediction Assistant</span>
         </div>
-        <select
-          aria-label="Horizon focus"
-          value={horizon}
-          onChange={(e) => setHorizon(e.target.value)}
-          className="rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground"
-        >
-          <option value="">All Horizons</option>
-          <option value="1m">1m</option>
-          <option value="5m">5m</option>
-          <option value="15m">15m</option>
-          <option value="30m">30m</option>
-          <option value="60m">60m</option>
-          <option value="intraday">Intraday</option>
-          <option value="1d">1d</option>
-          <option value="3d">3d</option>
-          <option value="7d">7d</option>
-        </select>
+        <div className="flex items-center gap-2">
+          {LOCAL_LLM_UI_ENABLED && (
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={simplifyWithLocalAi}
+                onChange={(e) => setSimplifyWithLocalAi(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Simplify with local AI
+            </label>
+          )}
+          <select
+            aria-label="Horizon focus"
+            value={horizon}
+            onChange={(e) => setHorizon(e.target.value)}
+            className="rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground"
+          >
+            <option value="">All Horizons</option>
+            <option value="1m">1m</option>
+            <option value="5m">5m</option>
+            <option value="15m">15m</option>
+            <option value="30m">30m</option>
+            <option value="60m">60m</option>
+            <option value="intraday">Intraday</option>
+            <option value="1d">1d</option>
+            <option value="3d">3d</option>
+            <option value="7d">7d</option>
+          </select>
+        </div>
       </div>
 
       {/* Quick Prompts */}
@@ -183,7 +238,7 @@ export function ModelPredictionChat({ compact = false }: { compact?: boolean }) 
                   : 'border-border bg-background text-foreground/90'
               }`}
             >
-              <FormattedAnswer text={turn.text} />
+              <FormattedAnswer text={turn.showingOriginal && turn.originalText ? turn.originalText : turn.text} />
 
               {turn.meta && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border pt-2 text-[10px]">
@@ -194,8 +249,17 @@ export function ModelPredictionChat({ compact = false }: { compact?: boolean }) 
                         : 'bg-amber-500/15 text-amber-300'
                     }`}
                   >
-                    {humanModeLabel(turn.meta.mode)}
+                    {turn.showingOriginal ? 'Model Verified (Original)' : humanModeLabel(turn.meta.mode)}
                   </span>
+                  {turn.originalText && (
+                    <button
+                      type="button"
+                      onClick={() => toggleOriginal(turn.id)}
+                      className="rounded border border-border bg-card px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      {turn.showingOriginal ? 'show simplified' : 'show original'}
+                    </button>
+                  )}
                   {turn.meta.citations.map((c, idx) => (
                     <span
                       key={idx}

@@ -76,6 +76,14 @@ class AppSettings(BaseSettings):
     gemini_api_key: Optional[SecretStr] = Field(default=None)
     gemini_model: str = Field(default="gemini-2.5-flash")
 
+    # Offline local LLM rewriter (Ollama). Disabled by default; deterministic text is always the fallback.
+    local_llm_enabled: bool = Field(default=False)
+    local_llm_url: str = Field(default="http://127.0.0.1:11434")
+    local_llm_model: str = Field(default="qwen3.5:4b")
+    local_llm_fallback_model: str = Field(default="qwen3.5:2b")
+    local_llm_timeout_sec: float = Field(default=10.0, gt=0.0, le=60.0)
+    local_llm_keep_alive: str = Field(default="10m")
+
     def resolved_prediction_log_db_path(self) -> Path:
         """Return the single canonical absolute path to the append-only prediction log SQLite DB."""
         return Path(self.prediction_log_db_path).expanduser().resolve()
@@ -96,6 +104,12 @@ class AppSettings(BaseSettings):
             },
             "database_backend": "sqlite" if self.database_url.startswith("sqlite") else "postgresql",
             "redis_configured": bool(self.redis_url),
+            "local_llm": {
+                "enabled": self.local_llm_enabled,
+                "model": self.local_llm_model,
+                "fallback_model": self.local_llm_fallback_model,
+                "timeout_sec": self.local_llm_timeout_sec,
+            },
             "providers_configured": {
                 "groww": bool(
                     (self.groww_access_token and self.groww_access_token.get_secret_value())

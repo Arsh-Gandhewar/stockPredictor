@@ -40,6 +40,7 @@ class KillSwitchRequest(BaseModel):
 class ChatQueryRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=1000)
     horizon: Optional[str] = Field(default=None)
+    use_local_llm: bool = Field(default=False)
 
 
 def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
@@ -346,10 +347,22 @@ def create_app(custom_settings: AppSettings | None = None) -> FastAPI:
         }
 
     # ── Grounded Model-Only Prediction Chatbot ───────────────────────────────
+    @app.get("/api/chat/capabilities")
+    def api_chat_capabilities() -> dict[str, object]:
+        return {
+            "local_llm_enabled": settings.local_llm_enabled,
+            "local_llm_model": settings.local_llm_model,
+            "local_llm_fallback_model": settings.local_llm_fallback_model,
+        }
+
     @app.post("/api/chat")
     def api_prediction_chat(req: ChatQueryRequest) -> dict[str, object]:
         rate_limiter.acquire()
-        return orch.answer_prediction_question(question=req.question, horizon_hint=req.horizon)
+        return orch.answer_prediction_question(
+            question=req.question,
+            horizon_hint=req.horizon,
+            use_local_llm=req.use_local_llm,
+        )
 
     # ── WebSocket Live Updates Hub ───────────────────────────────────────────
     @app.websocket("/ws/live")

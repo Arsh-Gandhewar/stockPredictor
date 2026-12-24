@@ -8,7 +8,17 @@ from typing import Any, Literal, Optional
 import httpx
 
 
+from nifty_fno.chat.local_llm import (
+    OllamaLocalRewriter,
+    _plain_reliability_line,
+    _plain_signal_status,
+    build_fact_sheet,
+    validate_rewritten_answer,
+)
+
+
 ChatResponseMode = Literal[
+    "LOCAL_LLM",
     "GEMINI_GROUNDED",
     "DETERMINISTIC_GROUNDED",
     "REFUSED_OUT_OF_SCOPE",
@@ -212,10 +222,12 @@ class ChatAnswer:
     referenced_horizons: list[str] = field(default_factory=list)
     citations: list[dict[str, str]] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
+    original_answer: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "answer": self.answer,
+            "original_answer": self.original_answer,
             "grounded": self.grounded,
             "mode": self.mode,
             "data_mode": self.data_mode,
@@ -429,9 +441,32 @@ def _build_citations_for_horizons(
 class ModelPredictionChatbot:
     """Answers operator queries strictly from live or calibrated model predictions and analytics."""
 
-    def __init__(self, gemini_api_key: Optional[str] = None, gemini_model: str = "gemini-2.5-flash") -> None:
+    def __init__(
+        self,
+        gemini_api_key: Optional[str] = None,
+        gemini_model: str = "gemini-2.5-flash",
+        *,
+        local_llm_enabled: bool = False,
+        local_llm_url: str = "http://127.0.0.1:11434",
+        local_llm_model: str = "qwen3.5:4b",
+        local_llm_timeout_sec: float = 10.0,
+        local_llm_keep_alive: str = "10m",
+        local_rewriter: Optional[OllamaLocalRewriter] = None,
+    ) -> None:
         self._gemini_key = gemini_api_key.strip() if gemini_api_key else None
         self._gemini_model = gemini_model
+        self._local_llm_enabled = local_llm_enabled
+        if local_rewriter is not None:
+            self._local_rewriter: Optional[OllamaLocalRewriter] = local_rewriter
+        elif local_llm_enabled:
+            self._local_rewriter = OllamaLocalRewriter(
+                base_url=local_llm_url,
+                model=local_llm_model,
+                timeout_sec=local_llm_timeout_sec,
+                keep_alive=local_llm_keep_alive,
+            )
+        else:
+            self._local_rewriter = None
 
     def answer(
         self,
@@ -439,6 +474,7 @@ class ModelPredictionChatbot:
         question: str,
         context: dict[str, Any],
         horizon_hint: Optional[str] = None,
+        use_local_llm: bool = False,
     ) -> ChatAnswer:
         q = question.strip()
         q_low = q.lower()
@@ -545,40 +581,6 @@ class ModelPredictionChatbot:
             is_custom_multi=bool(custom_requests),
         )
 
-        if self._gemini_key and (preds or signals or overview):
-            llm_text = self._try_gemini_grounded(
-                question=q,
-                context={
-                    "as_of_ist": as_of_ist,
-                    "data_mode": data_mode,
-                    "requested_horizon_note": custom_note,
-                    "nifty": overview.get("nifty"),
-                    "india_vix": overview.get("india_vix"),
-                    "regime": overview.get("regime"),
-                    "breadth": overview.get("breadth"),
-                    "options_chain_analytics": chain.get("analytics"),
-                    "volatility_realized": vol.get("realized_vol"),
-                    "volatility_forecasts": vol.get("forecasts"),
-                    "technicals_latest": tech.get("latest"),
-                    "active_chart_patterns": tech.get("active_patterns", []),
-                    "predictions": [pred_map[h] for h in target_horizons if h in pred_map],
-                    "signals": [sig_map[h] for h in target_horizons if h in sig_map] or signals,
-                    "model_performance": perf.get("models", []),
-                    "backtest_summary": backtest.get("summary"),
-                },
-            )
-            if llm_text:
-                return ChatAnswer(
-                    answer=llm_text,
-                    grounded=True,
-                    mode="GEMINI_GROUNDED",
-                    data_mode=data_mode,
-                    as_of_ist=as_of_ist,
-                    referenced_horizons=target_horizons,
-                    citations=citations,
-                    limitations=limitations,
-                )
-
         det_answer, extra_cites = self._synthesize_deterministic(
             q_low=q_low,
             req_horizons=req_horizons,
@@ -593,6 +595,78 @@ class ModelPredictionChatbot:
             backtest=backtest,
         )
         combined = citations + [c for c in extra_cites if c["label"] not in {x["label"] for x in citations}]
+
+        primary_h = target_horizons[0] if target_horizons else ("15m" if "15m" in pred_map else (next(iter(pred_map), "15m")))
+        primary_pred = pred_map.get(primary_h)
+        primary_sig = sig_map.get(primary_h)
+        fact_sheet = build_fact_sheet(
+            question=q,
+            horizon=primary_h,
+            prediction=primary_pred,
+            signal=primary_sig,
+            overview=overview,
+        )
+
+        if use_local_llm and self._local_llm_enabled and self._local_rewriter is not None and not custom_requests:
+            reliability_line = _plain_reliability_line(primary_pred)
+            signal_status_line = f"Signal status: {_plain_signal_status(primary_sig)}."
+            rewritten = self._local_rewriter.rewrite(
+                fact_sheet,
+                reliability_line=reliability_line,
+                signal_status_line=signal_status_line,
+                signal_action=str((primary_sig or {}).get("action", "NO_TRADE")),
+            )
+            if rewritten is not None:
+                return ChatAnswer(
+                    answer=rewritten.text,
+                    original_answer=det_answer,
+                    grounded=True,
+                    mode="LOCAL_LLM",
+                    data_mode=data_mode,
+                    as_of_ist=as_of_ist,
+                    referenced_horizons=target_horizons,
+                    citations=combined[:4],
+                    limitations=limitations,
+                )
+
+        if self._gemini_key and (preds or signals or overview):
+            gem_ctx = {
+                "as_of_ist": as_of_ist,
+                "data_mode": data_mode,
+                "requested_horizon_note": custom_note,
+                "nifty": overview.get("nifty"),
+                "india_vix": overview.get("india_vix"),
+                "regime": overview.get("regime"),
+                "breadth": overview.get("breadth"),
+                "options_chain_analytics": chain.get("analytics"),
+                "volatility_realized": vol.get("realized_vol"),
+                "volatility_forecasts": vol.get("forecasts"),
+                "technicals_latest": tech.get("latest"),
+                "active_chart_patterns": tech.get("active_patterns", []),
+                "predictions": [pred_map[h] for h in target_horizons if h in pred_map],
+                "signals": [sig_map[h] for h in target_horizons if h in sig_map] or signals,
+                "model_performance": perf.get("models", []),
+                "backtest_summary": backtest.get("summary"),
+            }
+            llm_text = self._try_gemini_grounded(
+                question=q,
+                context=gem_ctx,
+                fact_sheet=fact_sheet,
+                signal_action=str((primary_sig or {}).get("action", "NO_TRADE")),
+            )
+            if llm_text:
+                return ChatAnswer(
+                    answer=llm_text,
+                    original_answer=det_answer,
+                    grounded=True,
+                    mode="GEMINI_GROUNDED",
+                    data_mode=data_mode,
+                    as_of_ist=as_of_ist,
+                    referenced_horizons=target_horizons,
+                    citations=citations,
+                    limitations=limitations,
+                )
+
         return ChatAnswer(
             answer=det_answer,
             grounded=True,
@@ -604,21 +678,25 @@ class ModelPredictionChatbot:
             limitations=limitations,
         )
 
-    def _try_gemini_grounded(self, *, question: str, context: dict[str, Any]) -> Optional[str]:
+    def _try_gemini_grounded(
+        self,
+        *,
+        question: str,
+        context: dict[str, Any],
+        fact_sheet: dict[str, Any],
+        signal_action: str = "NO_TRADE",
+    ) -> Optional[str]:
         if not self._gemini_key:
             return None
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/{self._gemini_model}:generateContent"
-            f"?key={self._gemini_key}"
-        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self._gemini_model}:generateContent"
         system_rules = (
             "You are a clear, concise QuantX NIFTY 50 Model Output Interpreter speaking to a trader.\n"
             "STYLE & SAFETY RULES:\n"
             "1. Answer ONLY using facts, probabilities, strikes, and metrics inside CONTEXT JSON. Never invent numbers.\n"
-            "2. Explain in plain, easy-to-understand English: start with a 1-sentence direct answer to the question, followed by 2-4 clean bullet points (**bold** key numbers).\n"
+            "2. Explain in plain, easy-to-understand English: start with a 1-sentence direct answer to the question, followed by 2-3 clean bullet points (**bold** key numbers).\n"
             "3. If requested_horizon_note is present (e.g. user asked for 10 minutes), state clearly that no standalone model exists for that exact duration and compare the nearest calibrated horizons.\n"
             "4. Format decimals naturally (write 15.5% instead of 0.155, write INR amounts with commas, skip null metrics).\n"
-            "5. Never give autonomous advice; explain what the model forecasts and why.\n\n"
+            "5. Never give buy/sell/target/stop-loss/guarantee advice; explain only what the model shows.\n\n"
             f"CONTEXT JSON:\n{json.dumps(context, default=str)}"
         )
         payload = {
@@ -629,14 +707,27 @@ class ModelPredictionChatbot:
         }
         try:
             with httpx.Client(timeout=8.0) as client:
-                resp = client.post(url, json=payload)
+                resp = client.post(
+                    url,
+                    headers={"x-goog-api-key": self._gemini_key},
+                    json=payload,
+                )
             if resp.status_code != 200:
                 return None
             data = resp.json()
             cands = data.get("candidates") or []
             parts = cands[0].get("content", {}).get("parts", []) if cands else []
             text = "".join(str(p.get("text", "")) for p in parts).strip()
-            return text or None
+            if not text:
+                return None
+            ok, _ = validate_rewritten_answer(
+                text,
+                fact_sheet,
+                signal_action=signal_action,
+                max_chars=900,
+                extra_allowed_context=context,
+            )
+            return text if ok else None
         except Exception:
             return None
 

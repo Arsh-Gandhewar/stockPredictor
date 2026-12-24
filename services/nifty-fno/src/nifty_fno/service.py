@@ -92,6 +92,11 @@ class PlatformOrchestrator:
         self.chatbot = ModelPredictionChatbot(
             gemini_api_key=settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None,
             gemini_model=settings.gemini_model,
+            local_llm_enabled=settings.local_llm_enabled,
+            local_llm_url=settings.local_llm_url,
+            local_llm_model=settings.local_llm_model,
+            local_llm_timeout_sec=settings.local_llm_timeout_sec,
+            local_llm_keep_alive=settings.local_llm_keep_alive,
         )
 
         self._latest_constituent_ticks: list[ConstituentTickInput] = []
@@ -1372,7 +1377,13 @@ class PlatformOrchestrator:
             "limitations": m.limitations,
         }
 
-    def answer_prediction_question(self, *, question: str, horizon_hint: Optional[str] = None) -> dict[str, Any]:
+    def answer_prediction_question(
+        self,
+        *,
+        question: str,
+        horizon_hint: Optional[str] = None,
+        use_local_llm: bool = False,
+    ) -> dict[str, Any]:
         """Answer user questions strictly grounded in live QuantX NIFTY 50 model outputs."""
         preds, sigs = self.get_predictions_and_signals()
         context = {
@@ -1385,4 +1396,9 @@ class PlatformOrchestrator:
             "performance": self.get_model_performance_payload(),
             "backtest": self.get_backtesting_summary(),
         }
-        return self.chatbot.answer(question=question, context=context, horizon_hint=horizon_hint).to_dict()
+        return self.chatbot.answer(
+            question=question,
+            context=context,
+            horizon_hint=horizon_hint,
+            use_local_llm=use_local_llm,
+        ).to_dict()

@@ -1,0 +1,8 @@
+{
+  "generated_at_utc": "2026-12-24T09:15:53.924871+00:00",
+  "ollama_url": "http://127.0.0.1:11434",
+  "golden_questions_path": "C:\\Users\\arshg\\OneDrive\\Desktop\\stockPredictor\\services\\nifty-fno\\tests\\golden_questions.json",
+  "status": "OLLAMA_UNREACHABLE",
+  "results": [],
+  "recommended_model": null
+}

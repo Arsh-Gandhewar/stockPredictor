@@ -5,8 +5,10 @@ export interface ChatCitation {
 
 export interface ChatResponsePayload {
   answer: string;
+  original_answer?: string | null;
   grounded: boolean;
   mode:
+    | 'LOCAL_LLM'
     | 'GEMINI_GROUNDED'
     | 'DETERMINISTIC_GROUNDED'
     | 'REFUSED_OUT_OF_SCOPE'
@@ -389,21 +391,128 @@ function fmtPriceBand(spot: unknown, rangePts: unknown): string | null {
   return `${lo}–${hi} (±${rangePts.toFixed(0)} pts)`;
 }
 
-async function tryGeminiGroundedAnswer(question: string, context: Record<string, unknown>): Promise<string | null> {
+const PRESCRIPTIVE_ADVICE_RE =
+  /\b(buy|sell|enter\s+now|short|go\s+long|target|stop[- ]?loss|guaranteed?|sure[- ]?shot|will\s+definitely|recommend|should\s+(buy|sell|enter|exit|trade))\b/i;
+
+const ACTIVE_TRADE_CLAIM_RE =
+  /\b(take\s+a\s+(call|put)|enter\s+a\s+(call|put)|bullish\s+signal|bearish\s+signal|active\s+(call|put)|open\s+a\s+trade|trade\s+signal\s+is\s+active)\b/i;
+
+const BULLISH_CLAIM_RE = /\b(likely\s+to\s+rise|likely\s+higher|mostly\s+bullish|strongly\s+bullish)\b/i;
+const BEARISH_CLAIM_RE = /\b(likely\s+to\s+fall|likely\s+lower|mostly\s+bearish|strongly\s+bearish)\b/i;
+
+function collectAllowedNumbers(value: unknown, out: Set<number>, allowPctScale: boolean): void {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const abs = Math.abs(value);
+    out.add(abs);
+    out.add(Math.round(abs));
+    if (allowPctScale && abs > 0 && abs <= 1) {
+      out.add(Math.round(abs * 1000) / 10);
+      out.add(Math.round(abs * 100));
+    }
+    return;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.replace(/,/g, '');
+    const matches = cleaned.match(/\d+(?:\.\d+)?/g);
+    if (matches) {
+      for (const m of matches) {
+        const n = Number(m);
+        if (Number.isFinite(n)) {
+          out.add(Math.abs(n));
+          out.add(Math.round(Math.abs(n)));
+        }
+      }
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectAllowedNumbers(item, out, allowPctScale);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      collectAllowedNumbers(v, out, allowPctScale);
+    }
+  }
+}
+
+export function validateRewrittenAnswer(
+  text: string,
+  factSheet: Record<string, unknown>,
+  options?: { signalAction?: string; maxChars?: number; extraAllowedContext?: Record<string, unknown> }
+): { ok: boolean; reason: string | null } {
+  const signalAction = options?.signalAction ?? 'NO_TRADE';
+  const maxChars = options?.maxChars ?? 750;
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, reason: 'Empty model output' };
+  if (trimmed.length > maxChars) return { ok: false, reason: `Output exceeds ${maxChars} chars` };
+  if (PRESCRIPTIVE_ADVICE_RE.test(trimmed)) return { ok: false, reason: 'Contains prescriptive advice wording' };
+
+  if (signalAction === 'NO_TRADE' && ACTIVE_TRADE_CLAIM_RE.test(trimmed)) {
+    return { ok: false, reason: 'Claims active trade while signal is NO_TRADE' };
+  }
+  if (signalAction === 'BUY_CE' && /\b(bearish\s+signal|put\s+signal|stay\s+out)\b/i.test(trimmed)) {
+    return { ok: false, reason: 'Contradicts BUY_CE signal' };
+  }
+  if (signalAction === 'BUY_PE' && /\b(bullish\s+signal|call\s+signal|stay\s+out)\b/i.test(trimmed)) {
+    return { ok: false, reason: 'Contradicts BUY_PE signal' };
+  }
+
+  const pUp = typeof factSheet.prob_up_pct === 'number' ? factSheet.prob_up_pct : null;
+  const pDown = typeof factSheet.prob_down_pct === 'number' ? factSheet.prob_down_pct : null;
+  if (pUp !== null && pDown !== null) {
+    if (pUp < pDown && BULLISH_CLAIM_RE.test(trimmed)) {
+      return { ok: false, reason: 'Direction wording contradicts probabilities' };
+    }
+    if (pDown < pUp && BEARISH_CLAIM_RE.test(trimmed)) {
+      return { ok: false, reason: 'Direction wording contradicts probabilities' };
+    }
+  }
+
+  const allowed = new Set<number>();
+  collectAllowedNumbers(factSheet, allowed, false);
+  if (options?.extraAllowedContext) {
+    collectAllowedNumbers(options.extraAllowedContext, allowed, true);
+  }
+  const stripped = trimmed.replace(/,/g, '').replace(/(^|\n)\s*\d+\.\s+/g, '$1 ');
+  const foundNums = stripped.match(/\d+(?:\.\d+)?/g) ?? [];
+  for (const raw of foundNums) {
+    const val = Math.abs(Number(raw));
+    if (!Number.isFinite(val)) continue;
+    let matched = false;
+    for (const a of allowed) {
+      if (Math.abs(val - a) <= 0.1) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      return { ok: false, reason: `Unverified number ${raw} not present in fact sheet` };
+    }
+  }
+
+  return { ok: true, reason: null };
+}
+
+async function tryGeminiGroundedAnswer(
+  question: string,
+  context: Record<string, unknown>,
+  signalAction = 'NO_TRADE'
+): Promise<string | null> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   const rawModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
   const modelName = rawModel.includes('1.5') || rawModel.includes('2.0') ? 'gemini-2.5-flash' : rawModel;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`;
 
   const systemRules = [
     'You are a clear, concise QuantX NIFTY 50 Model Output Interpreter speaking to a trader.',
     'STYLE & SAFETY RULES:',
     '1. Answer ONLY using facts, probabilities, levels, and metrics inside CONTEXT JSON. Never invent numbers.',
-    '2. Write in easy-to-understand plain English: lead with a 1-sentence direct answer to the exact question, then 2-4 clean bullets (**bold** key values).',
+    '2. Write in easy-to-understand plain English: lead with a 1-sentence direct answer to the exact question, then 2-3 clean bullets (**bold** key values).',
     '3. If requested_horizon_note is present (e.g. user asked for 10 minutes), explicitly state that no standalone model exists for that exact duration and present the nearest calibrated horizons cleanly.',
     '4. Format decimals naturally (write 15.5% instead of 0.155, format prices cleanly, skip null fields).',
-    '5. Never give autonomous advice; only explain what active models show.',
+    '5. Never give buy/sell/target/stop-loss/guarantee advice; only explain what active models show.',
     '',
     `CONTEXT JSON:\n${JSON.stringify(context)}`,
   ].join('\n');
@@ -411,7 +520,10 @@ async function tryGeminiGroundedAnswer(question: string, context: Record<string,
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: `${systemRules}\n\nUSER QUESTION: ${question}` }] }],
         generationConfig: { temperature: 0, maxOutputTokens: 450 },
@@ -424,7 +536,19 @@ async function tryGeminiGroundedAnswer(question: string, context: Record<string,
     const parts = json?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(parts)) return null;
     const txt = parts.map((p: { text?: string }) => p.text || '').join('').trim();
-    return txt || null;
+    if (!txt) return null;
+    const firstPred = Array.isArray(context.predictions) ? (context.predictions[0] as Record<string, unknown> | undefined) : undefined;
+    const factProxy: Record<string, unknown> = {
+      prob_up_pct: typeof firstPred?.prob_up === 'number' ? Math.round(firstPred.prob_up * 1000) / 10 : null,
+      prob_flat_pct: typeof firstPred?.prob_sideways === 'number' ? Math.round(firstPred.prob_sideways * 1000) / 10 : null,
+      prob_down_pct: typeof firstPred?.prob_down === 'number' ? Math.round(firstPred.prob_down * 1000) / 10 : null,
+    };
+    const check = validateRewrittenAnswer(txt, factProxy, {
+      signalAction,
+      maxChars: 900,
+      extraAllowedContext: context,
+    });
+    return check.ok ? txt : null;
   } catch {
     return null;
   }
@@ -582,23 +706,29 @@ export async function answerFromModelContextOnly(params: {
     citations.push({ label: 'PCR / Max Pain', value: `${chainAnalytics.pcr_oi.toFixed(2)} / ${fmtSpot(chainAnalytics.max_pain)}` });
   }
 
-  const geminiText = await tryGeminiGroundedAnswer(q, {
-    as_of_ist: asOfIst,
-    data_mode: dataMode,
-    requested_horizon_note: customHorizonNote,
-    nifty,
-    india_vix: overview.india_vix,
-    regime: regimeObj,
-    breadth: breadthObj,
-    options_chain_analytics: chainAnalytics,
-    volatility,
-    technicals_latest: techLatest,
-    active_chart_patterns: activePatterns,
-    predictions: targetHorizons.map((h) => predMap.get(h)).filter(Boolean),
-    signals: targetHorizons.map((h) => sigMap.get(h)).filter(Boolean),
-    performance,
-    backtest_summary: backtest?.summary,
-  });
+  const primarySig = targetHorizons.length > 0 ? sigMap.get(targetHorizons[0]) : undefined;
+  const primaryAction = String(primarySig?.action ?? 'NO_TRADE');
+  const geminiText = await tryGeminiGroundedAnswer(
+    q,
+    {
+      as_of_ist: asOfIst,
+      data_mode: dataMode,
+      requested_horizon_note: customHorizonNote,
+      nifty,
+      india_vix: overview.india_vix,
+      regime: regimeObj,
+      breadth: breadthObj,
+      options_chain_analytics: chainAnalytics,
+      volatility,
+      technicals_latest: techLatest,
+      active_chart_patterns: activePatterns,
+      predictions: targetHorizons.map((h) => predMap.get(h)).filter(Boolean),
+      signals: targetHorizons.map((h) => sigMap.get(h)).filter(Boolean),
+      performance,
+      backtest_summary: backtest?.summary,
+    },
+    primaryAction
+  );
 
   if (geminiText) {
     return {

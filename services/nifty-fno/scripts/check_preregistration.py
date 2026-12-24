@@ -28,6 +28,7 @@ NON_RESULT_FILES = frozenset(
         "nse_archive_coverage_report.json",
         "eval_baseline_pre_fix.json",
         "phase12_production_power_curve.json",
+        "local_llm_benchmark.json",
     }
 )
 
