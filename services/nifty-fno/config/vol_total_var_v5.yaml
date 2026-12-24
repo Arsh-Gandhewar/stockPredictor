@@ -1,0 +1,92 @@
+# Pre-registered Volatility Total Variance v5 — GK + Overnight Squared Return (Phase 30)
+# Committed ALONE BEFORE any Phase 30 code or evaluation run.
+# Compares total realized variance (matched to replay holding windows 1d/3d/5d)
+# side-by-side against the legacy intraday-only Garman-Klass variance target.
+
+schema_version: "vol-total-var-v5"
+protocol_version: "1.2.1"
+lineage: "vol_total_var_nsei"
+primary_estimator: "gk_plus_overnight"
+comparison_estimator: "garman_klass"
+ewma_decay: 0.94
+intraday_reset_per_session: false
+smearing_correction: "exp(0.5 * var(train_residuals, ddof=1))"
+symmetric_calibration: "causal_ratio_scaled"
+min_obs_recentre: 20
+scale_clip_bounds: [0.05, 20.0]
+
+amendment_rationale: >-
+  Option holding windows (1d, 3d, 5d) span overnight gaps between NSE closes (15:30 IST to
+  next session 09:15 IST). Intraday-only Garman-Klass variance omits overnight gap risk,
+  systematically understating total variance realized by option positions and distorting
+  both QLIKE levels and VRP ratios (`log(RV / IV^2)`). This pre-registration tests total
+  per-day realized variance `gk_t + (log(open_t / close_{t-1}))^2` matched to `1d/3d/5d`
+  close-to-close holding windows against the same-estimator baselines, alongside the old
+  intraday-only GK target for honest side-by-side comparison.
+
+formula:
+  garman_klass_intraday: "0.5 * ln(high_t / low_t)^2 - (2*ln(2) - 1) * ln(close_t / open_t)^2"
+  overnight_sq_ret: "ln(open_t / close_{t-1})^2"
+  total_bar_var: "max(garman_klass_intraday + overnight_sq_ret, 1e-10)"
+  forward_window_k: "sum_{j=1..k} total_bar_var_{t+j}"
+
+candidates:
+  har_rv:
+    role: "PRIMARY"
+    bias_corrected: true
+    symmetric_ratio_scaled: true
+    features: ["log_rv_d", "log_rv_w", "log_rv_m"]
+  ridge_log_rv:
+    role: "PRIMARY"
+    bias_corrected: true
+    symmetric_ratio_scaled: true
+    alpha_grid: [0.1, 1.0, 10.0, 100.0]
+  har_rv_uncorrected:
+    role: "DIAGNOSTIC"
+    bias_corrected: false
+    symmetric_ratio_scaled: false
+  ridge_log_rv_uncorrected:
+    role: "DIAGNOSTIC"
+    bias_corrected: false
+    symmetric_ratio_scaled: false
+
+baselines:
+  ewma_gk_ratio_scaled:
+    role: "PRIMARY"
+    applies_to: ["daily"]
+  ewma_gk_smeared:
+    role: "PRIMARY"
+    applies_to: ["daily"]
+  ewma_gk_recentred:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily"]
+  ewma_gk_094:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily"]
+  persistence:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily"]
+
+losses:
+  qlike:
+    role: "PRIMARY"
+  mse_log_rv:
+    role: "SECONDARY"
+
+verdict_rule:
+  primary_loss: "qlike"
+  primary_baselines_daily: ["ewma_gk_ratio_scaled", "ewma_gk_smeared"]
+  require_all_primary_baselines: true
+  require_all_block_multipliers: [1, 2, 4]
+  require_majority_positive_folds: true
+  min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300
+  actionable_skill: 0.05
+  mde_power_z: 0.841621
+  verdict_ci_rule: "all_blocks_below_actionable"
+  verdict_labels: ["VERIFIED_VOL_SKILL", "NO_VOL_SKILL", "INCONCLUSIVE", "INSUFFICIENT_SAMPLES"]
+
+horizons:
+  "1d": {bars_ahead: 1, is_intraday: false}
+  "3d": {bars_ahead: 3, is_intraday: false}
+  "5d": {bars_ahead: 5, is_intraday: false}
