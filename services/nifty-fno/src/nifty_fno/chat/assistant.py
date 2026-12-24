@@ -262,13 +262,36 @@ def _fmt_price_band(spot: Any, range_pts: Any) -> Optional[str]:
 
 def _human_reason(raw: str) -> str:
     cleaned = re.sub(r"^NO_TRADE:\s*", "", raw.strip())
+    if "NO_DEMONSTRATED_SKILL" in cleaned or "skill_verdict" in cleaned or "NO_SKILL" in cleaned:
+        return "This model has not yet shown reliable out-of-sample skill under testing, so it stays out of trades."
+    if "INSUFFICIENT_DATA" in cleaned:
+        return "No matching model with enough historical data is loaded for this window."
     if "Suspected lookahead" in cleaned or "Acc=" in cleaned:
         return "Most short bars stay flat, causing raw model accuracy to exceed our 60% safety threshold."
     if "insufficient directional edge" in cleaned.lower():
         return "Most probability sits in the flat zone, so upside or downside edge is too small after costs."
     if "Non-positive" in cleaned or ("after" in cleaned and "charges" in cleaned):
         return "Expected option move does not clear brokerage, STT, and bid-ask spread costs."
-    return cleaned
+    if "VERIFIED_SKILL" in cleaned:
+        return cleaned.replace("VERIFIED_SKILL", "verified out-of-sample skill")
+    return cleaned.replace("NO_DEMONSTRATED_SKILL", "unverified skill").replace("skill_verdict", "model reliability")
+
+
+def _pred_is_available(p: Optional[dict[str, Any]]) -> bool:
+    if not p or p.get("available") is False:
+        return False
+    return all(isinstance(p.get(k), (int, float)) for k in ("prob_up", "prob_sideways", "prob_down"))
+
+
+def _reliability_lead_sentence(target_preds: list[dict[str, Any]], *, has_custom: bool = False) -> Optional[str]:
+    """Phase 28: First sentence states reliability in plain English whenever skill is not verified."""
+    if has_custom:
+        return None
+    if not target_preds:
+        return None
+    if any(str(p.get("skill_verdict", "NO_SKILL")) != "VERIFIED_SKILL" for p in target_preds):
+        return "Note on reliability: these forecasts have not yet shown reliable out-of-sample skill, so treat them as unverified reference data rather than a trade signal."
+    return None
 
 
 def _find_bracketing_horizons(total_minutes: float) -> list[str]:
@@ -385,16 +408,19 @@ def _build_citations_for_horizons(
         if focus_h and focus_h in pred_map:
             p = pred_map[focus_h]
             s = sig_map.get(focus_h)
-            best_dir = (
-                f"Up {p['prob_up']*100:.1f}%"
-                if p["prob_up"] >= max(p["prob_down"], p["prob_sideways"])
-                else (
-                    f"Down {p['prob_down']*100:.1f}%"
-                    if p["prob_down"] >= p["prob_sideways"]
-                    else f"Flat {p['prob_sideways']*100:.1f}%"
+            if not _pred_is_available(p):
+                cites.append({"label": f"{focus_h.upper()} Outlook", "value": "Unavailable"})
+            else:
+                best_dir = (
+                    f"Up {p['prob_up']*100:.1f}%"
+                    if p["prob_up"] >= max(p["prob_down"], p["prob_sideways"])
+                    else (
+                        f"Down {p['prob_down']*100:.1f}%"
+                        if p["prob_down"] >= p["prob_sideways"]
+                        else f"Flat {p['prob_sideways']*100:.1f}%"
+                    )
                 )
-            )
-            cites.append({"label": f"{focus_h.upper()} Outlook", "value": best_dir})
+                cites.append({"label": f"{focus_h.upper()} Outlook", "value": best_dir})
             if len(cite_hs) == 1 and s:
                 cites.append({"label": f"{focus_h.upper()} Signal", "value": str(s.get("action", "NO_TRADE"))})
     return cites[:4]
@@ -659,19 +685,29 @@ class ModelPredictionChatbot:
         asks_patterns = _has_any_term(q_low, ("pattern", "patterns", "candlestick", "double top", "double bottom", "head and shoulders", "triangle", "wedge", "flag", "pennant", "cup", "engulfing", "hammer", "doji", "marubozu", "tweezer", "morning star", "evening star", "breakout", "breakdown"))
 
         if asks_pred or asks_signal:
+            focused_preds = [pred_map[h] for h in (req_horizons or list(pred_map.keys())) if h in pred_map]
+            rel_line = _reliability_lead_sentence(focused_preds, has_custom=bool(custom_requests))
+            if rel_line:
+                blocks.append(rel_line)
             if req_horizons:
                 if custom_requests:
                     cr = custom_requests[0]
                     near_str = "** and **".join(h.upper() for h in cr["nearest"])
                     blocks.append(
                         f"There is no standalone **{cr['requested_label']}** model — showing the closest calibrated horizon"
-                        f"{'s' if len(cr['nearest']) > 1 else ''} (**{near_str}**) near NIFTY **{_fmt_spot(spot)}**:"
+                        f"{'s' if len(cr['nearest']) > 1 else ''} (**{near_str}**) near NIFTY **{_fmt_spot(spot)}** (unverified reliability):"
                     )
                 for h in req_horizons[:3]:
                     p = pred_map.get(h)
                     s = sig_map.get(h)
-                    if not p:
+                    if not _pred_is_available(p):
+                        blocks.append(
+                            f"• **NIFTY {h.upper()} ({(p or {}).get('holding_label', h)}):** Unavailable — no matching {h} model with sufficient data is currently loaded (spot **{_fmt_spot(spot)}**)."
+                        )
+                        if s:
+                            blocks.append(f"• **Signal ({s.get('action', 'NO_TRADE')}):** Staying out until a matching {h} model is available.")
                         continue
+                    assert p is not None
                     source_models.append(str(p.get("model_version", h)))
                     up_pct, flat_pct, down_pct = p["prob_up"] * 100, p["prob_sideways"] * 100, p["prob_down"] * 100
                     lean = "bullish (higher)" if up_pct >= max(flat_pct, down_pct) else ("bearish (lower)" if down_pct >= flat_pct else "mostly flat / range-bound")
@@ -719,21 +755,36 @@ class ModelPredictionChatbot:
                     )
                 for h in ("5m", "15m", "60m", "1d"):
                     p = pred_map.get(h)
-                    if p:
-                        source_models.append(str(p.get("model_version", h)))
-                        band = _fmt_price_band(spot, p.get("expected_range_pts"))
-                        blocks.append(
-                            f"• **{h.upper()}:** {p['prob_up']*100:.1f}% Up • {p['prob_sideways']*100:.1f}% Flat • {p['prob_down']*100:.1f}% Down"
-                            f"{f' ({band})' if band else ''}"
-                        )
+                    if not _pred_is_available(p):
+                        blocks.append(f"• **{h.upper()}:** unavailable (no matching {h} model loaded)")
+                        continue
+                    assert p is not None
+                    source_models.append(str(p.get("model_version", h)))
+                    band = _fmt_price_band(spot, p.get("expected_range_pts"))
+                    blocks.append(
+                        f"• **{h.upper()}:** {p['prob_up']*100:.1f}% Up • {p['prob_sideways']*100:.1f}% Flat • {p['prob_down']*100:.1f}% Down"
+                        f"{f' ({band})' if band else ''}"
+                    )
 
             ctx_bits = [f"Regime **{regime_raw}**"]
-            if isinstance(breadth_obj.get("advancing"), int) and isinstance(breadth_obj.get("declining"), int):
-                ctx_bits.append(f"Heavyweights **{breadth_obj['advancing']} up / {breadth_obj['declining']} down**")
+            adv = breadth_obj.get("advancing")
+            dec = breadth_obj.get("declining")
+            cov = breadth_obj.get("coverage_count")
+            if (
+                str(breadth_obj.get("status", "")).upper() != "UNAVAILABLE"
+                and isinstance(adv, int)
+                and isinstance(dec, int)
+                and (adv > 0 or dec > 0 or (isinstance(cov, int) and cov > 0))
+            ):
+                ctx_bits.append(f"Heavyweights **{adv} up / {dec} down**")
             if isinstance(vix, (int, float)):
                 ctx_bits.append(f"India VIX **{vix:.2f}**")
-            if ana.get("top_put_support") or ana.get("top_call_resistance"):
-                ctx_bits.append(f"OI Support **{_fmt_spot(ana.get('top_put_support'))}** / Resistance **{_fmt_spot(ana.get('top_call_resistance'))}**")
+            put_sup = ana.get("top_put_support")
+            call_res = ana.get("top_call_resistance")
+            if put_sup and call_res and put_sup == call_res:
+                ctx_bits.append(f"OI concentrated near **{_fmt_spot(put_sup)}** (same strike acts as support and resistance)")
+            elif put_sup or call_res:
+                ctx_bits.append(f"OI Support **{_fmt_spot(put_sup)}** / Resistance **{_fmt_spot(call_res)}**")
             if pats:
                 ctx_bits.append(f"Pattern: **{pats[0].get('name')}** ({pats[0].get('bias')})")
             blocks.append("• **Market Context:** " + " • ".join(ctx_bits) + ".")
@@ -756,8 +807,12 @@ class ModelPredictionChatbot:
                 extra_cites.append({"label": "Max Pain", "value": _fmt_spot(mp)})
             if straddle is not None:
                 parts.append(f"ATM straddle prices roughly a **±{straddle:.0f} pt** move")
-            if ana.get("top_call_resistance") or ana.get("top_put_support"):
-                parts.append(f"OI Support **{_fmt_spot(ana.get('top_put_support'))}**, Call Resistance **{_fmt_spot(ana.get('top_call_resistance'))}**")
+            put_s = ana.get("top_put_support")
+            call_r = ana.get("top_call_resistance")
+            if put_s and call_r and put_s == call_r:
+                parts.append(f"OI is concentrated near **{_fmt_spot(put_s)}** (same strike acts as both support and resistance)")
+            elif call_r or put_s:
+                parts.append(f"OI Support **{_fmt_spot(put_s)}**, Call Resistance **{_fmt_spot(call_r)}**")
             if parts:
                 blocks.append("• **Options Positioning:** " + "; ".join(parts) + ".")
 

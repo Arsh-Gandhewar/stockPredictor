@@ -239,6 +239,27 @@ class PlatformOrchestrator:
         df = pd.DataFrame(rows).drop_duplicates(subset=["event_time"]).sort_values("event_time").reset_index(drop=True)
         return df if parquet_df.empty else df
 
+    @staticmethod
+    def _df_matches_bar_interval(df: pd.DataFrame, target_interval: str) -> bool:
+        """Phase 28: Verify candle DataFrame median spacing matches the horizon's required bar interval."""
+        if df is None or df.empty or "event_time" not in df.columns or len(df) < 3:
+            return False
+        diffs_min = pd.to_datetime(df["event_time"]).sort_values().diff().dt.total_seconds().dropna() / 60.0
+        diffs_min = diffs_min[diffs_min > 0]
+        if diffs_min.empty:
+            return False
+        med = float(diffs_min.median())
+        bounds = {
+            "1m": (0.5, 2.0),
+            "5m": (3.0, 7.5),
+            "15m": (10.0, 20.0),
+            "30m": (22.0, 40.0),
+            "60m": (45.0, 80.0),
+            "1d": (720.0, 4320.0),
+        }
+        lo, hi = bounds.get(target_interval, (0.0, 0.0))
+        return lo <= med <= hi
+
     def _fit_horizon_models(self) -> dict[str, DirectionPredictor]:
         models: dict[str, DirectionPredictor] = {}
         fcols = [
@@ -256,12 +277,12 @@ class PlatformOrchestrator:
         for h in HORIZONS:
             spec = HORIZON_CONFIGS[h]
             if self.is_demo:
-                src_df = self._indicators_df
-            elif self.settings.data_provider != "replay" and spec.bar_interval == "15m" and self._short_term_15m_df is not None and len(self._short_term_15m_df) >= min_rows:
+                src_df = self._indicators_df if self._df_matches_bar_interval(self._indicators_df, spec.bar_interval) else pd.DataFrame()
+            elif self.settings.data_provider != "replay" and spec.bar_interval == "15m" and self._short_term_15m_df is not None and len(self._short_term_15m_df) >= min_rows and self._df_matches_bar_interval(self._short_term_15m_df, "15m"):
                 src_df = compute_technical_indicators(self._short_term_15m_df)
-            elif self.settings.data_provider != "replay" and spec.bar_interval == "60m" and self._short_term_60m_df is not None and len(self._short_term_60m_df) >= min_rows:
+            elif self.settings.data_provider != "replay" and spec.bar_interval == "60m" and self._short_term_60m_df is not None and len(self._short_term_60m_df) >= min_rows and self._df_matches_bar_interval(self._short_term_60m_df, "60m"):
                 src_df = compute_technical_indicators(self._short_term_60m_df)
-            elif self.settings.data_provider == "replay" and not self._indicators_df.empty and len(self._indicators_df) >= min_rows:
+            elif self.settings.data_provider == "replay" and not self._indicators_df.empty and len(self._indicators_df) >= min_rows and self._df_matches_bar_interval(self._indicators_df, spec.bar_interval):
                 src_df = self._indicators_df
             else:
                 src_df = pd.DataFrame()

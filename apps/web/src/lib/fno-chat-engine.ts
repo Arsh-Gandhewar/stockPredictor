@@ -226,6 +226,12 @@ function fmtShortIst(iso: string): string {
 
 function humanizeReason(raw: string): string {
   const cleaned = raw.replace(/^NO_TRADE:\s*/i, '').trim();
+  if (/NO_DEMONSTRATED_SKILL|skill_verdict|NO_SKILL/i.test(cleaned)) {
+    return 'This model has not yet shown reliable out-of-sample skill under testing, so it stays out of trades.';
+  }
+  if (/INSUFFICIENT_DATA/i.test(cleaned)) {
+    return 'No matching model with enough historical data is loaded for this window.';
+  }
   if (/Suspected lookahead|Acc=/i.test(cleaned)) {
     return 'Most short-term bars stayed flat, pushing raw accuracy above our 60% safety cap.';
   }
@@ -238,7 +244,12 @@ function humanizeReason(raw: string): string {
   if (/Calibration/i.test(cleaned)) {
     return 'Recent model calibration needs more variance before risking capital.';
   }
-  return cleaned;
+  return cleaned.replace(/NO_DEMONSTRATED_SKILL/g, 'unverified skill').replace(/skill_verdict/g, 'model reliability');
+}
+
+function isPredAvailable(p: Record<string, unknown> | undefined): boolean {
+  if (!p || p.available === false) return false;
+  return typeof p.prob_up === 'number' && typeof p.prob_sideways === 'number' && typeof p.prob_down === 'number';
 }
 
 const HORIZON_MINUTES: Array<[typeof VALID_HORIZONS[number], number]> = [
@@ -731,34 +742,49 @@ export async function answerFromModelContextOnly(params: {
   ]);
 
   if (asksPred || asksSignal) {
+    const focusPreds = (reqHorizons.length > 0 ? reqHorizons : Array.from(predMap.keys()))
+      .map((h) => predMap.get(h))
+      .filter(Boolean) as Array<Record<string, unknown>>;
+    const anyUnverified = focusPreds.some((p) => String(p.skill_verdict || 'NO_SKILL') !== 'VERIFIED_SKILL');
+    if (parsedH.customRequests.length === 0 && anyUnverified) {
+      blocks.push(
+        'Note on reliability: these forecasts have not yet shown reliable out-of-sample skill, so treat them as unverified reference data rather than a trade signal.'
+      );
+    }
     if (reqHorizons.length > 0) {
       if (parsedH.customRequests.length > 0) {
         const cr = parsedH.customRequests[0];
         blocks.push(
-          `There is no standalone **${cr.requestedLabel}** model — showing the closest calibrated horizon${cr.nearestHorizons.length > 1 ? 's' : ''} (**${cr.nearestHorizons.map((h) => h.toUpperCase()).join('** and **')}**) near NIFTY **${fmtSpot(nifty.spot)}**:`
+          `There is no standalone **${cr.requestedLabel}** model — showing the closest calibrated horizon${cr.nearestHorizons.length > 1 ? 's' : ''} (**${cr.nearestHorizons.map((h) => h.toUpperCase()).join('** and **')}**) near NIFTY **${fmtSpot(nifty.spot)}** (unverified reliability):`
         );
       }
 
       for (const h of reqHorizons.slice(0, 3)) {
         const p = predMap.get(h);
         const s = sigMap.get(h);
-        if (!p) continue;
-        sourceModels.push(String(p.model_version));
-        const up = Number(p.prob_up) * 100;
-        const flat = Number(p.prob_sideways) * 100;
-        const down = Number(p.prob_down) * 100;
+        if (!isPredAvailable(p)) {
+          blocks.push(`• **NIFTY ${h.toUpperCase()} (${p?.holding_label ?? h}):** Unavailable — no matching ${h} model with sufficient data is currently loaded (spot **${fmtSpot(nifty.spot)}**).`);
+          if (s) {
+            blocks.push(`• **Signal (${String(s.action)}):** Staying out until a matching ${h} model is available.`);
+          }
+          continue;
+        }
+        sourceModels.push(String(p!.model_version));
+        const up = Number(p!.prob_up) * 100;
+        const flat = Number(p!.prob_sideways) * 100;
+        const down = Number(p!.prob_down) * 100;
         const lean = up >= Math.max(flat, down) ? 'bullish (higher)' : down >= flat ? 'bearish (lower)' : 'mostly flat / range-bound';
         const dom = Math.max(up, flat, down);
-        const band = fmtPriceBand(nifty.spot, Number(p.expected_range_pts));
+        const band = fmtPriceBand(nifty.spot, Number(p!.expected_range_pts));
 
         if (reqHorizons.length === 1 && parsedH.customRequests.length === 0) {
           blocks.push(
-            `For the **${h.toUpperCase()} (${p.holding_label ?? h})** window, the model expects NIFTY to stay **${lean}** (**${dom.toFixed(1)}%** odds) around **${fmtSpot(nifty.spot)}**${band ? `, expected corridor **${band}**` : ''}.`
+            `For the **${h.toUpperCase()} (${p!.holding_label ?? h})** window, the model expects NIFTY to stay **${lean}** (**${dom.toFixed(1)}%** odds) around **${fmtSpot(nifty.spot)}**${band ? `, expected corridor **${band}**` : ''}.`
           );
           blocks.push(`• **Direction Odds:** ${up.toFixed(1)}% Up • ${flat.toFixed(1)}% Flat • ${down.toFixed(1)}% Down`);
         } else {
           blocks.push(
-            `• **${h.toUpperCase()} (${p.holding_label ?? h}):** Leans **${lean}** (**${dom.toFixed(1)}%** — ${up.toFixed(1)}% Up • ${flat.toFixed(1)}% Flat • ${down.toFixed(1)}% Down)${band ? `, corridor **${band}**` : ''}.`
+            `• **${h.toUpperCase()} (${p!.holding_label ?? h}):** Leans **${lean}** (**${dom.toFixed(1)}%** — ${up.toFixed(1)}% Up • ${flat.toFixed(1)}% Flat • ${down.toFixed(1)}% Down)${band ? `, corridor **${band}**` : ''}.`
           );
         }
 
@@ -794,28 +820,40 @@ export async function answerFromModelContextOnly(params: {
       }
       for (const h of ['5m', '15m', '60m', '1d']) {
         const p = predMap.get(h);
-        if (p) {
-          sourceModels.push(String(p.model_version));
-          const band = fmtPriceBand(nifty.spot, Number(p.expected_range_pts));
-          blocks.push(
-            `• **${h.toUpperCase()}:** ${(Number(p.prob_up) * 100).toFixed(1)}% Up • ${(Number(p.prob_sideways) * 100).toFixed(1)}% Flat • ${(Number(p.prob_down) * 100).toFixed(1)}% Down${band ? ` (${band})` : ''}`
-          );
+        if (!isPredAvailable(p)) {
+          blocks.push(`• **${h.toUpperCase()}:** unavailable (no matching ${h} model loaded)`);
+          continue;
         }
+        sourceModels.push(String(p!.model_version));
+        const band = fmtPriceBand(nifty.spot, Number(p!.expected_range_pts));
+        blocks.push(
+          `• **${h.toUpperCase()}:** ${(Number(p!.prob_up) * 100).toFixed(1)}% Up • ${(Number(p!.prob_sideways) * 100).toFixed(1)}% Flat • ${(Number(p!.prob_down) * 100).toFixed(1)}% Down${band ? ` (${band})` : ''}`
+        );
       }
     }
 
     const regClean = String(regimeObj.label || 'Neutral').replace(/_/g, ' ').toLowerCase();
     const ctxBits: string[] = [`Regime **${regClean}**`];
-    if (typeof breadthObj.advancing === 'number' && typeof breadthObj.declining === 'number') {
-      ctxBits.push(`Heavyweights **${breadthObj.advancing} up / ${breadthObj.declining} down**`);
+    const adv = breadthObj.advancing;
+    const dec = breadthObj.declining;
+    const cov = breadthObj.coverage_count;
+    if (
+      String(breadthObj.status || '').toUpperCase() !== 'UNAVAILABLE' &&
+      typeof adv === 'number' &&
+      typeof dec === 'number' &&
+      (adv > 0 || dec > 0 || (typeof cov === 'number' && cov > 0))
+    ) {
+      ctxBits.push(`Heavyweights **${adv} up / ${dec} down**`);
     }
     if (typeof overview.india_vix === 'number') {
       ctxBits.push(`India VIX **${overview.india_vix.toFixed(2)}**`);
     }
-    if (typeof chainAnalytics.top_put_support === 'number' || typeof chainAnalytics.top_call_resistance === 'number') {
-      ctxBits.push(
-        `OI Support **${fmtSpot(chainAnalytics.top_put_support)}** / Resistance **${fmtSpot(chainAnalytics.top_call_resistance)}**`
-      );
+    const putSup = chainAnalytics.top_put_support;
+    const callRes = chainAnalytics.top_call_resistance;
+    if (typeof putSup === 'number' && typeof callRes === 'number' && putSup === callRes) {
+      ctxBits.push(`OI concentrated near **${fmtSpot(putSup)}** (same strike acts as support and resistance)`);
+    } else if (typeof putSup === 'number' || typeof callRes === 'number') {
+      ctxBits.push(`OI Support **${fmtSpot(putSup)}** / Resistance **${fmtSpot(callRes)}**`);
     }
     if (activePatterns.length > 0) {
       ctxBits.push(`Pattern: **${String(activePatterns[0].name)}** (${String(activePatterns[0].bias)})`);
@@ -834,8 +872,12 @@ export async function answerFromModelContextOnly(params: {
     }
     if (mp !== null && mp !== undefined) parts.push(`Max Pain sits at **${fmtSpot(mp)}**`);
     if (straddle !== null) parts.push(`ATM straddle prices a **±${straddle.toFixed(0)} pt** expected swing`);
-    if (typeof chainAnalytics.top_put_support === 'number' || typeof chainAnalytics.top_call_resistance === 'number') {
-      parts.push(`OI Support **${fmtSpot(chainAnalytics.top_put_support)}**, Call Resistance **${fmtSpot(chainAnalytics.top_call_resistance)}**`);
+    const putS = chainAnalytics.top_put_support;
+    const callR = chainAnalytics.top_call_resistance;
+    if (typeof putS === 'number' && typeof callR === 'number' && putS === callR) {
+      parts.push(`OI is concentrated near **${fmtSpot(putS)}** (same strike acts as both support and resistance)`);
+    } else if (typeof putS === 'number' || typeof callR === 'number') {
+      parts.push(`OI Support **${fmtSpot(putS)}**, Call Resistance **${fmtSpot(callR)}**`);
     }
     if (parts.length > 0) {
       blocks.push(`• **Option Chain:** ${parts.join('; ')}.`);
