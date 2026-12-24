@@ -47,6 +47,23 @@ def garman_klass_bar_variance(df: pd.DataFrame, *, eps: float = 1e-10) -> np.nda
     return np.maximum(var, eps)
 
 
+def total_realized_bar_variance(df: pd.DataFrame, *, eps: float = 1e-10) -> np.ndarray:
+    """Total daily realized variance: intraday Garman-Klass + squared overnight return ln(O_t / C_{t-1})^2.
+
+    Bar 0 sets the overnight component to 0.0 (no prior close available; never fabricates a gap).
+    Strictly causal: bar t depends only on bars <= t.
+    """
+    gk = garman_klass_bar_variance(df, eps=eps)
+    o = np.maximum(df["open"].to_numpy(dtype=float), 1e-6)
+    c = np.maximum(df["close"].to_numpy(dtype=float), 1e-6)
+    overnight_sq = np.zeros(len(o), dtype=float)
+    if len(o) > 1:
+        ov_ret = np.log(o[1:] / c[:-1])
+        ov_ret = np.where(np.isfinite(ov_ret), ov_ret, 0.0)
+        overnight_sq[1:] = ov_ret ** 2
+    return np.maximum(gk + overnight_sq, eps)
+
+
 def qlike_loss(realized_var: np.ndarray, forecast_var: np.ndarray, *, eps: float = 1e-10) -> np.ndarray:
     """QLIKE proper scoring loss for variance forecasts: r/f - log(r/f) - 1 (minimum 0 at r==f)."""
     r = np.maximum(np.asarray(realized_var, dtype=float), eps)
@@ -773,6 +790,7 @@ def evaluate_vol_series(
     enforce_plausibility: bool = True,
     egarch_simulations: int = 1000,
     egarch_sim_seed: int = 42,
+    variance_estimator: Literal["garman_klass", "gk_plus_overnight"] = "garman_klass",
 ) -> dict[str, Any]:
     """
     Evaluate bias-corrected HAR-RV & Ridge(log-RV) (plus uncorrected diagnostics & optional GARCH/EGARCH)
@@ -790,7 +808,11 @@ def evaluate_vol_series(
     ev_ist = _to_ist_series(work["event_time"])
     sess_dates = ev_ist.dt.date.to_numpy()
 
-    bar_var = garman_klass_bar_variance(work)
+    bar_var = (
+        total_realized_bar_variance(work)
+        if variance_estimator == "gk_plus_overnight"
+        else garman_klass_bar_variance(work)
+    )
     cc_ret = work["close"].astype(float).pct_change(fill_method=None).fillna(0.0).to_numpy()
     cc_sq_var = np.maximum(cc_ret ** 2, 1e-10)
     ewma_gk_1 = ewma_gk_variance_forecast(bar_var, decay=0.94, session_dates=sess_dates, is_intraday=is_intraday)
@@ -1216,7 +1238,11 @@ def evaluate_vol_iv_series(
     work = df.sort_values("event_time").reset_index(drop=True).copy()
     ev_ist = _to_ist_series(work["event_time"])
     sess_dates = ev_ist.dt.date.to_numpy()
-    bar_var = garman_klass_bar_variance(work)
+    bar_var = (
+        total_realized_bar_variance(work)
+        if variance_estimator == "gk_plus_overnight"
+        else garman_klass_bar_variance(work)
+    )
     fwd_var = build_forward_realized_var(bar_var, bars_ahead=bars_ahead, session_dates=sess_dates, is_intraday=False)
     ewma_raw = ewma_gk_variance_forecast(bar_var, decay=0.94, session_dates=sess_dates, is_intraday=False) * bars_ahead
     ewma_rat = causal_ratio_scaled_variance_forecast(ewma_raw, fwd_var, bars_ahead=bars_ahead, min_obs=20)

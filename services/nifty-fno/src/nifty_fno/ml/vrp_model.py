@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import numpy as np
 import pandas as pd
@@ -12,7 +12,12 @@ import statsmodels.api as sm
 
 from nifty_fno.ml.daily_learners import TrainFoldPreprocessor
 from nifty_fno.ml.evaluation import EvalProtocol, expanding_walk_forward_folds, load_eval_protocol, verify_temporal_order
-from nifty_fno.ml.evaluation_vol import build_forward_realized_var, evaluate_vol_loss_skill, garman_klass_bar_variance
+from nifty_fno.ml.evaluation_vol import (
+    build_forward_realized_var,
+    evaluate_vol_loss_skill,
+    garman_klass_bar_variance,
+    total_realized_bar_variance,
+)
 
 VRP_FEATURE_COLS: tuple[str, ...] = (
     "log_rv_d",
@@ -29,10 +34,43 @@ VRP_FEATURE_COLS: tuple[str, ...] = (
 HAR_VRP_COLS: tuple[str, ...] = ("log_rv_d", "log_rv_w", "log_rv_m", "log_iv_var")
 
 
-def build_vrp_target_and_features(df: pd.DataFrame, *, bars_ahead: int) -> pd.DataFrame:
+def causal_rolling_percentile_rank(
+    scores: np.ndarray,
+    *,
+    window: int = 252,
+    min_obs: int = 60,
+) -> np.ndarray:
+    """Strictly causal rolling percentile rank using only finite scores in [max(0, t-window+1), t]."""
+    arr = np.asarray(scores, dtype=float)
+    n = len(arr)
+    w = max(1, int(window))
+    m_obs = max(1, int(min_obs))
+    out = np.full(n, np.nan, dtype=float)
+    for t in range(n):
+        val = arr[t]
+        if not math.isfinite(val):
+            continue
+        seg = arr[max(0, t - w + 1) : t + 1]
+        finite = seg[np.isfinite(seg)]
+        if len(finite) < m_obs:
+            continue
+        out[t] = float(np.mean(finite <= val))
+    return out
+
+
+def build_vrp_target_and_features(
+    df: pd.DataFrame,
+    *,
+    bars_ahead: int,
+    variance_estimator: Literal["garman_klass", "gk_plus_overnight"] = "garman_klass",
+) -> pd.DataFrame:
     """Build causal `y_vrp = log(RV_fwd_k / IV_var_k)` and D 23:00-known features."""
     work = df.sort_values("trade_date").reset_index(drop=True).copy()
-    bar_var = garman_klass_bar_variance(work)
+    bar_var = (
+        total_realized_bar_variance(work)
+        if variance_estimator == "gk_plus_overnight"
+        else garman_klass_bar_variance(work)
+    )
     fwd_var = build_forward_realized_var(bar_var, bars_ahead=bars_ahead, is_intraday=False)
 
     dte = pd.to_numeric(work.get("dte_days", np.nan), errors="coerce")
@@ -78,9 +116,13 @@ def evaluate_vrp_series(
     n_candidates_tried: int = 6,
     actionable_skill: float = 0.02,
     n_boot_override: Optional[int] = None,
+    variance_estimator: Literal["garman_klass", "gk_plus_overnight"] = "garman_klass",
+    rolling_rank_window: int = 252,
+    rolling_rank_min_obs: int = 60,
+    rolling_rank_threshold: float = 2.0 / 3.0,
 ) -> dict[str, Any]:
     proto = protocol or load_eval_protocol(version="1.2.1")
-    work = build_vrp_target_and_features(df, bars_ahead=bars_ahead)
+    work = build_vrp_target_and_features(df, bars_ahead=bars_ahead, variance_estimator=variance_estimator)
     work["const_ratio_pred"] = _causal_expanding_mean(work["y_vrp"].to_numpy(dtype=float), bars_ahead=bars_ahead)
     needed = ["y_vrp", "fwd_var", "iv_var_k", *VRP_FEATURE_COLS]
     sub = work.iloc[25:].dropna(subset=needed).reset_index(drop=True)
@@ -212,20 +254,41 @@ def evaluate_vrp_series(
         cov_type="HAC", cov_kwds={"maxlags": max_lags}
     )
 
+    ridge_all = np.concatenate(oof_ridge)
+    cut_all = np.concatenate(oof_cutoffs)
+    dev_all = ridge_all - c_all
+    roll_rank = causal_rolling_percentile_rank(
+        dev_all,
+        window=rolling_rank_window,
+        min_obs=rolling_rank_min_obs,
+    )
+    active_roll = np.isfinite(roll_rank) & (roll_rank >= rolling_rank_threshold)
+    valid_roll_n = int(np.sum(np.isfinite(roll_rank)))
+    active_rate_roll = float(np.sum(active_roll) / valid_roll_n) if valid_roll_n > 0 else 0.0
+    active_rate_static = float(np.mean(ridge_all >= cut_all)) if len(ridge_all) > 0 else 0.0
+
     oos_df = pd.DataFrame(
         {
             "signal_date": np.concatenate(oof_dates),
             "y_vrp": y_all,
-            "ridge_pred": np.concatenate(oof_ridge),
-            "train_top_tercile_cutoff": np.concatenate(oof_cutoffs),
+            "const_ratio_pred": c_all,
+            "ridge_pred": ridge_all,
+            "deviation_from_baseline": dev_all,
+            "rolling_rank": roll_rank,
+            "active_rolling_rank": active_roll,
+            "train_top_tercile_cutoff": cut_all,
         }
     )
 
     return {
         "horizon": horizon_label,
         "bars_ahead": bars_ahead,
+        "variance_estimator": variance_estimator,
         "n_oos": int(n_oos),
         "n_eff": int(max(1, round(n_oos / max(1, bars_ahead)))),
+        "static_cutoff_active_rate": round(active_rate_static, 4),
+        "rolling_rank_valid_n": valid_roll_n,
+        "rolling_rank_active_rate": round(active_rate_roll, 4),
         "models": models_out,
         "encompassing_har_and_iv_hac": {
             "har_coef": round(float(res_enc.params[1]), 6),
