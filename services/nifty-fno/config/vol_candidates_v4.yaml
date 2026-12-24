@@ -1,0 +1,132 @@
+# Pre-registered Volatility Candidates v4 — Diagnostics, Exact EGARCH Recursion & Plausibility Gates (Phase 27)
+# Committed ALONE BEFORE any Phase 27 code or volatility re-evaluation run.
+# Supersedes vol_candidates_v3.yaml (preserved intact for Phase 22 archive reproduction).
+
+schema_version: "vol-candidates-v4"
+protocol_version: "1.2.1"
+lineage: "vol_nsei"
+estimator: "garman_klass"
+ewma_decay: 0.94
+intraday_reset_per_session: true
+smearing_correction: "exp(0.5 * var(train_residuals, ddof=1))"
+symmetric_calibration: "causal_ratio_scaled"
+min_obs_recentre: 20
+scale_clip_bounds: [0.05, 20.0]
+
+amendment_rationale: >-
+  Phase 27 integrity audit identified four compounding defects in GARCH/EGARCH evaluation:
+  (1) `arch 9.0.0` `EGARCH._one_step_forecast()` / `compute_variance()` disagrees with
+  `res.conditional_volatility**2` by >30x on clean i.i.d. N(0, 0.8) data due to inconsistent
+  `backcast` handling; (2) bare `except Exception:` silently swallowed `EGARCH` `horizon > 1`
+  `ValueError` on 5/5 folds for 3d and 5d, returning a constant median fallback;
+  (3) `rescale=False` plus tiny fold 0 (`tr=34, va=15` = 48 rows) produced degenerate `alpha < 0`
+  fits (`fc ~ 8.8e-11`, QLIKE ~ 414,024, pinning the expanding ratio scale at 20x across later
+  folds); (4) `trva = concat([tr, va])` created fake multi-bar jumps across purge gaps and
+  `te["close"].pct_change().fillna(0.0)` skipped the `va -> te` purge gap (and on 60m included
+  overnight jumps). `vol-candidates-v4` sets `rescale: true`, `min_arch_train_obs: 100`, uses
+  verified exact closed-form EGARCH(1,1) log-variance recursion (with seeded Monte Carlo simulation
+  for `horizon > 1`), removes all bare `except` blocks and silent constant fallbacks, and enforces
+  strict pre-registered forecast plausibility bounds.
+
+garch_filtering:
+  method: "fixed_fold_params_continuous_causal_filter"
+  mean: "Constant"
+  p: 1
+  q: 1
+  rescale: true
+  min_arch_train_obs: 100
+  egarch_1step_method: "exact_log_var_recursion_verified_against_fit"
+  egarch_multistep_method: "simulation"
+  egarch_simulations: 1000
+  egarch_sim_seed: 42
+  egarch_log_var_clip: [-18.0, 2.0]  # variance bounds in decimal units [~1.5e-8, ~7.4]
+  preserve_purge_gap_bars_for_filter_only: true
+  mask_intraday_overnight_returns: true
+  no_bare_except: true
+  no_silent_constant_fallback: true
+  legacy_arch_status: "invalid implementation (bare except, purge-gap stitching, rescale=False, arch 9.0.0 EGARCH forecast bug)"
+
+plausibility_bounds:
+  min_forecast_var: 1.0e-9
+  median_ratio_fc_to_y_min: 0.05
+  median_ratio_fc_to_y_max: 20.0
+  max_ratio_fc_to_y_max: 100.0
+  fail_on_non_finite: true
+  fail_on_non_positive: true
+  fail_on_implausible: true
+
+candidates:
+  har_rv:
+    role: "PRIMARY"
+    bias_corrected: true
+    symmetric_ratio_scaled: true
+    features: ["log_rv_d", "log_rv_w", "log_rv_m"]
+  ridge_log_rv:
+    role: "PRIMARY"
+    bias_corrected: true
+    symmetric_ratio_scaled: true
+    alpha_grid: [0.1, 1.0, 10.0, 100.0]
+  garch_11:
+    role: "SECONDARY"
+    bias_corrected: false
+    symmetric_ratio_scaled: true
+    filtering: "fixed_fold_params_continuous_causal_filter"
+  egarch_11:
+    role: "SECONDARY"
+    bias_corrected: false
+    symmetric_ratio_scaled: true
+    filtering: "exact_log_var_recursion_plus_simulation"
+  har_rv_uncorrected:
+    role: "DIAGNOSTIC"
+    bias_corrected: false
+    symmetric_ratio_scaled: false
+  ridge_log_rv_uncorrected:
+    role: "DIAGNOSTIC"
+    bias_corrected: false
+    symmetric_ratio_scaled: false
+
+baselines:
+  ewma_gk_ratio_scaled:
+    role: "PRIMARY"
+    applies_to: ["daily", "intraday"]
+  ewma_gk_smeared:
+    role: "PRIMARY"
+    applies_to: ["daily", "intraday"]
+  seasonal_ewma_gk:
+    role: "PRIMARY"
+    applies_to: ["intraday"]
+  ewma_gk_recentred:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily", "intraday"]
+  ewma_gk_094:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily", "intraday"]
+  persistence:
+    role: "DIAGNOSTIC"
+    applies_to: ["daily", "intraday"]
+
+losses:
+  qlike:
+    role: "PRIMARY"
+  mse_log_rv:
+    role: "SECONDARY"
+
+verdict_rule:
+  primary_loss: "qlike"
+  primary_baselines_daily: ["ewma_gk_ratio_scaled", "ewma_gk_smeared"]
+  primary_baselines_intraday: ["ewma_gk_ratio_scaled", "ewma_gk_smeared", "seasonal_ewma_gk"]
+  require_all_primary_baselines: true
+  require_all_block_multipliers: [1, 2, 4]
+  require_majority_positive_folds: true
+  min_pooled_oos_samples: 500
+  min_effective_oos_samples: 300
+  actionable_skill: 0.05
+  mde_power_z: 0.841621
+  verdict_ci_rule: "all_blocks_below_actionable"
+  verdict_labels: ["VERIFIED_VOL_SKILL", "NO_VOL_SKILL", "INCONCLUSIVE", "INSUFFICIENT_SAMPLES"]
+
+horizons:
+  "1d": {bars_ahead: 1, is_intraday: false}
+  "3d": {bars_ahead: 3, is_intraday: false}
+  "5d": {bars_ahead: 5, is_intraday: false}
+  "60m": {bars_ahead: 1, is_intraday: true}
